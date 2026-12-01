@@ -280,7 +280,9 @@ async function importarArquivoAutomatico(arquivo) {
       nome: arquivo.name,
       casaveis,
       situacao: `${definicao.rotulo}: ${fmtInt(novos.length)} novos, ${fmtInt(validos.length - novos.length)} duplicados, ${fmtInt(linhasComErro.size)} linhas com erro`
-        + (internacoesAtualizadas ? `, ${fmtInt(internacoesAtualizadas)} internações atualizadas` : '')
+        + (internacoesAtualizadas ? (tipo === 'cirurgias'
+          ? `, ${fmtInt(internacoesAtualizadas)} cirurgias já existentes completadas (telefone, caráter, cirurgião…)`
+          : `, ${fmtInt(internacoesAtualizadas)} internações atualizadas`) : '')
         + (naoCirurgias ? `, ${fmtInt(naoCirurgias)} não-cirurgias excluídas` : '')
         + (semIdentificacao ? `, ${fmtInt(semIdentificacao)} sem identificação excluídas` : '')
         + (prontuariosCorrigidos ? `, ${fmtInt(prontuariosCorrigidos)} prontuários corrigidos pelo atendimento ou pelo nome + data` : '')

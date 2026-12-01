@@ -59,17 +59,31 @@ function lerBancoArquivo(nome) {
 }
 const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
-async function chamarModelo(prompt, texto) {
-  const corpo = { model: MODELO, stream: false,
-    messages: [{ role: 'system', content: prompt }, { role: 'user', content: texto }],
+/* Sem o "pensamento" livre: o qwen3.5 raciocinava 35 mil caracteres sem concluir (01/12/2026).
+   A ANÁLISE curta pedida no formato faz o papel do raciocínio. Resposta em fluxo: com
+   stream:false o fetch do Node desiste aos 5 minutos sem cabeçalho ("fetch failed"). */
+async function chamarModelo(prompt, dossieTexto) {
+  const corpo = { model: MODELO, stream: true, think: false,
+    messages: [{ role: 'system', content: prompt }, { role: 'user', content: dossieTexto }],
     /* amostragem recomendada para os Qwen com raciocínio (perto de 0 entram em laço — 16/10/2026) */
-    options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((prompt.length + texto.length) / 2.8 / 4096 + 2) * 4096)),
-      temperature: 0.6, top_p: 0.95, top_k: 20, num_predict: 14000 } };
+    options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((prompt.length + dossieTexto.length) / 2.8 / 4096 + 2) * 4096)),
+      temperature: 0.7, top_p: 0.8, top_k: 20, num_predict: 2500 } };
   const t0 = Date.now();
   const r = await fetch('http://127.0.0.1:11434/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   if (!r.ok) throw new Error('Ollama ' + r.status + ': ' + (await r.text()).slice(0, 300));
-  const j = await r.json();
-  return { texto: (j.message && j.message.content) || '', pensamento: (j.message && j.message.thinking) || '', segundos: Math.round((Date.now() - t0) / 1000) };
+  let texto = '', pensamento = '', resto = '';
+  const dec = new TextDecoder();
+  for await (const pedaco of r.body) {
+    resto += dec.decode(pedaco, { stream: true });
+    const linhas = resto.split('\n');
+    resto = linhas.pop();
+    for (const l of linhas) {
+      if (!l.trim()) continue;
+      const j = JSON.parse(l);
+      if (j.message) { texto += j.message.content || ''; pensamento += j.message.thinking || ''; }
+    }
+  }
+  return { texto, pensamento, segundos: Math.round((Date.now() - t0) / 1000) };
 }
 
 (async () => {

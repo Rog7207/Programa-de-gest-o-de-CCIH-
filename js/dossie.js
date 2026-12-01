@@ -1217,6 +1217,7 @@ Você recebe (1) a SUSPEITA aberta pelo sistema de vigilância — topografia su
 CONFIRMAR só quando você cita os trechos que fecham o critério completo, com data do evento em D3+ (ou ISC no prazo). Se falta dado no dossiê para decidir (ex.: sem evolução nos dias da janela, sem imagem descrita), responda INCERTO — NÃO descarte por falta de dado.
 
 ## Formato de saída (obrigatório, sem texto antes ou depois)
+ANÁLISE: no máximo 10 linhas curtas, nesta ordem — (1) o que já havia em D1–D2; (2) data do evento proposta e se cai em D3+; (3) cada elemento do critério da topografia: presente (com o dia) ou ausente; (4) dispositivo e há quantos dias; (5) conclusão. Não repita o dossiê.
 DECISÃO: uma de [DESCARTAR | CONFIRMAR | INCERTO]
 MOTIVO: (se DESCARTAR: presente na admissão | colonização | contaminante | não preenche critério | mesma infecção | não hospitalar; se CONFIRMAR ou INCERTO: uma frase)
 TOPOGRAFIA: (pneumonia/PAV, IPCS, ITU, ISC superficial/profunda/órgão-espaço, pele e partes moles, intra-abdominal, gastrointestinal, SNC, outra)

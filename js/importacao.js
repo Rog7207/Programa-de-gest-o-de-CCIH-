@@ -1571,6 +1571,17 @@ const SINAIS_VITAIS = [
    FC, FR, temperatura, SatO2, peso, situação (A/I) e data de inativação. É o dado do
    monitor/aferição — tem precedência sobre o que foi lido do texto da evolução. */
 const SINAIS_VITAIS_RETENCAO_DIAS = 7;
+/* Picos febris e hipotermia ficam muito mais tempo (01/12/2026): os critérios da ANVISA usam
+   febre (> 38 °C) e hipotermia (< 36 °C) na janela de 7 dias de cada infecção, e a ISC de
+   prótese vai a 90 dias. Só a temperatura alterada fica — o resto continua sendo foto de 7 dias.
+   Na validação da IA, uma ITU com sonda confirmada pela CCIH foi descartada porque a febre só
+   estava no controle de sinais vitais, já apagado. */
+const SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS = 120;
+function temperaturaCritica(valor) {
+  if (valor === '' || valor == null) return false;
+  const t = Number(String(valor).replace(',', '.'));
+  return isFinite(t) && t > 25 && t < 45 && (t >= 38 || t < 36);
+}
 function lerSinaisVitaisTasy(matriz) {
   const linhas = matriz || [];
   let cab = -1, col = {};
@@ -1627,6 +1638,7 @@ function alteracoesDaMedida(m, opcoes) {
 function mesclarSinaisVitais(novas, antigas, bancos, hoje) {
   const dia = String(hoje || '').slice(0, 10);
   const corte = new Date(Date.parse(dia + 'T00:00:00Z') - SINAIS_VITAIS_RETENCAO_DIAS * 864e5).toISOString().slice(0, 10);
+  const corteTemp = new Date(Date.parse(dia + 'T00:00:00Z') - SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS * 864e5).toISOString().slice(0, 10);
   const pronDoAt = new Map();
   for (const i of (((bancos || {}).pacientes || {}).internacoes || [])) {
     const a = normalizarProntuario(i.Atendimento), p = normalizarProntuario(i.Prontuario);
@@ -1637,7 +1649,8 @@ function mesclarSinaisVitais(novas, antigas, bancos, hoje) {
   for (const m of (novas || [])) porId.set(String(m.ID_SinalVital), m);
   const medidas = [];
   for (const m of porId.values()) {
-    if (String(m.DataMedida || '').slice(0, 10) < corte) continue;
+    const d = String(m.DataMedida || '').slice(0, 10);
+    if (d < corte && !(temperaturaCritica(m.Temp) && d >= corteTemp)) continue;
     medidas.push({ ...m, Prontuario: normalizarProntuario(m.Prontuario) || pronDoAt.get(normalizarProntuario(m.Atendimento)) || '' });
   }
   medidas.sort((a, b) => String(a.Atendimento).localeCompare(String(b.Atendimento)) || String(a.DataMedida).localeCompare(String(b.DataMedida)));
@@ -5385,7 +5398,7 @@ if (typeof module !== 'undefined' && module.exports) {
     descartarRegistroProvisorio, reverterDescarteProvisorio,
     analisarInvasivos, categoriaDispositivo, aplicarAltas, atualizarInternacoesExistentes, NAO_CIRURGIA, NAO_CULTURA, pareceNaoCirurgia, repararCirurgiasSemIdentificacao, resolverProntuarioPorAtendimento, resolverProntuarioPorNome, resolverProntuarioPorNomeEData, NAO_ANTIMICROBIANO, pareceNomeTruncado,
     enriquecerCirurgia, classificarProcedimentoNHSN, NHSN_CATEGORIAS, categoriasDeProcedimento, categoriaDoProcedimento, CATEGORIA_SEM_CLASSIFICACAO, contaminacaoPresumida, normalizarDispositivo, extrairAntibiogramaTexto, sugerirEquivalente,
-    textoAntibiograma, classificacaoCanonica, mecanismoCanonico, condutaDoInfectologista, avaliacaoDaPrescricao, competenciaDoNome, ehLinhaDeTotais, analisarPDFCirurgias, cirurgiaDoPDF, agruparLinhasProximas, partirNasBordas, analisarPDFInternacoes, internacaoDoPDF, analisarPDFTransferencias, passagemDoPDF, bordasDoCabecalho, fatiarPorBordas, lerDispositivosDia, lerCensoNISS, lerImasOcorrencias, topografiaCanonicaImas, statusDaClassificacaoImas, lerMovimentacaoPacientes, ehAcomodacaoInternacao, lerEvolucoesTasy, filtrarEvolucoesRetidas, mesclarEvolucoes, sinaisDeInfeccaoNaEvolucao, extrairTemplateEvolucao, topografiaSugeridaPorSinais, EVOLUCAO_SILENCIO_DIAS, sinaisVitaisNaEvolucao, EVOLUCAO_UTI_HORAS, LIMITES_VITAIS, lerSinaisVitaisTasy, alteracoesDaMedida, mesclarSinaisVitais, SINAIS_VITAIS_RETENCAO_DIAS, internadosAgora, lerFotoInternados, aplicarFotoInternados, reconciliarPassagens, internacaoNaColeta, buscarPacientes, setorPadraoISC, dispositivoCanonico, estratoCanonico, mesDoNome, diaDaLinha, caminhosDasColunas, montarLinhaImportada, separarMecanismoDoNome, melhorGrafia,
+    textoAntibiograma, classificacaoCanonica, mecanismoCanonico, condutaDoInfectologista, avaliacaoDaPrescricao, competenciaDoNome, ehLinhaDeTotais, analisarPDFCirurgias, cirurgiaDoPDF, agruparLinhasProximas, partirNasBordas, analisarPDFInternacoes, internacaoDoPDF, analisarPDFTransferencias, passagemDoPDF, bordasDoCabecalho, fatiarPorBordas, lerDispositivosDia, lerCensoNISS, lerImasOcorrencias, topografiaCanonicaImas, statusDaClassificacaoImas, lerMovimentacaoPacientes, ehAcomodacaoInternacao, lerEvolucoesTasy, filtrarEvolucoesRetidas, mesclarEvolucoes, sinaisDeInfeccaoNaEvolucao, extrairTemplateEvolucao, topografiaSugeridaPorSinais, EVOLUCAO_SILENCIO_DIAS, sinaisVitaisNaEvolucao, EVOLUCAO_UTI_HORAS, LIMITES_VITAIS, lerSinaisVitaisTasy, alteracoesDaMedida, mesclarSinaisVitais, SINAIS_VITAIS_RETENCAO_DIAS, SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS, temperaturaCritica, internadosAgora, lerFotoInternados, aplicarFotoInternados, reconciliarPassagens, internacaoNaColeta, buscarPacientes, setorPadraoISC, dispositivoCanonico, estratoCanonico, mesDoNome, diaDaLinha, caminhosDasColunas, montarLinhaImportada, separarMecanismoDoNome, melhorGrafia,
     respostaSimNao, horaDeFracao, minutosEntre, setorDeSepse, desfechoDeSepse, focoDeSepse, enriquecerSepse,
     internacoesNaData, resolverPorNomeEData, indicePorNome, indiceDeIdentificacao, identificarPaciente,
     situacaoAntibiotico,

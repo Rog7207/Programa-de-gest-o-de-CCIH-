@@ -6982,6 +6982,23 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('dossiê cego não leva a ISC registrada pela CCIH na cirurgia', cego.cirurgias[0].isc === '');
   }
 
+  /* == 120. Picos febris e hipotermia guardados 120 dias (01/12/2026) == */
+  {
+    console.log('\n== 120. Temperatura alterada fica no banco além dos 7 dias ==');
+    verificar('crítica: 38,0 e 39,4 (febre), 35,8 (hipotermia); 37,9 e 36,0 não; 3,7 (erro de digitação) não',
+      imp.temperaturaCritica(38) && imp.temperaturaCritica('39,4') && imp.temperaturaCritica(35.8)
+      && !imp.temperaturaCritica(37.9) && !imp.temperaturaCritica(36) && !imp.temperaturaCritica(3.7) && !imp.temperaturaCritica(''));
+    const antigas = [
+      { ID_SinalVital: 'a', Atendimento: '1', DataMedida: '2026-10-01', Temp: 39.1 },
+      { ID_SinalVital: 'b', Atendimento: '1', DataMedida: '2026-10-01', Temp: 36.5, FC: 120 },
+      { ID_SinalVital: 'c', Atendimento: '1', DataMedida: '2026-10-02', Temp: 35.5 },
+      { ID_SinalVital: 'd', Atendimento: '1', DataMedida: '2026-07-01', Temp: 39.5 },
+      { ID_SinalVital: 'e', Atendimento: '1', DataMedida: '2026-11-28', Temp: 36.8 }];
+    const m = imp.mesclarSinaisVitais([], antigas, { pacientes: { internacoes: [] } }, '2026-12-01');
+    verificar('depois de 7 dias ficam só os picos (39,1) e a hipotermia (35,5) — até 120 dias; a medida normal antiga e o pico de 5 meses saem',
+      m.map(x => x.ID_SinalVital).sort().join(',') === 'a,c,e', JSON.stringify(m.map(x => x.ID_SinalVital)));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

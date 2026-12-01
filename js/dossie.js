@@ -445,12 +445,20 @@ function montarDossieInternacao(bancos, atendimento, opcoes) {
     if (_np(m.Atendimento) !== atd || !_ehData(m.DataMedida)) continue;
     const d = _d10(m.DataMedida);
     if (d < inicioEvo || d > referencia) continue;
-    const alt = alterFn(m, { neoPed });
+    /* temperatura ≥ 38 ou < 36 entra CADA medida (cada pico conta), com a hora se o export
+       trouxer; as demais alterações, uma vez por dia */
+    /* hipotermia < 36 °C é critério da ANVISA para ≤ 1 ano; em adulto, axilar de 35,x é comum e
+       só abaixo de 35 vale (LIMITES_VITAIS) */
+    const tNum = Number(String(m.Temp).replace(',', '.'));
+    const critica = typeof temperaturaCritica === 'function' && temperaturaCritica(m.Temp) && (tNum >= 38 || neoPed || tNum < 35);
+    const hora = (String(m.DataMedida).match(/\d{2}:\d{2}/) || [''])[0];
+    const alt = alterFn(m, { neoPed }).filter(a => !(critica && /^Tax /.test(a)));
+    if (critica) alt.push(`${Number(String(m.Temp).replace(',', '.')) >= 38 ? 'febre' : 'hipotermia'}: Tax ${String(m.Temp).replace('.', ',')} °C${hora ? ' às ' + hora : ''}#${m.ID_SinalVital || Math.random()}`);
     if (!alt.length) continue;
     if (!vitaisPorDia.has(d)) vitaisPorDia.set(d, new Set());
     alt.forEach(a => vitaisPorDia.get(d).add(a));
   }
-  const vitais = [...vitaisPorDia.entries()].sort((x, y) => x[0].localeCompare(y[0])).map(([d, s]) => ({ data: d, dia: dia(d), alterados: [...s] }));
+  const vitais = [...vitaisPorDia.entries()].sort((x, y) => x[0].localeCompare(y[0])).map(([d, s]) => ({ data: d, dia: dia(d), alterados: [...s].map(a => a.replace(/#.*$/, '')) }));
 
   /* ---- contaminante comum de pele em hemocultura de amostra ÚNICA ----
      Critério de IPCS: contaminante comum (SCN, Corynebacterium, Bacillus, Micrococcus,

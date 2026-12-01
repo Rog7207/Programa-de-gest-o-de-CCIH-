@@ -44,6 +44,8 @@ const MODELO = arg('modelo') || 'qwen3.5:9b';
 const N = Number(arg('n')) || 40;
 const DESDE = arg('desde') || '2026-10-05';
 const DIAS_DEPOIS = Number(arg('dias-depois') || 4);
+const REPETICOES = Number(arg('repeticoes') || 3);
+const TEMPERATURA = Number(arg('temperatura') || 0.2);
 const LIMITE_NAO_MEDICA = 700;
 const ORIGENS = /revis[aã]o de culturas|visita t[eé]cnica|ficha do paciente|notifica[cç][aã]o manual/i;
 
@@ -62,12 +64,12 @@ const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5
 /* Sem o "pensamento" livre: o qwen3.5 raciocinava 35 mil caracteres sem concluir (01/12/2026).
    A ANÁLISE curta pedida no formato faz o papel do raciocínio. Resposta em fluxo: com
    stream:false o fetch do Node desiste aos 5 minutos sem cabeçalho ("fetch failed"). */
-async function chamarModelo(prompt, dossieTexto) {
+async function chamarModelo(prompt, dossieTexto, semente) {
   const corpo = { model: MODELO, stream: true, think: false,
     messages: [{ role: 'system', content: prompt }, { role: 'user', content: dossieTexto }],
     /* amostragem recomendada para os Qwen com raciocínio (perto de 0 entram em laço — 16/10/2026) */
     options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((prompt.length + dossieTexto.length) / 2.8 / 4096 + 2) * 4096)),
-      temperature: 0.7, top_p: 0.8, top_k: 20, num_predict: 2500 } };
+      temperature: TEMPERATURA, top_p: 0.8, top_k: 20, num_predict: 2500, seed: semente } };
   const t0 = Date.now();
   const r = await fetch('http://127.0.0.1:11434/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   if (!r.ok) throw new Error('Ollama ' + r.status + ': ' + (await r.text()).slice(0, 300));
@@ -154,26 +156,35 @@ async function chamarModelo(prompt, dossieTexto) {
   const prompt = fs.readFileSync(path.join(saida, 'PROMPT-decisao.md'), 'utf-8');
   const resultados = [];
   for (const c of casos) {
-    const arqResp = path.join(saida, c.id + '.ia.md');
-    let resp;
-    if (fs.existsSync(arqResp)) resp = { texto: fs.readFileSync(arqResp, 'utf-8'), segundos: 0 };
-    else {
-      try { resp = await chamarModelo(prompt, fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8')); }
-      catch (e) { console.log(c.id, 'ERRO', e.message); continue; }
-      fs.writeFileSync(arqResp, resp.texto);
-      if (resp.pensamento) fs.writeFileSync(path.join(saida, c.id + '.pensamento.md'), resp.pensamento);
+    /* REPETICOES rodadas (sementes diferentes) → travas em cada uma → consenso: descarte só
+       por unanimidade (consensoDasRodadas) */
+    const rodadas = [];
+    let segundos = 0, falhou = false;
+    for (let k = 1; k <= REPETICOES; k++) {
+      const arqResp = path.join(saida, `${c.id}.ia${REPETICOES > 1 ? '.' + k : ''}.md`);
+      let resp;
+      if (fs.existsSync(arqResp)) resp = { texto: fs.readFileSync(arqResp, 'utf-8'), segundos: 0 };
+      else {
+        try { resp = await chamarModelo(prompt, fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 1000 + k); }
+        catch (e) { console.log(c.id, 'ERRO', e.message); falhou = true; break; }
+        fs.writeFileSync(arqResp, resp.texto);
+      }
+      segundos += resp.segundos;
+      rodadas.push(dossie.aplicarTravasDaDecisao(dossie.lerDecisaoSuspeita(resp.texto),
+        { Topografia: c.topografia, DataInfeccao: c.data, agente: c.agente }, { cirurgias: c.cirurgias || [] }));
     }
-    /* decisão bruta do modelo → travas (confiança mínima, ISC no prazo) → decisão final */
-    const lido = dossie.aplicarTravasDaDecisao(dossie.lerDecisaoSuspeita(resp.texto),
-      { Topografia: c.topografia, DataInfeccao: c.data, agente: c.agente }, { cirurgias: c.cirurgias || [] });
-    resultados.push({ ...c, ia: { ...lido, bruta: lido.decisao, decisao: lido.final }, segundos: resp.segundos });
-    console.log(`${c.id} [${c.rotulo}] → ${lido.final}${lido.trava ? ' (trava: ' + lido.trava + '; modelo: ' + lido.decisao + ')' : ''}${lido.motivo ? ' (' + lido.motivo + ')' : ''} conf ${lido.confianca} · ${resp.segundos}s`);
+    if (falhou) continue;
+    const cons = dossie.consensoDasRodadas(rodadas);
+    const primeira = rodadas[0];
+    resultados.push({ ...c, ia: { ...primeira, decisao: cons.final, motivo: cons.motivo || primeira.motivo, confianca: cons.confianca || primeira.confianca,
+      rodadas: cons.rodadas, bruta: rodadas.map(r => r.decisao).join('/'), trava: rodadas.map(r => r.trava).filter(Boolean)[0] || '' }, segundos });
+    console.log(`${c.id} [${c.rotulo}] → ${cons.final} (rodadas: ${cons.rodadas.join('/')})${cons.motivo ? ' (' + cons.motivo + ')' : ''} · ${segundos}s`);
     fs.writeFileSync(path.join(saida, '_resultados.json'), JSON.stringify(resultados, null, 1));
   }
 
   /* Tabela de concordância */
   const conta = (rot, dec) => resultados.filter(r => r.rotulo === rot && r.ia.decisao === dec).length;
-  const linhas = ['# Validação da IA local nas suspeitas de IRAS', '', `Modelo: ${MODELO} · ${resultados.length} casos · dossiê até ${DIAS_DEPOIS} dias depois da suspeita, cego.`, '',
+  const linhas = ['# Validação da IA local nas suspeitas de IRAS', '', `Modelo: ${MODELO} · ${resultados.length} casos · dossiê até ${DIAS_DEPOIS} dias depois da suspeita, cego · ${REPETICOES} rodada(s) por caso, temperatura ${TEMPERATURA}, descarte só por unanimidade.`, '',
     '| Decisão da CCIH | IA: descartar | IA: confirmar | IA: incerto | sem resposta |', '|---|---|---|---|---|'];
   for (const rot of ['IRAS', 'descartada']) {
     linhas.push(`| ${rot === 'IRAS' ? 'IRAS confirmada' : 'Descartada'} | ${conta(rot, 'descartar')} | ${conta(rot, 'confirmar')} | ${conta(rot, 'incerto')} | ${conta(rot, '?')} |`);
@@ -193,7 +204,7 @@ async function chamarModelo(prompt, dossieTexto) {
     `- Descartes que a IA acertou (trabalho poupado): ${conta('descartada', 'descartar')} de ${totDesc}.`,
     `- Tempo médio por caso: ${Math.round(resultados.reduce((s, r) => s + (r.segundos || 0), 0) / Math.max(1, resultados.filter(r => r.segundos).length))} s.`, '',
     '## Caso a caso', '', '| Suspeita | Topografia | CCIH | IA | Motivo / confiança |', '|---|---|---|---|---|',
-    ...resultados.map(r => `| ${r.id} (atd ${r.atendimento}, ${r.data}) | ${r.topografia} | ${r.rotulo} | ${r.ia.decisao}${r.rotulo === 'IRAS' && r.ia.decisao === 'descartar' ? ' ⚠' : ''}${r.ia.trava ? ' (modelo: ' + r.ia.bruta + '; ' + r.ia.trava + ')' : ''} | ${r.ia.motivo || r.ia.motivoTexto.slice(0, 80)} · ${r.ia.confianca} |`));
+    ...resultados.map(r => `| ${r.id} (atd ${r.atendimento}, ${r.data}) | ${r.topografia} | ${r.rotulo} | ${r.ia.decisao}${r.rotulo === 'IRAS' && r.ia.decisao === 'descartar' ? ' ⚠' : ''} (rodadas: ${(r.ia.rodadas || []).join('/')}${r.ia.trava ? '; trava: ' + r.ia.trava : ''}) | ${r.ia.motivo || String(r.ia.motivoTexto || '').slice(0, 80)} · ${r.ia.confianca} |`));
   fs.writeFileSync(path.join(saida, '_relatorio.md'), linhas.join('\n') + '\n');
   console.log('\n' + linhas.slice(0, 13).join('\n'));
   console.log('\nRelatório: ' + path.join(saida, '_relatorio.md'));

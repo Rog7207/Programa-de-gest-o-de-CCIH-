@@ -6978,6 +6978,13 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const scn = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'contaminante', confianca: 95 }, { Topografia: 'IPCS', agente: { Material: 'Hemocultura', Microrganismo: 'Staphylococcus coagulase negativo' } }, {});
     verificar('hemocultura com patógeno reconhecido não se descarta como colonização; secundária pode; SCN como contaminante pode',
       hemo.final === 'incerto' && /hemocultura/.test(hemo.trava) && hemoSec.final === 'descartar' && scn.final === 'descartar', JSON.stringify([hemo, hemoSec, scn]));
+    const R = (final, motivo, confianca) => ({ final, motivo, confianca });
+    const c1 = dz.consensoDasRodadas([R('descartar', 'colonização', 90), R('descartar', 'colonização', 85), R('descartar', 'não preenche critério', 95)]);
+    const c2 = dz.consensoDasRodadas([R('descartar', 'colonização', 90), R('incerto', '', 60), R('descartar', 'colonização', 95)]);
+    const c3 = dz.consensoDasRodadas([R('confirmar', '', 90), R('confirmar', '', 80), R('incerto', '', 60)]);
+    const c4 = dz.consensoDasRodadas([R('confirmar', '', 90), R('descartar', 'colonização', 85), R('confirmar', '', 80)]);
+    verificar('consenso: 3 descartes = descartar (motivo da maioria, menor confiança); 2 de 3 = incerto; maioria confirmar sem descarte = confirmar; com um descarte = incerto',
+      c1.final === 'descartar' && c1.motivo === 'colonização' && c1.confianca === 85 && c2.final === 'incerto' && c3.final === 'confirmar' && c4.final === 'incerto', JSON.stringify([c1, c2, c3, c4]));
     const cego = dz.cegarDossie({ iras: [], evolucoes: [], culturas: [], sinais: [], internacoesPrevias: [], dispositivos: [], cursos: [], visitasUti: [], setores: [], sepse: [], precaucoes: [], vitais: [], admissao: '2026-10-22', cirurgias: [{ data: '2026-10-05', procedimento: 'Artrodese', isc: 'superficial' }] });
     verificar('dossiê cego não leva a ISC registrada pela CCIH na cirurgia', cego.cirurgias[0].isc === '');
   }

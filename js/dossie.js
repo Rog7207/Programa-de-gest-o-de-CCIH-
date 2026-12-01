@@ -1284,6 +1284,24 @@ function aplicarTravasDaDecisao(decisao, caso, dossie) {
   return r;
 }
 
+/* Várias rodadas do mesmo caso (01/12/2026): o modelo "sorteia" nos casos limítrofes — o mesmo
+   dossiê saiu incerto numa rodada e descartar com confiança 100 noutra. Descarte automático só
+   com UNANIMIDADE (cada rodada já passada pelas travas); confirmar com maioria e nenhum descarte;
+   o resto é INCERTO e volta para a equipe. `rodadas` = saídas de aplicarTravasDaDecisao. */
+function consensoDasRodadas(rodadas) {
+  const lista = (rodadas || []).filter(Boolean);
+  const finais = lista.map(r => r.final || r.decisao);
+  const quantas = v => finais.filter(f => f === v).length;
+  const base = { rodadas: finais, motivo: '', confianca: 0 };
+  if (lista.length && quantas('descartar') === lista.length) {
+    const motivos = lista.map(r => r.motivo);
+    const motivo = motivos.sort((a, b) => motivos.filter(m => m === b).length - motivos.filter(m => m === a).length)[0];
+    return { ...base, final: 'descartar', motivo, confianca: Math.min(...lista.map(r => r.confianca || 0)) };
+  }
+  if (quantas('confirmar') * 2 > lista.length && !quantas('descartar')) return { ...base, final: 'confirmar', confianca: Math.min(...lista.map(r => r.confianca || 0)) };
+  return { ...base, final: 'incerto' };
+}
+
 /* Lê a resposta no formato do PROMPT_DECISAO_SUSPEITA (tolerante a negrito/markdown). */
 function lerDecisaoSuspeita(texto) {
   const t = String(texto || '').replace(/\*\*/g, '').replace(/<think>[\s\S]*?<\/think>/g, '');
@@ -1305,7 +1323,7 @@ if (typeof module !== 'undefined' && module.exports) {
     diaDaInternacao, rotuloDia, dataBR, internacaoDoAtendimento, numerosDaPessoa, anonimizarTexto, cegarDossie,
     ehHemocultura, ehContaminanteComum, sindromeDoMaterial, grupoSindrome, notaDaCultura, conferirTrechos,
     gruposDoSitio, suspeitaJaNotificada, DOSSIE_JANELA_MESMA_IRAS_DIAS, linhaDoTempoPorDia, linhasPorDia, nomeDispositivo, fatiasParaClassificador, agregarFatias, estadoNoDia, FATIA_MAX_CARACTERES, categoriaEvolucao, dispositivosNoTexto, CATEGORIAS_EVOLUCAO,
-    PROMPT_DECISAO_SUSPEITA, blocoDaSuspeita, lerDecisaoSuspeita, aplicarTravasDaDecisao, CONFIANCA_MINIMA_DESCARTE,
+    PROMPT_DECISAO_SUSPEITA, blocoDaSuspeita, lerDecisaoSuspeita, aplicarTravasDaDecisao, consensoDasRodadas, CONFIANCA_MINIMA_DESCARTE,
     lerEvolucoesCompletasTasy, montarDossieInternacao, sinaisDoDossie, eventosDoDossie, renderizarDossie,
     selecionarInternacoesParaDossie, amostrarDossies, PROMPT_AVALIACAO_DOSSIE, VERSAO_PROMPT_DOSSIE,
     PROMPT_SUSPEITA_FRAGMENTO, VERSAO_PROMPT_SUSPEITA, lerRespostaSuspeita, particaoDoAtendimento, sinaisDeterministicosDoFragmento

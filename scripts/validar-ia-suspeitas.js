@@ -162,7 +162,16 @@ async function chamarModelo(prompt, texto) {
   }
   const irasDescartadas = resultados.filter(r => r.rotulo === 'IRAS' && r.ia.decisao === 'descartar');
   const totIras = resultados.filter(r => r.rotulo === 'IRAS').length, totDesc = resultados.filter(r => r.rotulo === 'descartada').length;
-  linhas.push('', `- **IRAS verdadeiras que a IA mandaria descartar: ${irasDescartadas.length} de ${totIras}** (o erro grave — precisa ser ~0).`,
+  /* Metas da CCIH (01/12/2026): sensibilidade ≥ 95% (IRAS que NÃO vai para "descartar" —
+     incerto volta para a equipe, conta como seguro) e descartar a maior parte dos negativos
+     (meta inicial ≥ 50%). Intervalo de Wilson 95% para mostrar o quanto a amostra pequena pesa. */
+  const wilson = (k, n) => { if (!n) return [0, 0]; const z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - m) / d, (c + m) / d]; };
+  const pct = x => Math.round(x * 100) + '%';
+  const sens = totIras - irasDescartadas.length, poup = conta('descartada', 'descartar');
+  const [sI, sS] = wilson(sens, totIras), [pI, pS] = wilson(poup, totDesc);
+  linhas.push('', `- **Sensibilidade (IRAS que não iriam para descarte): ${sens} de ${totIras} = ${pct(sens / Math.max(1, totIras))}** (IC95% ${pct(sI)}–${pct(sS)}; meta ≥ 95%).`,
+    `- **Descartes poupados: ${poup} de ${totDesc} = ${pct(poup / Math.max(1, totDesc))}** (IC95% ${pct(pI)}–${pct(pS)}; meta inicial ≥ 50%).`);
+  linhas.push('', `- **IRAS verdadeiras que a IA mandaria descartar: ${irasDescartadas.length} de ${totIras}** (o erro grave).`,
     `- Descartes que a IA acertou (trabalho poupado): ${conta('descartada', 'descartar')} de ${totDesc}.`,
     `- Tempo médio por caso: ${Math.round(resultados.reduce((s, r) => s + (r.segundos || 0), 0) / Math.max(1, resultados.filter(r => r.segundos).length))} s.`, '',
     '## Caso a caso', '', '| Suspeita | Topografia | CCIH | IA | Motivo / confiança |', '|---|---|---|---|---|',

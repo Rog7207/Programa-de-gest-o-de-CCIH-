@@ -852,10 +852,13 @@ function renderizarDossie(dossie, opcoes) {
   L.push('## Infecção presente na admissão (D1–D2)');
   L.push('');
   if (adm.grupos.length || adm.culturas.length || adm.cursos.length) {
-    if (adm.grupos.length) L.push(`- Síndrome(s) infecciosa(s) já na admissão: **${adm.grupos.join(', ')}**. Infecção do MESMO sítio até D16 é provavelmente a MESMA infecção (não é IRAS nova).`);
+    /* op.semPalpites (ficha da IA, 01/12/2026): só os FATOS — a síndrome detectada por palavra-
+       chave e a conclusão "provavelmente a mesma infecção" fizeram o modelo descartar IRAS
+       copiando a frase do próprio app */
+    if (adm.grupos.length && !op.semPalpites) L.push(`- Síndrome(s) infecciosa(s) já na admissão: **${adm.grupos.join(', ')}**. Infecção do MESMO sítio até D16 é provavelmente a MESMA infecção (não é IRAS nova).`);
     adm.trechos.forEach(t => L.push(`- ${t}`));
     if (adm.culturas.length) L.push(`- Culturas positivas colhidas até D2: ${adm.culturas.join('; ')}`);
-    if (adm.cursos.length) L.push(`- Antibiótico terapêutico iniciado até D2 (tratamento de infecção da admissão): ${adm.cursos.join('; ')}`);
+    if (adm.cursos.length) L.push(op.semPalpites ? `- Antibiótico iniciado até D2: ${adm.cursos.join('; ')}` : `- Antibiótico terapêutico iniciado até D2 (tratamento de infecção da admissão): ${adm.cursos.join('; ')}`);
   } else {
     L.push('- Nenhuma infecção documentada em D1–D2 nas evoluções, culturas e antibióticos disponíveis.');
   }
@@ -863,7 +866,8 @@ function renderizarDossie(dossie, opcoes) {
      na admissão: antibiótico terapêutico ou cultura positiva em D1–D2 sugerem infecção que veio
      de fora; sem nada disso, infecção na admissão é improvável. (2ª rodada, 16/10/2026: o aviso
      genérico rebaixava para MÉDIA as IRAS verdadeiras.) */
-  if (!adm.evolucoesDisponiveis) {
+  if (!adm.evolucoesDisponiveis && op.semPalpites) L.push('- Não há evolução de D1–D2 neste dossiê.');
+  else if (!adm.evolucoesDisponiveis) {
     L.push(adm.cursos.length || adm.culturas.length
       ? '- Não há evolução de D1–D2 neste dossiê (motivo da internação desconhecido), MAS houve antibiótico terapêutico e/ou cultura positiva em D1–D2: é possível que já houvesse infecção na admissão.'
       : '- Não há evolução de D1–D2 neste dossiê, mas também NÃO houve antibiótico terapêutico nem cultura positiva em D1–D2: infecção presente na admissão é improvável.');

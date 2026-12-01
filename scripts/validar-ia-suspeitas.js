@@ -144,7 +144,7 @@ async function chamarModelo(prompt, dossieTexto, semente, formato) {
       cego.evolucoes = (cego.evolucoes || [])
         .filter(x => x.grupoCategoria === 'medica' || x.admissao || (x.sinaisLista || []).length || (x.vitaisAlterados || []).length)
         .map(x => x.grupoCategoria === 'medica' || x.texto.length <= LIMITE_NAO_MEDICA ? x : { ...x, texto: x.texto.slice(0, LIMITE_NAO_MEDICA) + ' […]' });
-      const texto = dossie.blocoDaSuspeita(e.caso, cego, bancos.culturas.culturas) + '\n' + dossie.renderizarDossie(cego, { cego: true });
+      const texto = dossie.blocoDaSuspeita(e.caso, cego, bancos.culturas.culturas) + '\n' + dossie.renderizarDossie(cego, { cego: true, semPalpites: true });
       const id = e.caso.ID_IRAS;
       fs.writeFileSync(path.join(saida, id + '.md'), texto);
       casos.push({ id, atendimento: e.atendimento, rotulo: e.rotulo, topografia: e.caso.Topografia, data: String(e.caso.DataInfeccao).slice(0, 10),

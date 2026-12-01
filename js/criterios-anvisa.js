@@ -77,8 +77,8 @@ Você recebe a SUSPEITA (topografia, data, cultura que motivou) e o dossiê da i
 
 Para cada elemento responda:
 - valor: "presente" (o dossiê mostra que existiu), "ausente" (o dossiê mostra que NÃO existiu — ex.: evoluções da janela dizem "afebril", "sem queixas", imagem "sem alterações novas"), ou "sem_dado" (o dossiê não traz informação para saber — ex.: nenhuma evolução naqueles dias, nenhum laudo de imagem).
-- dia: "Dn" do achado (ou "" se ausente/sem_dado).
-- trecho: o trecho COPIADO EXATAMENTE do dossiê que sustenta o valor (ou "" se sem_dado). Não invente.
+- dia: "Dn" do achado (ou "" se sem_dado).
+- trecho: o trecho COPIADO EXATAMENTE do dossiê que sustenta o valor — TAMBÉM para "ausente" (ex.: "Afebril. Nega queixas", "RX sem novos infiltrados"). Sem trecho, o valor não é aceito: use "sem_dado". Não invente.
 
 Elementos:
 ${linhas}
@@ -95,8 +95,12 @@ function lerFicha(texto, ficha) {
   const saida = {};
   for (const [k] of elementosDaFicha(ficha)) {
     const e = obj && obj[k];
-    const valor = e && VALORES_ELEMENTO.includes(String(e.valor || '').trim()) ? String(e.valor).trim() : 'sem_dado';
-    saida[k] = { valor, dia: e && e.dia ? String(e.dia) : '', trecho: e && e.trecho ? String(e.trecho) : '' };
+    let valor = e && VALORES_ELEMENTO.includes(String(e.valor || '').trim()) ? String(e.valor).trim() : 'sem_dado';
+    const trecho = e && e.trecho ? String(e.trecho).trim() : '';
+    /* sem trecho citado, não há prova: "presente" ou "ausente" sem evidência vira sem_dado
+       (1ª rodada da ficha: "imagem sem infiltrado novo" marcado sem trecho nenhum) */
+    if (valor !== 'sem_dado' && trecho.length < 4) valor = 'sem_dado';
+    saida[k] = { valor, dia: e && e.dia ? String(e.dia) : '', trecho };
   }
   return saida;
 }

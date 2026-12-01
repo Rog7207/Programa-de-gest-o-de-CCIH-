@@ -7035,6 +7035,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const empate = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     verificar('votação por elemento: maioria vence; empate presente×ausente vira sem_dado', votos.febre.valor === 'presente' && empate.febre.valor === 'sem_dado');
     const lida = ca.lerFicha('texto antes {"febre":{"valor":"presente","dia":"D7","trecho":"Tax 38,5"}} depois', 'itu');
+    const semProva = ca.lerFicha('{"imagem_nova":{"valor":"ausente","dia":"","trecho":""},"febre":{"valor":"presente","dia":"D5","trecho":"Tax 38,4"}}', 'respiratoria');
+    verificar('lerFicha: "ausente" sem trecho citado vira sem_dado; "presente" com trecho fica', semProva.imagem_nova.valor === 'sem_dado' && semProva.febre.valor === 'presente');
     verificar('lerFicha: JSON no meio do texto; elemento ausente da resposta vira sem_dado', lida.febre.valor === 'presente' && lida.febre.dia === 'D7' && lida.sintoma_urinario.valor === 'sem_dado');
     const esq = ca.esquemaJsonDaFicha('ipcs');
     verificar('esquema JSON da ficha: um objeto por elemento com valor enumerado', esq.properties.cvc_mais_2_dias.properties.valor.enum.length === 3 && esq.required.includes('admissao_mesma_sindrome'));

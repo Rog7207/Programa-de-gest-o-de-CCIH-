@@ -6492,7 +6492,23 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
         sensibilidade: [{ ID_Cultura: 'C1', Antibiotico: 'Meropenem', Resultado: 'R' }, { ID_Cultura: 'C1', Antibiotico: 'Ceftriaxona', Resultado: 'R' }, { ID_Cultura: 'C1', Antibiotico: 'Polimixina B', Resultado: 'S' }] }
     };
     const r = rel.relatorioAnvisa(b, null, '2026-09-01', '2026-09-30');
-    const t30 = r.secoes[0], t90 = r.secoes[1];
+    {
+      /* formulário campo a campo + contatos de 30/90 dias das próteses (01/12/2026) */
+      const form = r.secoes.find(x => /Formulário da Anvisa/.test(x.titulo));
+      const col = rot => form.colunas.findIndex(c => c === rot);
+      const linha = perg => form.linhas.find(l => l[0].startsWith(perg));
+      const cJoelho = col('Artroplastia primária de joelho'), cCes = col('Parto cesáreo');
+      verificar('formulário: cesariana (agosto) = 3 cirurgias, 1 ISC incisional, pós-alta em 2; joelho (junho) = 3 cirurgias, 1 órgão/cavidade, pós-alta "3 (30 d: 3 · 90 d: 2)"',
+        linha('Nº total')[cCes] === '3' && linha('Nº de ISC incisional')[cCes] === '1' && linha('Em quantas')[cCes] === '2'
+        && linha('Nº total')[cJoelho] === '3' && linha('Nº de ISC órgão')[cJoelho] === '1' && linha('Em quantas')[cJoelho] === '3 (30 d: 3 · 90 d: 2)'
+        && linha('Foi realizada a cirurgia')[col('Implante de prótese mamária')] === 'Não', JSON.stringify(form.linhas));
+      const prot = r.secoes.find(x => /contatos de 30 e de 90 dias/.test(x.titulo));
+      const j = prot.linhas.find(l => l[0] === 'Artroplastia primária de joelho');
+      verificar('próteses: joelho de junho — 30 d feito 3; 90 d feito 2 e pendente 1; 1 ISC órgão/cavidade',
+        j[1] === 3 && j[2] === 3 && j[5] === 2 && j[7] === 1 && j[10] === 1, JSON.stringify(j));
+    }
+    const sec = re => r.secoes.find(x => re.test(x.titulo));
+    const t30 = sec(/vigilância de 30 dias vencida/), t90 = sec(/vigilância de 90 dias vencida/);
     verificar('30 dias vencidos em setembro = cirurgias de agosto: 3 cesarianas, 2 respostas, 1 ISC incisional, 33%',
       /cirurgias de 08\/2026/.test(t30.titulo) && t30.linhas[0][1] === 3 && t30.linhas[0][2] === 2 && t30.linhas[0][3] === 1 && t30.linhas[0][4] === '33%' && /1 incisional/.test(t30.linhas[0][5]), JSON.stringify(t30.linhas[0]));
     verificar('outras cirurgias em vigilância (30 d): a herniorrafia limpa de agosto conta; julho não', t30.linhas[1][1] === 1);
@@ -6505,13 +6521,13 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && imp.etapa90({ Procedimento: 'Artroplastia Total Primária Do Joelho', StatusVigilancia: 'sem infecção', DataCirurgia: '2026-07-20', Contato90Em: '2026-10-20' }, '2026-11-05') === 'feito'
       && imp.etapa90({ Procedimento: 'Cesariana', StatusVigilancia: 'sem infecção', DataCirurgia: '2026-07-20' }, '2026-11-05') === ''
       && imp.contato90Respondido({ Contato90Em: 'sem contato' }) === false && imp.contato90Respondido({ Contato90Em: '2026-10-20' }) === true);
-    const uti = r.secoes[2];
+    const uti = r.secoes.find(x => /^UTI adulto — /.test(x.titulo) && x.tipo === 'numeros');
     verificar('UTI adulto: 100 pacientes-dia; CVC 50 dias, 1 IPCS (descartada fora) = 20/1.000, utilização 50%',
       uti.itens[0][1] === 100 && /^50 · 1 · 20 · 50%$/.test(uti.itens[1][1]) && /^40 · 1 · 25 · 40%$/.test(uti.itens[2][1]), JSON.stringify(uti.itens));
-    const ag = r.secoes[3].linhas.find(l => /Klebsiella/.test(l[0]));
+    const ag = sec(/UTI adulto — agentes da IPCS/).linhas.find(l => /Klebsiella/.test(l[0]));
     verificar('agente da IPCS com antibiograma: Klebsiella R a carbapenem e cefalosporina, S a polimixina',
       ag && ag[1] === 1 && ag[2] === 1 && ag[3] === 1 && ag[4] === 1 && ag[7] === 0, JSON.stringify(ag));
-    const neo = r.secoes[5];
+    const neo = r.secoes.find(x => /^UTI neonatal — /.test(x.titulo) && x.tipo === 'numeros');
     verificar('UTI neonatal sem NISS: pacientes-dia "—" mas a IPCS conta', /sem censo NISS/.test(neo.itens[0][1]) && /^— · 1 · — · —$/.test(neo.itens[1][1]), JSON.stringify(neo.itens));
     verificar('nenhum nome ou prontuário no relatório', !JSON.stringify(r.secoes).includes('P1') && !JSON.stringify(r.secoes).includes('U1'));
   }

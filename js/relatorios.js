@@ -768,6 +768,64 @@ function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
   const c90 = cirurgiasTodas.filter(c => relPeriodo(c.DataCirurgia, m90.inicio, m90.fim));
   const linhas90 = PROCEDIMENTOS_ANVISA.filter(([cod]) => cod !== 'CSEC').map(([cod, rotulo]) => linhaCirurgias(rotulo, c90.filter(c => anvisaDe(c).codigo === cod), true));
 
+  const rotMes = m => m.mes.split('-').reverse().join('/');
+  /* ---- Próteses: contato de 30 E de 90 dias, caso a caso (pedido da enfermeira, 01/12/2026) ----
+     30 d: a situação da pós-alta mudou para uma resposta (ou houve ISC); "sem resposta" =
+     encerrada sem contato / número incorreto. 90 d: Contato90Em com data (ou ISC já no 30 d);
+     "sem contato" registrado = sem resposta. Óbito fica à parte (não é contato perdido). */
+  const SEM_RESPOSTA_30 = ['encerrada sem contato', 'encerrada — número incorreto'];
+  const contato30 = c => c.ISC === 'S' || RESPOSTAS.includes(st(c)) ? 'feito' : st(c) === 'encerrada — óbito' ? 'óbito'
+    : SEM_RESPOSTA_30.includes(st(c)) ? 'sem resposta' : 'pendente';
+  const contato90 = c => contato30(c) === 'óbito' ? 'óbito' : (c.ISC === 'S' || ['em investigação', 'infecção confirmada'].includes(st(c))
+    || (typeof contato90Respondido === 'function' && contato90Respondido(c))) ? 'feito'
+    : /sem contato/i.test(String(c.Contato90Em || '')) || SEM_RESPOSTA_30.includes(st(c)) ? 'sem resposta' : 'pendente';
+  const linhaProtese = (rotulo, lista) => {
+    const n = (f, v) => lista.filter(c => f(c) === v).length;
+    const isc = lista.filter(c => c.ISC === 'S');
+    return [rotulo, lista.length, n(contato30, 'feito'), n(contato30, 'sem resposta'), n(contato30, 'pendente'),
+      n(contato90, 'feito'), n(contato90, 'sem resposta'), n(contato90, 'pendente'), n(contato30, 'óbito'),
+      isc.filter(c => tipoIsc(c) === 'incisional').length, isc.filter(c => tipoIsc(c) === 'órgão/cavidade').length];
+  };
+  const colunasProtese = ['Procedimento', 'Cirurgias', '30 d: contato feito', '30 d: sem resposta', '30 d: sem registro',
+    '90 d: contato feito', '90 d: sem resposta', '90 d: sem registro', 'Óbito', 'ISC incisional', 'ISC órgão/cavidade'];
+  const PROTESES = PROCEDIMENTOS_ANVISA.filter(([cod]) => cod !== 'CSEC');
+  const c30Proteses = c30.filter(c => anvisaDe(c).codigo && anvisaDe(c).codigo !== 'CSEC');
+  const linhasProtese90 = PROTESES.map(([cod, rotulo]) => linhaProtese(rotulo, c90.filter(c => anvisaDe(c).codigo === cod)));
+  const linhasProtese30 = PROTESES.map(([cod, rotulo]) => linhaProtese(rotulo, c30Proteses.filter(c => anvisaDe(c).codigo === cod)));
+
+  /* ---- O formulário da Anvisa (ISC), pergunta por pergunta, na ordem do formulário ----
+     Cesariana: cirurgias do mês anterior (30 d vencidos); próteses: de três meses antes (90 d
+     vencidos). "Em quantas cirurgias foi feita a vigilância pós-alta" = pelo menos um contato
+     respondido (nas próteses, 30 OU 90 dias — o detalhe vai entre parênteses). */
+  const formulario = () => {
+    const grupos = PROCEDIMENTOS_ANVISA.map(([cod, rotulo]) => {
+      const lista = cod === 'CSEC' ? cesarianas : c90.filter(c => anvisaDe(c).codigo === cod);
+      const isc = lista.filter(c => c.ISC === 'S');
+      const f30 = lista.filter(c => contato30(c) === 'feito').length;
+      const f90 = lista.filter(c => contato90(c) === 'feito').length;
+      const comContato = cod === 'CSEC' ? f30 : lista.filter(c => contato30(c) === 'feito' || contato90(c) === 'feito').length;
+      const whats = lista.some(c => String(c.MensagemEnviadaEm || '').trim());
+      return { rotulo, mes: cod === 'CSEC' ? rotMes(m30) : rotMes(m90), n: lista.length, comContato, f30, f90, cod,
+        inc: isc.filter(c => tipoIsc(c) === 'incisional').length, org: isc.filter(c => tipoIsc(c) === 'órgão/cavidade').length,
+        semTipo: isc.filter(c => tipoIsc(c) === 'sem tipo').length,
+        tipo: comContato ? (whats ? 'WhatsApp; ligação telefônica (o app não separa o canal da resposta)' : 'ligação telefônica / WhatsApp (o app não separa o canal)') : '—' };
+    });
+    const simNao = v => v ? 'Sim' : 'Não';
+    const linhas = [
+      ['Mês das cirurgias (janela vencida)', ...grupos.map(g => g.mes)],
+      ['Foi realizada a cirurgia no mês?', ...grupos.map(g => simNao(g.n))],
+      ['Foi realizada vigilância desse procedimento?', ...grupos.map(g => g.n ? simNao(g.comContato) : '—')],
+      ['Nº de ISC incisional (superficial/profunda) — numerador', ...grupos.map(g => g.n ? String(g.inc) + (g.semTipo ? ` (+${g.semTipo} ISC sem tipo — classificar)` : '') : '—')],
+      ['Nº de ISC órgão/cavidade — numerador', ...grupos.map(g => g.n ? String(g.org) : '—')],
+      ['Nº total de cirurgias no período — denominador', ...grupos.map(g => String(g.n))],
+      ['Fez vigilância pós-alta?', ...grupos.map(g => g.n ? simNao(g.comContato) : '—')],
+      ['Tipo de vigilância pós-alta', ...grupos.map(g => g.tipo)],
+      ['Em quantas cirurgias foi realizada vigilância pós-alta?', ...grupos.map(g => !g.n ? '—' : g.cod === 'CSEC' ? String(g.comContato)
+        : `${g.comContato} (30 d: ${g.f30} · 90 d: ${g.f90})`)]
+    ];
+    return { colunas: ['Pergunta do formulário', ...grupos.map(g => g.rotulo)], linhas };
+  };
+
   /* UTI: censo NISS + IRAS do mês de vigilância + agentes com resistência */
   const sens = indiceSensibilidade(bancos);
   const culturas = ((bancos.culturas || {}).culturas || []);
@@ -809,8 +867,10 @@ function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
       { titulo: `${rotulo} — agentes da ITU-AC e resistência`, tipo: 'tabela', colunas: colunasAg, linhas: agentes('Sonda vesical') }
     ];
   };
-  const rotMes = m => m.mes.split('-').reverse().join('/');
   const secoes = [
+    { titulo: `Formulário da Anvisa (ISC) — campo a campo, mês de vigilância ${rotMes(mesVig)}`, tipo: 'tabela', ...formulario() },
+    { titulo: `Próteses — contatos de 30 e de 90 dias (cirurgias de ${rotMes(m90)}, as duas janelas vencidas)`, tipo: 'tabela', colunas: colunasProtese, linhas: linhasProtese90 },
+    { titulo: `Próteses — cirurgias de ${rotMes(m30)} (30 dias vencidos; o contato de 90 dias ainda não chegou)`, tipo: 'tabela', colunas: colunasProtese, linhas: linhasProtese30 },
     { titulo: `ISC — vigilância de 30 dias vencida em ${rotMes(mesVig)} (cirurgias de ${rotMes(m30)})`, tipo: 'tabela', colunas: colunasCir, linhas: linhas30 },
     { titulo: `ISC — vigilância de 90 dias vencida em ${rotMes(mesVig)} (cirurgias com prótese/implante de ${rotMes(m90)})`, tipo: 'tabela', colunas: colunasCir, linhas: linhas90 },
     ...blocoUTI('UTI adulto', _setorUTIAdulto),

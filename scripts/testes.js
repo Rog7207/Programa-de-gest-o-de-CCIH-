@@ -6945,6 +6945,22 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       r2.motivo === 'colonização' && r3.decisao === 'incerto' && r3.motivo === '' && r4.decisao === '?');
   }
 
+  /* == 119. Travas da decisão da IA (01/12/2026) == */
+  {
+    console.log('\n== 119. Travas: ISC no prazo e confiança mínima para descartar ==');
+    const dz = require(path.join(__dirname, '..', 'js', 'dossie.js'));
+    const isc = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'presente na admissão', confianca: 95 },
+      { Topografia: 'ISC incisional superficial', DataInfeccao: '2026-10-23' }, { cirurgias: [{ data: '2026-10-05', procedimento: 'Artrodese de coluna' }] });
+    const baixa = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'presente na admissão', confianca: 70 }, { Topografia: 'Traqueobronquite', DataInfeccao: '2026-10-11' }, { cirurgias: [] });
+    const ok = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'contaminante', confianca: 95 }, { Topografia: 'IPCS', DataInfeccao: '2026-10-25' }, { cirurgias: [] });
+    const conf = dz.aplicarTravasDaDecisao({ decisao: 'confirmar', confianca: 30 }, { Topografia: 'ITU' }, {});
+    verificar('ISC com cirurgia 18 dias antes não é descartada como presente na admissão', isc.final === 'incerto' && /ISC/.test(isc.trava));
+    verificar('descarte com confiança 70 vira incerto; com 95 fica; confirmar não é mexido',
+      baixa.final === 'incerto' && ok.final === 'descartar' && !ok.trava && conf.final === 'confirmar');
+    const cego = dz.cegarDossie({ iras: [], evolucoes: [], culturas: [], sinais: [], internacoesPrevias: [], dispositivos: [], cursos: [], visitasUti: [], setores: [], sepse: [], precaucoes: [], vitais: [], admissao: '2026-10-22', cirurgias: [{ data: '2026-10-05', procedimento: 'Artrodese', isc: 'superficial' }] });
+    verificar('dossiê cego não leva a ISC registrada pela CCIH na cirurgia', cego.cirurgias[0].isc === '');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

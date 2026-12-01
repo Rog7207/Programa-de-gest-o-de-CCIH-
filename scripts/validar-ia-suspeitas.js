@@ -142,7 +142,8 @@ async function chamarModelo(prompt, dossieTexto) {
       const id = e.caso.ID_IRAS;
       fs.writeFileSync(path.join(saida, id + '.md'), texto);
       casos.push({ id, atendimento: e.atendimento, rotulo: e.rotulo, topografia: e.caso.Topografia, data: String(e.caso.DataInfeccao).slice(0, 10),
-        origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length });
+        origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length,
+        cirurgias: (cego.cirurgias || []).map(x => ({ data: x.data, procedimento: x.procedimento, procedimentoOriginal: x.procedimentoOriginal })) });
     }
     fs.writeFileSync(arqGabarito, JSON.stringify(casos, null, 1));
     console.log(`${casos.length} dossiês em ${saida}`);
@@ -161,9 +162,11 @@ async function chamarModelo(prompt, dossieTexto) {
       fs.writeFileSync(arqResp, resp.texto);
       if (resp.pensamento) fs.writeFileSync(path.join(saida, c.id + '.pensamento.md'), resp.pensamento);
     }
-    const lido = dossie.lerDecisaoSuspeita(resp.texto);
-    resultados.push({ ...c, ia: lido, segundos: resp.segundos });
-    console.log(`${c.id} [${c.rotulo}] → ${lido.decisao}${lido.motivo ? ' (' + lido.motivo + ')' : ''} conf ${lido.confianca} · ${resp.segundos}s`);
+    /* decisão bruta do modelo → travas (confiança mínima, ISC no prazo) → decisão final */
+    const lido = dossie.aplicarTravasDaDecisao(dossie.lerDecisaoSuspeita(resp.texto),
+      { Topografia: c.topografia, DataInfeccao: c.data }, { cirurgias: c.cirurgias || [] });
+    resultados.push({ ...c, ia: { ...lido, bruta: lido.decisao, decisao: lido.final }, segundos: resp.segundos });
+    console.log(`${c.id} [${c.rotulo}] → ${lido.final}${lido.trava ? ' (trava: ' + lido.trava + '; modelo: ' + lido.decisao + ')' : ''}${lido.motivo ? ' (' + lido.motivo + ')' : ''} conf ${lido.confianca} · ${resp.segundos}s`);
     fs.writeFileSync(path.join(saida, '_resultados.json'), JSON.stringify(resultados, null, 1));
   }
 
@@ -189,7 +192,7 @@ async function chamarModelo(prompt, dossieTexto) {
     `- Descartes que a IA acertou (trabalho poupado): ${conta('descartada', 'descartar')} de ${totDesc}.`,
     `- Tempo médio por caso: ${Math.round(resultados.reduce((s, r) => s + (r.segundos || 0), 0) / Math.max(1, resultados.filter(r => r.segundos).length))} s.`, '',
     '## Caso a caso', '', '| Suspeita | Topografia | CCIH | IA | Motivo / confiança |', '|---|---|---|---|---|',
-    ...resultados.map(r => `| ${r.id} (atd ${r.atendimento}, ${r.data}) | ${r.topografia} | ${r.rotulo} | ${r.ia.decisao}${r.rotulo === 'IRAS' && r.ia.decisao === 'descartar' ? ' ⚠' : ''} | ${r.ia.motivo || r.ia.motivoTexto.slice(0, 80)} · ${r.ia.confianca} |`));
+    ...resultados.map(r => `| ${r.id} (atd ${r.atendimento}, ${r.data}) | ${r.topografia} | ${r.rotulo} | ${r.ia.decisao}${r.rotulo === 'IRAS' && r.ia.decisao === 'descartar' ? ' ⚠' : ''}${r.ia.trava ? ' (modelo: ' + r.ia.bruta + '; ' + r.ia.trava + ')' : ''} | ${r.ia.motivo || r.ia.motivoTexto.slice(0, 80)} · ${r.ia.confianca} |`));
   fs.writeFileSync(path.join(saida, '_relatorio.md'), linhas.join('\n') + '\n');
   console.log('\n' + linhas.slice(0, 13).join('\n'));
   console.log('\nRelatório: ' + path.join(saida, '_relatorio.md'));

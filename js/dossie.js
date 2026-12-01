@@ -619,7 +619,9 @@ function cegarDossie(d) {
     /* notas da CCIH ("Pelo SCIH…", NHE, checklist) são julgamento/registro da própria CCIH */
     evolucoes: (d.evolucoes || []).filter(e => e.grupoCategoria !== 'ccih'),
     culturas: d.culturas.map(x => ({ ...x, idIras: '', classificacao: triagem.includes(x.classificacao) ? x.classificacao : '', status: triagem.includes(x.classificacao) ? x.status : '' })),
-    sinais: d.sinais.filter(s => s.codigo !== 'iras_registrada') };
+    sinais: d.sinais.filter(s => s.codigo !== 'iras_registrada'),
+    /* "ISC registrada" na cirurgia é decisão da CCIH (vazou na validação de 01/12/2026) */
+    cirurgias: (d.cirurgias || []).map(x => ({ ...x, isc: '' })) };
   c.escore = c.sinais.reduce((s, f) => s + f.peso, 0);
   c.eventos = eventosDoDossie(c);
   return c;
@@ -1207,8 +1209,12 @@ Você recebe (1) a SUSPEITA aberta pelo sistema de vigilância — topografia su
 - ISC: até 30 dias da cirurgia (90 dias com implante). Superficial: pele/subcutâneo com drenagem purulenta, ou cultura de secreção obtida assepticamente, ou abertura deliberada com dor/edema/calor/hiperemia, ou diagnóstico médico. Profunda: fáscia/músculo. Órgão/espaço: abscesso, drenagem purulenta por dreno, cultura de órgão/espaço ou evidência em reoperação/imagem.
 - Outras (pele e partes moles, intra-abdominal, SNC, gastrointestinal incluindo C. difficile): sinais locais + cultura ou imagem compatível, com data do evento em D3 ou depois.
 
+## Ausência documentada × falta de dado
+- Se há evoluções nos dias da janela e elas registram "afebril", "sem queixas", "diurese clara", "sem secreção", sinais vitais normais etc., o sintoma está AUSENTE — isso é informação, não falta de dado. Ex.: urocultura positiva com evoluções da janela dizendo "afebril" e sem queixa urinária = bacteriúria sem sintoma = DESCARTAR (não preenche critério).
+- Só é FALTA DE DADO quando não há nenhuma evolução nos dias da janela, ou quando o elemento depende de um exame que o dossiê não traz (ex.: laudo de imagem para pneumonia) — aí responda INCERTO.
+
 ## Quando DESCARTAR (diga qual motivo)
-1. PRESENTE NA ADMISSÃO: a mesma infecção já estava lá em D1–D2 (sinais, diagnóstico médico, antibiótico terapêutico ou cultura do mesmo sítio).
+1. PRESENTE NA ADMISSÃO: a mesma infecção já estava lá em D1–D2 (sinais, diagnóstico médico, antibiótico terapêutico ou cultura do mesmo sítio). NÃO vale para ISC: infecção de ferida de cirurgia feita até 30 dias antes (90 com implante) é IRAS MESMO aparecendo em D1–D2 — nunca descarte ISC como presente na admissão.
 2. COLONIZAÇÃO: swab de vigilância (retal, nasal, axilar), ou cultura de secreção/aspirado/urina sem os sinais clínicos do critério.
 3. CONTAMINANTE: contaminante comum de pele em UMA hemocultura isolada, ou sem os sinais exigidos.
 4. NÃO PREENCHE CRITÉRIO: faltam elementos obrigatórios dentro da janela de 7 dias.
@@ -1244,6 +1250,24 @@ function blocoDaSuspeita(caso, dossie, culturas) {
   return linhas.join('\n') + '\n';
 }
 
+/* Travas depois da resposta (01/12/2026, 1ª validação): o descarte automático só vale com
+   confiança ≥ 80, e suspeita de ISC com cirurgia no prazo nunca é descartada como "presente na
+   admissão" (o modelo fez isso com uma ISC de artrodese 17 dias antes). Quem cai na trava vira
+   INCERTO — volta para a equipe. Devolve { ...decisao, final, trava }. */
+const CONFIANCA_MINIMA_DESCARTE = 80;
+function aplicarTravasDaDecisao(decisao, caso, dossie) {
+  const r = { ...decisao, final: decisao.decisao, trava: '' };
+  if (decisao.decisao !== 'descartar') return r;
+  const ehIsc = /\bisc\b|sitio cirurgico|ferida operat|incisional|orgao.?espaco/.test(_txt(caso && caso.Topografia));
+  const prazo = c => { const dias = (Date.parse(_d10(caso && caso.DataInfeccao)) - Date.parse(c.data)) / 864e5; return dias >= 0 && dias <= (/implant|protese|artrodese|osteossint|placa|parafus/.test(_txt(c.procedimento + ' ' + (c.procedimentoOriginal || ''))) ? 90 : 30); };
+  if (ehIsc && decisao.motivo === 'presente na admissão' && ((dossie && dossie.cirurgias) || []).some(prazo)) {
+    r.final = 'incerto'; r.trava = 'ISC com cirurgia no prazo não é "presente na admissão"';
+  } else if (!(decisao.confianca >= CONFIANCA_MINIMA_DESCARTE)) {
+    r.final = 'incerto'; r.trava = `descarte com confiança ${decisao.confianca} (< ${CONFIANCA_MINIMA_DESCARTE})`;
+  }
+  return r;
+}
+
 /* Lê a resposta no formato do PROMPT_DECISAO_SUSPEITA (tolerante a negrito/markdown). */
 function lerDecisaoSuspeita(texto) {
   const t = String(texto || '').replace(/\*\*/g, '').replace(/<think>[\s\S]*?<\/think>/g, '');
@@ -1265,7 +1289,7 @@ if (typeof module !== 'undefined' && module.exports) {
     diaDaInternacao, rotuloDia, dataBR, internacaoDoAtendimento, numerosDaPessoa, anonimizarTexto, cegarDossie,
     ehHemocultura, ehContaminanteComum, sindromeDoMaterial, grupoSindrome, notaDaCultura, conferirTrechos,
     gruposDoSitio, suspeitaJaNotificada, DOSSIE_JANELA_MESMA_IRAS_DIAS, linhaDoTempoPorDia, linhasPorDia, nomeDispositivo, fatiasParaClassificador, agregarFatias, estadoNoDia, FATIA_MAX_CARACTERES, categoriaEvolucao, dispositivosNoTexto, CATEGORIAS_EVOLUCAO,
-    PROMPT_DECISAO_SUSPEITA, blocoDaSuspeita, lerDecisaoSuspeita,
+    PROMPT_DECISAO_SUSPEITA, blocoDaSuspeita, lerDecisaoSuspeita, aplicarTravasDaDecisao, CONFIANCA_MINIMA_DESCARTE,
     lerEvolucoesCompletasTasy, montarDossieInternacao, sinaisDoDossie, eventosDoDossie, renderizarDossie,
     selecionarInternacoesParaDossie, amostrarDossies, PROMPT_AVALIACAO_DOSSIE, VERSAO_PROMPT_DOSSIE,
     PROMPT_SUSPEITA_FRAGMENTO, VERSAO_PROMPT_SUSPEITA, lerRespostaSuspeita, particaoDoAtendimento, sinaisDeterministicosDoFragmento

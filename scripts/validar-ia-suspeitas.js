@@ -184,7 +184,11 @@ async function chamarModelo(prompt, dossieTexto, semente, formato) {
       if (falhou) { console.log(c.id, 'ERRO: o Ollama não respondeu'); continue; }
       const votada = criterios.votarFichas(fichas, ficha);
       const ag = c.agente || {};
-      const fatos = { diaCultura: diaDe(ag.DataColeta || c.data, c.admissao), agenteNaHemocultura: dossie.ehHemocultura(ag.Material),
+      /* cirurgia no prazo (ISC): pelo cadastro — 30 dias, 90 com implante */
+      const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
+      const noPrazo = (c.cirurgias || []).find(x => { const d = (Date.parse(c.data) - Date.parse(x.data)) / 864e5; return d >= 0 && d <= (implante(x) ? 90 : 30); });
+      const fatos = { cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data}` : '',
+        diaCultura: diaDe(ag.DataColeta || c.data, c.admissao), agenteNaHemocultura: dossie.ehHemocultura(ag.Material),
         agenteContaminante: dossie.ehHemocultura(ag.Material) && dossie.ehContaminanteComum(ag.Microrganismo) };
       const dec = criterios.decidirPelaFicha(ficha, votada, fatos);
       fs.writeFileSync(path.join(saida, `${c.id}.ficha-votada.json`), JSON.stringify({ ficha, fatos, votada, decisao: dec }, null, 1));

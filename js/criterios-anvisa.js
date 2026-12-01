@@ -125,7 +125,8 @@ function votarFichas(fichas, ficha) {
    da suspeita), agenteContaminante (bool), agenteNaHemocultura (bool). Devolve
    { decisao: 'descartar'|'confirmar'|'incerto', motivo, passos: [texto] } — os passos são o
    "grafo preenchido", para a equipe ver por onde a decisão passou. */
-function decidirPelaFicha(ficha, f, fatos) {
+function decidirPelaFicha(ficha, fichaVotada, fatos) {
+  let f = fichaVotada || {};
   const fx = fatos || {};
   const passos = [];
   const v = k => (f[k] || {}).valor || 'sem_dado';
@@ -189,6 +190,12 @@ function decidirPelaFicha(ficha, f, fatos) {
   }
 
   if (ficha === 'isc') {
+    /* cirurgia no prazo é dado ESTRUTURADO: quando o código sabe (fatos.cirurgiaNoPrazo), vale
+       ele e não o modelo — na 1ª rodada da ficha o modelo negou uma artrodese de 17 dias antes */
+    if (typeof fx.cirurgiaNoPrazo === 'boolean') {
+      f = { ...f, cirurgia_no_prazo: { valor: fx.cirurgiaNoPrazo ? 'presente' : 'ausente', trecho: 'cadastro de cirurgias' } };
+      passos.push(fx.cirurgiaNoPrazo ? `tempo: cirurgia no prazo pelo cadastro (${fx.cirurgiaDescricao || ''})` : 'tempo: nenhuma cirurgia no prazo no cadastro');
+    }
     if (aus('cirurgia_no_prazo')) { passos.push('tempo: sem cirurgia no prazo (30 d / 90 d com implante)'); return fim('descartar', 'não hospitalar'); }
     const algum = ['drenagem_purulenta', 'cultura_assetica', 'deiscencia_sinais', 'diagnostico_medico'].filter(pres);
     if (algum.length) { passos.push('tempo: cirurgia no prazo; critério: ' + algum.join(', ')); return fim('confirmar', 'ISC'); }

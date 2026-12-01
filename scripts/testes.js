@@ -7031,6 +7031,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       d('respiratoria', { febre: 'presente' }).decisao === 'incerto'
       && d('respiratoria', { imagem_nova: 'presente', febre: 'presente', secrecao_purulenta_nova: 'presente', piora_respiratoria: 'presente', vm_mais_2_dias: 'presente' }).motivo === 'PAV'
       && d('respiratoria', { imagem_nova: 'ausente' }).decisao === 'descartar');
+    verificar('ISC: cirurgia no prazo pelo cadastro vence o modelo (modelo disse ausente, código sabe da artrodese)',
+      d('isc', { cirurgia_no_prazo: 'ausente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'confirmar'
+      && d('isc', { cirurgia_no_prazo: 'presente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: false }).motivo === 'não hospitalar');
     const votos = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     const empate = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     verificar('votação por elemento: maioria vence; empate presente×ausente vira sem_dado', votos.febre.valor === 'presente' && empate.febre.valor === 'sem_dado');

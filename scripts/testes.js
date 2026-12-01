@@ -6973,6 +6973,11 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('ISC com cirurgia 18 dias antes não é descartada como presente na admissão', isc.final === 'incerto' && /ISC/.test(isc.trava));
     verificar('descarte com confiança 70 vira incerto; com 95 fica; confirmar não é mexido',
       baixa.final === 'incerto' && ok.final === 'descartar' && !ok.trava && conf.final === 'confirmar');
+    const hemo = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'colonização', confianca: 90 }, { Topografia: 'IPCS', DataInfeccao: '2026-10-29', agente: { Material: 'Hemocultura', Microrganismo: 'Pseudomonas aeruginosa' } }, { cirurgias: [] });
+    const hemoSec = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'secundária a outro sítio', confianca: 90 }, { Topografia: 'IPCS', agente: { Material: 'Hemocultura', Microrganismo: 'Pseudomonas aeruginosa' } }, {});
+    const scn = dz.aplicarTravasDaDecisao({ decisao: 'descartar', motivo: 'contaminante', confianca: 95 }, { Topografia: 'IPCS', agente: { Material: 'Hemocultura', Microrganismo: 'Staphylococcus coagulase negativo' } }, {});
+    verificar('hemocultura com patógeno reconhecido não se descarta como colonização; secundária pode; SCN como contaminante pode',
+      hemo.final === 'incerto' && /hemocultura/.test(hemo.trava) && hemoSec.final === 'descartar' && scn.final === 'descartar', JSON.stringify([hemo, hemoSec, scn]));
     const cego = dz.cegarDossie({ iras: [], evolucoes: [], culturas: [], sinais: [], internacoesPrevias: [], dispositivos: [], cursos: [], visitasUti: [], setores: [], sepse: [], precaucoes: [], vitais: [], admissao: '2026-10-22', cirurgias: [{ data: '2026-10-05', procedimento: 'Artrodese', isc: 'superficial' }] });
     verificar('dossiê cego não leva a ISC registrada pela CCIH na cirurgia', cego.cirurgias[0].isc === '');
   }

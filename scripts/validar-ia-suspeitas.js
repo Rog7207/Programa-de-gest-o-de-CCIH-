@@ -143,7 +143,8 @@ async function chamarModelo(prompt, dossieTexto) {
       fs.writeFileSync(path.join(saida, id + '.md'), texto);
       casos.push({ id, atendimento: e.atendimento, rotulo: e.rotulo, topografia: e.caso.Topografia, data: String(e.caso.DataInfeccao).slice(0, 10),
         origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length,
-        cirurgias: (cego.cirurgias || []).map(x => ({ data: x.data, procedimento: x.procedimento, procedimentoOriginal: x.procedimentoOriginal })) });
+        cirurgias: (cego.cirurgias || []).map(x => ({ data: x.data, procedimento: x.procedimento, procedimentoOriginal: x.procedimentoOriginal })),
+        agente: (() => { const a = bancos.culturas.culturas.find(x => String(x.ID_Cultura) === String(e.caso.ID_CulturaAgente || '')); return a ? { Material: a.Material, Microrganismo: a.Microrganismo } : null; })() });
     }
     fs.writeFileSync(arqGabarito, JSON.stringify(casos, null, 1));
     console.log(`${casos.length} dossiês em ${saida}`);
@@ -164,7 +165,7 @@ async function chamarModelo(prompt, dossieTexto) {
     }
     /* decisão bruta do modelo → travas (confiança mínima, ISC no prazo) → decisão final */
     const lido = dossie.aplicarTravasDaDecisao(dossie.lerDecisaoSuspeita(resp.texto),
-      { Topografia: c.topografia, DataInfeccao: c.data }, { cirurgias: c.cirurgias || [] });
+      { Topografia: c.topografia, DataInfeccao: c.data, agente: c.agente }, { cirurgias: c.cirurgias || [] });
     resultados.push({ ...c, ia: { ...lido, bruta: lido.decisao, decisao: lido.final }, segundos: resp.segundos });
     console.log(`${c.id} [${c.rotulo}] → ${lido.final}${lido.trava ? ' (trava: ' + lido.trava + '; modelo: ' + lido.decisao + ')' : ''}${lido.motivo ? ' (' + lido.motivo + ')' : ''} conf ${lido.confianca} · ${resp.segundos}s`);
     fs.writeFileSync(path.join(saida, '_resultados.json'), JSON.stringify(resultados, null, 1));

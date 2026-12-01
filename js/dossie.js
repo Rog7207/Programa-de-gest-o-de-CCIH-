@@ -1220,12 +1220,14 @@ Você recebe (1) a SUSPEITA aberta pelo sistema de vigilância — topografia su
 4. NÃO PREENCHE CRITÉRIO: faltam elementos obrigatórios dentro da janela de 7 dias.
 5. MESMA INFECÇÃO: dentro do período de repetição de 14 dias de uma infecção já em curso no mesmo sítio.
 6. NÃO HOSPITALAR por outro motivo (comunitária trazida de outro serviço sem relação com esta internação etc.).
+7. SECUNDÁRIA A OUTRO SÍTIO: hemocultura com o mesmo germe de uma infecção comprovada em outro sítio (pele, urina, pulmão, abdome…) — a bacteremia pertence a esse outro sítio, não é IPCS.
+ATENÇÃO à hemocultura: patógeno reconhecido (tudo que não é contaminante comum de pele) em UMA hemocultura JÁ FECHA IPCS laboratorial, sem exigir febre ou outro sintoma. Hemocultura nunca é "colonização". Só descarte hemocultura com patógeno se for PRESENTE NA ADMISSÃO, MESMA INFECÇÃO ou SECUNDÁRIA A OUTRO SÍTIO.
 CONFIRMAR só quando você cita os trechos que fecham o critério completo, com data do evento em D3+ (ou ISC no prazo). Se falta dado no dossiê para decidir (ex.: sem evolução nos dias da janela, sem imagem descrita), responda INCERTO — NÃO descarte por falta de dado.
 
 ## Formato de saída (obrigatório, sem texto antes ou depois)
 ANÁLISE: no máximo 10 linhas curtas, nesta ordem — (1) o que já havia em D1–D2; (2) data do evento proposta e se cai em D3+; (3) cada elemento do critério da topografia: presente (com o dia) ou ausente; (4) dispositivo e há quantos dias; (5) conclusão. Não repita o dossiê.
 DECISÃO: uma de [DESCARTAR | CONFIRMAR | INCERTO]
-MOTIVO: (se DESCARTAR: presente na admissão | colonização | contaminante | não preenche critério | mesma infecção | não hospitalar; se CONFIRMAR ou INCERTO: uma frase)
+MOTIVO: (se DESCARTAR: presente na admissão | colonização | contaminante | não preenche critério | mesma infecção | não hospitalar | secundária a outro sítio; se CONFIRMAR ou INCERTO: uma frase)
 TOPOGRAFIA: (pneumonia/PAV, IPCS, ITU, ISC superficial/profunda/órgão-espaço, pele e partes moles, intra-abdominal, gastrointestinal, SNC, outra)
 DATA DO EVENTO: Dn (ou "não dá para saber")
 DISPOSITIVO: (VM, CVC, SVD, nenhum, não dá para saber)
@@ -1260,8 +1262,14 @@ function aplicarTravasDaDecisao(decisao, caso, dossie) {
   if (decisao.decisao !== 'descartar') return r;
   const ehIsc = /\bisc\b|sitio cirurgico|ferida operat|incisional|orgao.?espaco/.test(_txt(caso && caso.Topografia));
   const prazo = c => { const dias = (Date.parse(_d10(caso && caso.DataInfeccao)) - Date.parse(c.data)) / 864e5; return dias >= 0 && dias <= (/implant|protese|artrodese|osteossint|placa|parafus/.test(_txt(c.procedimento + ' ' + (c.procedimentoOriginal || ''))) ? 90 : 30); };
+  /* hemocultura com patógeno reconhecido já fecha IPCS: não é colonização nem "falta critério"
+     (o modelo descartou uma Pseudomonas em hemocultura por "falta de sintomas", 01/12/2026) */
+  const agente = (caso && caso.agente) || {};
+  const hemoPatogeno = ehHemocultura(agente.Material) && String(agente.Microrganismo || '').trim() && !ehContaminanteComum(agente.Microrganismo);
   if (ehIsc && decisao.motivo === 'presente na admissão' && ((dossie && dossie.cirurgias) || []).some(prazo)) {
     r.final = 'incerto'; r.trava = 'ISC com cirurgia no prazo não é "presente na admissão"';
+  } else if (hemoPatogeno && ['colonização', 'não preenche critério', 'contaminante', 'outro'].includes(decisao.motivo)) {
+    r.final = 'incerto'; r.trava = `patógeno reconhecido em hemocultura (${agente.Microrganismo}) já fecha IPCS — só se descarta como admissão, mesma infecção ou secundária`;
   } else if (!(decisao.confianca >= CONFIANCA_MINIMA_DESCARTE)) {
     r.final = 'incerto'; r.trava = `descarte com confiança ${decisao.confianca} (< ${CONFIANCA_MINIMA_DESCARTE})`;
   }
@@ -1276,7 +1284,7 @@ function lerDecisaoSuspeita(texto) {
   const decisao = /DESCART/.test(d) ? 'descartar' : /CONFIRM/.test(d) ? 'confirmar' : /INCERT/.test(d) ? 'incerto' : '?';
   const m = _txt(campo('MOTIVO'));
   const motivo = decisao !== 'descartar' ? '' : /admiss/.test(m) ? 'presente na admissão' : /coloniz/.test(m) ? 'colonização'
-    : /contamin/.test(m) ? 'contaminante' : /mesma infec|repeti/.test(m) ? 'mesma infecção' : /nao hospitalar|não hospitalar|comunit/.test(m) ? 'não hospitalar'
+    : /contamin/.test(m) ? 'contaminante' : /secundari|outro sitio/.test(m) ? 'secundária a outro sítio' : /mesma infec|repeti/.test(m) ? 'mesma infecção' : /nao hospitalar|não hospitalar|comunit/.test(m) ? 'não hospitalar'
     : /criterio|critério|preenche/.test(m) ? 'não preenche critério' : 'outro';
   return { decisao, motivo, motivoTexto: campo('MOTIVO'), topografia: campo('TOPOGRAFIA'), dataEvento: campo('DATA DO EVENTO'),
     dispositivo: campo('DISPOSITIVO'), confianca: Number((campo('CONFIAN[ÇC]A').match(/\d+/) || ['0'])[0]) };

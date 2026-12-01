@@ -165,8 +165,12 @@ async function chamarModelo(prompt, dossieTexto, semente) {
       let resp;
       if (fs.existsSync(arqResp)) resp = { texto: fs.readFileSync(arqResp, 'utf-8'), segundos: 0 };
       else {
-        try { resp = await chamarModelo(prompt, fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 1000 + k); }
-        catch (e) { console.log(c.id, 'ERRO', e.message); falhou = true; break; }
+        /* o Ollama às vezes cai no meio ("terminated") e volta sozinho: até 4 tentativas com espera */
+        for (let t = 1; t <= 4 && !resp; t++) {
+          try { resp = await chamarModelo(prompt, fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 1000 + k); }
+          catch (e) { console.log(c.id, `tentativa ${t}:`, e.message); await new Promise(r => setTimeout(r, 15000 * t)); }
+        }
+        if (!resp) { console.log(c.id, 'ERRO: o Ollama não respondeu'); falhou = true; break; }
         fs.writeFileSync(arqResp, resp.texto);
       }
       segundos += resp.segundos;

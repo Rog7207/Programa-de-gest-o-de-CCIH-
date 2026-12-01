@@ -7042,6 +7042,46 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('esquema JSON da ficha: um objeto por elemento com valor enumerado', esq.properties.cvc_mais_2_dias.properties.valor.enum.length === 3 && esq.required.includes('admissao_mesma_sindrome'));
   }
 
+  /* == 122. Ficha de análise de antibioticoterapia (01/12/2026) == */
+  {
+    console.log('\n== 122. Ficha de antibiótico: fatos, protocolo e árvore ==');
+    const pa = require(path.join(__dirname, '..', 'js', 'protocolo-atb.js'));
+    global.drogaCanonicaATB = pa.drogaCanonicaATB;
+    const fa = require(path.join(__dirname, '..', 'js', 'ficha-atb.js'));
+    const ab1 = fa.antibiogramaDaCultura({ Antibiograma: 'Piperacilina-Tazobactam: Sensível; Ceftriaxona: Resistente; Linezolide: Sensível' }, []);
+    const ab2 = fa.antibiogramaDaCultura({ Antibiograma: 'Sensível: Meropenem, Amicacina | Resistente: Cefepima' }, [{ Antibiotico: 'Oxacilina', Resultado: 'S' }]);
+    verificar('antibiograma nos dois formatos de texto + aba sensibilidade (Linezolide = linezolida)',
+      ab1.get('piperacilinatazobactam') === 'S' && ab1.get('ceftriaxona') === 'R' && ab1.get('linezolida') === 'S'
+      && ab2.get('meropenem') === 'S' && ab2.get('cefepima') === 'R' && ab2.get('oxacilina') === 'S');
+    const adm = fa.esquemasAdmitidos(pa.PROTOCOLOS_ATB, 'emergencia-adulto', 'urinario');
+    verificar('protocolo urinário (emergência): admite nitrofurantoína (5 d) e ceftriaxona; não admite meropenem',
+      adm.drogas.has('nitrofurantoina') && adm.duracaoMax.get('nitrofurantoina') === 5 && adm.drogas.has('ceftriaxona') && !adm.drogas.has('meropenem'));
+    const F = (v, sindrome) => { const f = {}; for (const [k] of fa.ELEMENTOS_FICHA_ATB) f[k] = { valor: v[k] || 'sem_dado', trecho: v[k] ? 'trecho' : '' }; f.sindrome = { valor: sindrome || 'urinario', trecho: 'foco' }; return f; };
+    const base = { antibiotico: 'Ceftriaxona', dias: 4, origem: 'comunitária', protocoloId: 'emergencia-adulto', culturas: [], concomitantes: [] };
+    const ok = fa.decidirFichaATB(base, F({ indicacao_infecciosa: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('ceftriaxona 4 dias para foco urinário comunitário, sem cultura: Correto / Manter', ok.avaliacao === 'Correto' && ok.recomendacao === 'Manter' && !ok.achados.length, JSON.stringify(ok));
+    const prof = fa.decidirFichaATB({ ...base, antibiotico: 'Cefazolina', dias: 3 }, F({ uso_profilatico: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('profilaxia por 3 dias: Incorreto / Suspender', prof.avaliacao === 'Incorreto' && prof.recomendacao === 'Suspender');
+    const res = fa.decidirFichaATB({ ...base, culturas: [{ germe: 'Escherichia coli', material: 'Urina', dia: 2, antibiograma: ab1 }] }, F({ indicacao_infecciosa: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('E. coli resistente à ceftriaxona em uso: Incorreto / Modificar', res.avaliacao === 'Incorreto' && res.recomendacao === 'Modificar' && res.achados.some(x => /resistente/.test(x.texto)));
+    const mssa = fa.decidirFichaATB({ ...base, antibiotico: 'Vancomicina', protocoloId: 'uti-nosocomial', culturas: [{ germe: 'Staphylococcus aureus', material: 'Sangue', dia: 5, antibiograma: ab2 }] },
+      F({ indicacao_infecciosa: 'presente' }, 'corrente_sanguinea'), pa.PROTOCOLOS_ATB);
+    verificar('vancomicina com S. aureus sensível à oxacilina: Descalonar', mssa.achados.some(x => x.recomendacao === 'Descalonar' && /oxacilina/.test(x.texto)));
+    const fora = fa.decidirFichaATB({ ...base, antibiotico: 'Meropenem' }, F({ indicacao_infecciosa: 'presente' }), pa.PROTOCOLOS_ATB);
+    const foraJust = fa.decidirFichaATB({ ...base, antibiotico: 'Meropenem' }, F({ indicacao_infecciosa: 'presente', justificativa_registrada: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('meropenem para ITU comunitária sem justificativa: Parcialmente correto / Modificar; com justificativa registrada, não acusa',
+      fora.avaliacao === 'Parcialmente correto' && fora.recomendacao === 'Modificar' && foraJust.avaliacao === 'Correto');
+    const longa = fa.decidirFichaATB({ ...base, antibiotico: 'Nitrofurantoína', dias: 9 }, F({ indicacao_infecciosa: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('nitrofurantoína 9 dias (protocolo: 5): Suspender', longa.achados.some(x => x.recomendacao === 'Suspender' && /5 dias/.test(x.texto)));
+    const semFoco = fa.decidirFichaATB(base, F({ indicacao_infecciosa: 'ausente' }, 'nenhuma'), pa.PROTOCOLOS_ATB);
+    verificar('sem infecção documentada: Incorreto / Suspender', semFoco.avaliacao === 'Incorreto' && semFoco.recomendacao === 'Suspender');
+    const hosp = fa.decidirFichaATB({ ...base, protocoloId: null, origem: 'hospitalar' }, F({ indicacao_infecciosa: 'presente' }), pa.PROTOCOLOS_ATB);
+    verificar('hospitalar fora da UTI: sem protocolo, o caminho diz "a CCIH decide"', hosp.passos.some(p => /CCIH decide/.test(p)));
+    const lida = fa.lerFichaATB('{"indicacao_infecciosa":{"valor":"presente","dia":"D2","trecho":"PNM em tratamento"},"uso_profilatico":{"valor":"ausente","dia":"","trecho":""},"sindrome":{"valor":"respiratorio","trecho":"PNM"}}');
+    const vot = fa.votarFichasATB([lida, lida, fa.lerFichaATB('{}')]);
+    verificar('leitura e votação: ausente sem trecho vira sem_dado; síndrome por maioria', lida.uso_profilatico.valor === 'sem_dado' && vot.indicacao_infecciosa.valor === 'presente' && vot.sindrome.valor === 'respiratorio');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

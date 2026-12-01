@@ -897,7 +897,9 @@ function renderizarDossie(dossie, opcoes) {
   if (d.cursos.length) {
     L.push('| Antibiótico | Início | Fim | Dias | Dose/via | Indicação registrada | Observação |');
     L.push('|---|---|---|---|---|---|---|');
-    d.cursos.forEach(c => L.push(`| ${c.antibiotico} | ${rotuloDia(c.diaInicio)} (${dataBR(c.inicio)}) | ${c.emCurso ? 'em curso' : rotuloDia(c.diaFim) + ' (' + dataBR(c.fim) + ')'} | ${c.dias} | ${[c.dose, c.via].filter(Boolean).join(' ')} | ${c.indicacao} | ${[c.profilaxia ? 'provável profilaxia cirúrgica' : '', c.naAdmissao ? 'iniciado na admissão (D1–D2)' : '', c.parecer].filter(Boolean).join('; ')} |`));
+    /* semPalpites: sem o parecer do infectologista (é a resposta, na validação da ficha de ATB)
+       nem o palpite "provável profilaxia" — fica só o fato de ter começado em D1–D2 */
+    d.cursos.forEach(c => L.push(`| ${c.antibiotico} | ${rotuloDia(c.diaInicio)} (${dataBR(c.inicio)}) | ${c.emCurso ? 'em curso' : rotuloDia(c.diaFim) + ' (' + dataBR(c.fim) + ')'} | ${c.dias} | ${[c.dose, c.via].filter(Boolean).join(' ')} | ${c.indicacao} | ${[c.profilaxia && !op.semPalpites ? 'provável profilaxia cirúrgica' : '', c.naAdmissao ? 'iniciado na admissão (D1–D2)' : '', op.semPalpites ? '' : c.parecer].filter(Boolean).join('; ')} |`));
   } else L.push('Nenhum antibiótico no período.');
   L.push('');
 

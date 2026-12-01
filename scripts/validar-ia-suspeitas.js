@@ -36,6 +36,7 @@ const imp = require(path.join(raiz, 'js', 'importacao.js'));
 for (const k of ['normalizarProntuario', 'germeDaCultura', 'culturaDoPainel', 'cursosDeAntibiotico', 'sinaisDeInfeccaoNaEvolucao',
   'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'temperaturaCritica', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva']) global[k] = imp[k];
 const dossie = require(path.join(raiz, 'js', 'dossie.js'));
+const criterios = require(path.join(raiz, 'js', 'criterios-anvisa.js'));
 
 const arg = nome => { const a = process.argv.find(x => x.startsWith('--' + nome + '=')); return a ? a.slice(nome.length + 3) : ''; };
 const flag = nome => process.argv.includes('--' + nome);
@@ -46,6 +47,9 @@ const DESDE = arg('desde') || '2026-10-05';
 const DIAS_DEPOIS = Number(arg('dias-depois') || 4);
 const REPETICOES = Number(arg('repeticoes') || 3);
 const TEMPERATURA = Number(arg('temperatura') || 0.2);
+/* --modo=ficha (01/12/2026): o modelo só preenche a ficha de critérios (JSON) e a árvore de
+   criterios-anvisa.js decide; padrão: o modelo decide (PROMPT_DECISAO_SUSPEITA) */
+const MODO = arg('modo') || 'decisao';
 const LIMITE_NAO_MEDICA = 700;
 const ORIGENS = /revis[aã]o de culturas|visita t[eé]cnica|ficha do paciente|notifica[cç][aã]o manual/i;
 
@@ -64,8 +68,8 @@ const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5
 /* Sem o "pensamento" livre: o qwen3.5 raciocinava 35 mil caracteres sem concluir (01/12/2026).
    A ANÁLISE curta pedida no formato faz o papel do raciocínio. Resposta em fluxo: com
    stream:false o fetch do Node desiste aos 5 minutos sem cabeçalho ("fetch failed"). */
-async function chamarModelo(prompt, dossieTexto, semente) {
-  const corpo = { model: MODELO, stream: true, think: false,
+async function chamarModelo(prompt, dossieTexto, semente, formato) {
+  const corpo = { model: MODELO, stream: true, think: false, ...(formato ? { format: formato } : {}),
     messages: [{ role: 'system', content: prompt }, { role: 'user', content: dossieTexto }],
     /* amostragem recomendada para os Qwen com raciocínio (perto de 0 entram em laço — 16/10/2026) */
     options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((prompt.length + dossieTexto.length) / 2.8 / 4096 + 2) * 4096)),
@@ -146,7 +150,8 @@ async function chamarModelo(prompt, dossieTexto, semente) {
       casos.push({ id, atendimento: e.atendimento, rotulo: e.rotulo, topografia: e.caso.Topografia, data: String(e.caso.DataInfeccao).slice(0, 10),
         origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length,
         cirurgias: (cego.cirurgias || []).map(x => ({ data: x.data, procedimento: x.procedimento, procedimentoOriginal: x.procedimentoOriginal })),
-        agente: (() => { const a = bancos.culturas.culturas.find(x => String(x.ID_Cultura) === String(e.caso.ID_CulturaAgente || '')); return a ? { Material: a.Material, Microrganismo: a.Microrganismo } : null; })() });
+        agente: (() => { const a = bancos.culturas.culturas.find(x => String(x.ID_Cultura) === String(e.caso.ID_CulturaAgente || '')); return a ? { Material: a.Material, Microrganismo: a.Microrganismo, DataColeta: String(a.DataColeta).slice(0, 10) } : null; })(),
+        admissao: cego.admissao || '' });
     }
     fs.writeFileSync(arqGabarito, JSON.stringify(casos, null, 1));
     console.log(`${casos.length} dossiês em ${saida}`);
@@ -154,12 +159,40 @@ async function chamarModelo(prompt, dossieTexto, semente) {
   if (flag('so-gerar')) return;
 
   const prompt = fs.readFileSync(path.join(saida, 'PROMPT-decisao.md'), 'utf-8');
+  const diaDe = (data, adm) => (data && adm) ? Math.round((Date.parse(data) - Date.parse(adm)) / 864e5) + 1 : null;
   const resultados = [];
   for (const c of casos) {
     /* REPETICOES rodadas (sementes diferentes) → travas em cada uma → consenso: descarte só
        por unanimidade (consensoDasRodadas) */
     const rodadas = [];
     let segundos = 0, falhou = false;
+    if (MODO === 'ficha') {
+      const ficha = criterios.fichaDaTopografia(c.topografia);
+      const fichas = [];
+      for (let k = 1; k <= REPETICOES; k++) {
+        const arq = path.join(saida, `${c.id}.ficha.${k}.json`);
+        let resp;
+        if (fs.existsSync(arq)) resp = { texto: fs.readFileSync(arq, 'utf-8'), segundos: 0 };
+        for (let t = 1; t <= 4 && !resp; t++) {
+          try { resp = await chamarModelo(criterios.promptDaFicha(ficha), fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 2000 + k, criterios.esquemaJsonDaFicha(ficha)); fs.writeFileSync(arq, resp.texto); }
+          catch (e) { console.log(c.id, `tentativa ${t}:`, e.message); await new Promise(r => setTimeout(r, 15000 * t)); }
+        }
+        if (!resp) { falhou = true; break; }
+        segundos += resp.segundos;
+        fichas.push(criterios.lerFicha(resp.texto, ficha));
+      }
+      if (falhou) { console.log(c.id, 'ERRO: o Ollama não respondeu'); continue; }
+      const votada = criterios.votarFichas(fichas, ficha);
+      const ag = c.agente || {};
+      const fatos = { diaCultura: diaDe(ag.DataColeta || c.data, c.admissao), agenteNaHemocultura: dossie.ehHemocultura(ag.Material),
+        agenteContaminante: dossie.ehHemocultura(ag.Material) && dossie.ehContaminanteComum(ag.Microrganismo) };
+      const dec = criterios.decidirPelaFicha(ficha, votada, fatos);
+      fs.writeFileSync(path.join(saida, `${c.id}.ficha-votada.json`), JSON.stringify({ ficha, fatos, votada, decisao: dec }, null, 1));
+      resultados.push({ ...c, ia: { decisao: dec.decisao, motivo: dec.motivo, motivoTexto: dec.passos.join(' → '), confianca: '', rodadas: [ficha], bruta: '', trava: '' }, segundos });
+      console.log(`${c.id} [${c.rotulo}] → ${dec.decisao} (${dec.motivo}) · ${dec.passos.join(' → ')} · ${segundos}s`);
+      fs.writeFileSync(path.join(saida, '_resultados.json'), JSON.stringify(resultados, null, 1));
+      continue;
+    }
     for (let k = 1; k <= REPETICOES; k++) {
       const arqResp = path.join(saida, `${c.id}.ia${REPETICOES > 1 ? '.' + k : ''}.md`);
       let resp;

@@ -1,0 +1,173 @@
+/* Validação da IA LOCAL contra as suspeitas de IRAS já decididas pela CCIH (01/12/2026).
+
+   Para cada suspeita aberta durante a internação (revisão de culturas, visita da UTI, ficha) e
+   já decidida (confirmado/digitado × descartado), monta o dossiê da internação como estava
+   poucos dias depois da suspeita, CEGO (sem a decisão da CCIH, sem as notas da CCIH, sem a
+   classificação das culturas), põe na frente o bloco "Suspeita em avaliação" e pede ao modelo
+   (Ollama em 127.0.0.1 — nada sai da máquina) DESCARTAR / CONFIRMAR / INCERTO pelos critérios
+   da ANVISA (PROMPT_DECISAO_SUSPEITA em js/dossie.js). No fim, a tabela que importa:
+   quantas IRAS confirmadas a IA mandaria descartar (tem de ser ~0) e quantos descartes ela
+   acerta (o trabalho poupado).
+
+   Os arquivos ficam DENTRO da pasta de dados (dossies/validacao-<carimbo>/): pseudonimizados,
+   mas texto clínico — só para uso local.
+
+   Uso:
+     PASTA_CCIH="/caminho/Dados CCIH" node scripts/validar-ia-suspeitas.js [opções]
+       --modelo=qwen3.5:9b     modelo do Ollama (padrão qwen3.5:9b)
+       --n=40                  máximo de casos (metade confirmados, metade descartados, se houver)
+       --desde=2026-10-05      suspeitas a partir desta data (o histórico de evoluções começa em out/2026)
+       --dias-depois=4         o dossiê vai até N dias depois da suspeita
+       --so-gerar              só monta os dossiês, não chama o modelo
+       --pasta-saida=/x        reaproveita uma pasta já gerada (retoma de onde parou) */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const raiz = path.join(__dirname, '..');
+global.XLSX = require(path.join(raiz, 'lib', 'xlsx.full.min.js'));
+const esquemas = require(path.join(raiz, 'js', 'esquemas.js'));
+Object.assign(global, { TIPOS_RELATORIO: esquemas.TIPOS_RELATORIO, CLASSES_TRIAGEM: esquemas.CLASSES_TRIAGEM,
+  CLASSIFICACOES_CULTURA: esquemas.CLASSIFICACOES_CULTURA, SINONIMOS_CLASSIFICACAO: esquemas.SINONIMOS_CLASSIFICACAO });
+const leitura = require(path.join(raiz, 'js', 'leitura.js'));
+global.normalizarTexto = leitura.normalizarTexto;
+global.linhaDeItens = leitura.linhaDeItens;
+const imp = require(path.join(raiz, 'js', 'importacao.js'));
+for (const k of ['normalizarProntuario', 'germeDaCultura', 'culturaDoPainel', 'cursosDeAntibiotico', 'sinaisDeInfeccaoNaEvolucao',
+  'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva']) global[k] = imp[k];
+const dossie = require(path.join(raiz, 'js', 'dossie.js'));
+
+const arg = nome => { const a = process.argv.find(x => x.startsWith('--' + nome + '=')); return a ? a.slice(nome.length + 3) : ''; };
+const flag = nome => process.argv.includes('--' + nome);
+const PASTA = process.env.PASTA_CCIH || path.join(os.homedir(), 'Documentos', 'Dados CCIH HNSC');
+const MODELO = arg('modelo') || 'qwen3.5:9b';
+const N = Number(arg('n')) || 40;
+const DESDE = arg('desde') || '2026-10-05';
+const DIAS_DEPOIS = Number(arg('dias-depois') || 4);
+const LIMITE_NAO_MEDICA = 700;
+const ORIGENS = /revis[aã]o de culturas|visita t[eé]cnica|ficha do paciente|notifica[cç][aã]o manual/i;
+
+function lerBancoArquivo(nome) {
+  const esq = esquemas.ESQUEMAS[nome];
+  const saida = {};
+  for (const aba of Object.keys(esq.abas)) saida[aba] = [];
+  const arq = path.join(PASTA, esq.arquivo);
+  if (!fs.existsSync(arq)) return saida;
+  const wb = XLSX.read(fs.readFileSync(arq), { type: 'buffer' });
+  for (const aba of Object.keys(esq.abas)) if (wb.Sheets[aba]) saida[aba] = XLSX.utils.sheet_to_json(wb.Sheets[aba], { defval: '', raw: false });
+  return saida;
+}
+const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+async function chamarModelo(prompt, texto) {
+  const corpo = { model: MODELO, stream: false,
+    messages: [{ role: 'system', content: prompt }, { role: 'user', content: texto }],
+    /* amostragem recomendada para os Qwen com raciocínio (perto de 0 entram em laço — 16/10/2026) */
+    options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((prompt.length + texto.length) / 2.8 / 4096 + 2) * 4096)),
+      temperature: 0.6, top_p: 0.95, top_k: 20, num_predict: 14000 } };
+  const t0 = Date.now();
+  const r = await fetch('http://127.0.0.1:11434/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error('Ollama ' + r.status + ': ' + (await r.text()).slice(0, 300));
+  const j = await r.json();
+  return { texto: (j.message && j.message.content) || '', pensamento: (j.message && j.message.thinking) || '', segundos: Math.round((Date.now() - t0) / 1000) };
+}
+
+(async () => {
+  const carimbo = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const saida = arg('pasta-saida') || path.join(PASTA, 'dossies', 'validacao-' + carimbo);
+  fs.mkdirSync(saida, { recursive: true });
+  let casos;
+  const arqGabarito = path.join(saida, '_gabarito.json');
+  if (fs.existsSync(arqGabarito)) {
+    casos = JSON.parse(fs.readFileSync(arqGabarito, 'utf-8'));
+    console.log(`Retomando ${saida}: ${casos.length} casos.`);
+  } else {
+    const t0 = Date.now();
+    const bancos = {};
+    for (const n of ['pacientes', 'culturas', 'antibioticos', 'cirurgias', 'dispositivos', 'uti', 'iras', 'isolamentos', 'sepse', 'evolucoes', 'evolucoes_historico', 'denominadores']) bancos[n] = lerBancoArquivo(n);
+    console.log(`Banco lido em ${Math.round((Date.now() - t0) / 1000)} s; histórico com ${bancos.evolucoes_historico.evolucoes.length} evoluções.`);
+    const rotulo = c => ['confirmado', 'digitado'].includes(String(c.StatusInvestigacao)) ? 'IRAS' : String(c.StatusInvestigacao) === 'descartado' ? 'descartada' : '';
+    const elegiveis = [];
+    for (const c of bancos.iras.casos) {
+      if (!rotulo(c) || String(c.DataInfeccao).slice(0, 10) < DESDE || !ORIGENS.test(String(c.CriterioDiagnostico))) continue;
+      const achada = imp.internacaoNaColeta(c.Prontuario, c.DataInfeccao, bancos.pacientes.internacoes);
+      if (!achada || achada.situacao !== 'internado') continue;
+      const intern = achada.internacao;
+      const hoje = somaDias(String(c.DataInfeccao).slice(0, 10), DIAS_DEPOIS);
+      /* evoluções só na janela da ANVISA (7 dias antes da suspeita até DIAS_DEPOIS depois) — D1–D2
+         entram sempre (montarDossieInternacao); o dossiê inteiro de um paciente de CTI passava de
+         300 mil caracteres, além do que o modelo local lê bem */
+      const d = dossie.montarDossieInternacao(bancos, intern.Atendimento, { hoje, janelaEvolucoesDias: 7 + DIAS_DEPOIS });
+      if (!d || !(d.evolucoes || []).length) continue;
+      elegiveis.push({ caso: c, rotulo: rotulo(c), atendimento: String(intern.Atendimento), d });
+    }
+    const irasVerdadeiras = elegiveis.filter(e => e.rotulo === 'IRAS');
+    const descartadas = elegiveis.filter(e => e.rotulo === 'descartada');
+    console.log(`Elegíveis (com evolução): ${irasVerdadeiras.length} IRAS confirmadas, ${descartadas.length} descartadas.`);
+    const metade = Math.floor(N / 2);
+    const escolha = irasVerdadeiras.slice(0, Math.max(metade, N - descartadas.length)).concat(descartadas.slice(0, Math.max(metade, N - irasVerdadeiras.length))).slice(0, N);
+    fs.writeFileSync(path.join(saida, 'PROMPT-decisao.md'), dossie.PROMPT_DECISAO_SUSPEITA);
+    casos = [];
+    for (const e of escolha) {
+      /* cego: sem casos de IRAS, sem notas da CCIH, e sem NENHUMA classificação de cultura além
+         de "Negativa" (colonização/contaminação marcadas pela equipe entregariam a resposta) */
+      const cego = dossie.cegarDossie(e.d);
+      cego.culturas = (cego.culturas || []).map(x => ({ ...x, classificacao: x.classificacao === 'Negativa' ? x.classificacao : '', status: '',
+        mesmaInfeccaoDaAdmissao: false }));
+      /* sem os PALPITES da triagem automática ("provável mesma infecção da admissão", escore):
+         na 1ª tentativa (01/12/2026) o modelo descartou uma IRAS confirmada só repetindo essa
+         frase. Aqui ele recebe os fatos e decide pelo critério. */
+      cego.sinais = [];
+      /* Cabe no que o modelo local lê bem (~70 mil caracteres): evolução MÉDICA inteira; das
+         outras (enfermagem, fisioterapia…), só as que trazem sinal de infecção, aparadas — num
+         paciente de CTI são ~15 por dia, a maioria rotina de cuidado. */
+      cego.evolucoes = (cego.evolucoes || [])
+        .filter(x => x.grupoCategoria === 'medica' || x.admissao || (x.sinaisLista || []).length || (x.vitaisAlterados || []).length)
+        .map(x => x.grupoCategoria === 'medica' || x.texto.length <= LIMITE_NAO_MEDICA ? x : { ...x, texto: x.texto.slice(0, LIMITE_NAO_MEDICA) + ' […]' });
+      const texto = dossie.blocoDaSuspeita(e.caso, cego, bancos.culturas.culturas) + '\n' + dossie.renderizarDossie(cego, { cego: true });
+      const id = e.caso.ID_IRAS;
+      fs.writeFileSync(path.join(saida, id + '.md'), texto);
+      casos.push({ id, atendimento: e.atendimento, rotulo: e.rotulo, topografia: e.caso.Topografia, data: String(e.caso.DataInfeccao).slice(0, 10),
+        origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length });
+    }
+    fs.writeFileSync(arqGabarito, JSON.stringify(casos, null, 1));
+    console.log(`${casos.length} dossiês em ${saida}`);
+  }
+  if (flag('so-gerar')) return;
+
+  const prompt = fs.readFileSync(path.join(saida, 'PROMPT-decisao.md'), 'utf-8');
+  const resultados = [];
+  for (const c of casos) {
+    const arqResp = path.join(saida, c.id + '.ia.md');
+    let resp;
+    if (fs.existsSync(arqResp)) resp = { texto: fs.readFileSync(arqResp, 'utf-8'), segundos: 0 };
+    else {
+      try { resp = await chamarModelo(prompt, fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8')); }
+      catch (e) { console.log(c.id, 'ERRO', e.message); continue; }
+      fs.writeFileSync(arqResp, resp.texto);
+      if (resp.pensamento) fs.writeFileSync(path.join(saida, c.id + '.pensamento.md'), resp.pensamento);
+    }
+    const lido = dossie.lerDecisaoSuspeita(resp.texto);
+    resultados.push({ ...c, ia: lido, segundos: resp.segundos });
+    console.log(`${c.id} [${c.rotulo}] → ${lido.decisao}${lido.motivo ? ' (' + lido.motivo + ')' : ''} conf ${lido.confianca} · ${resp.segundos}s`);
+    fs.writeFileSync(path.join(saida, '_resultados.json'), JSON.stringify(resultados, null, 1));
+  }
+
+  /* Tabela de concordância */
+  const conta = (rot, dec) => resultados.filter(r => r.rotulo === rot && r.ia.decisao === dec).length;
+  const linhas = ['# Validação da IA local nas suspeitas de IRAS', '', `Modelo: ${MODELO} · ${resultados.length} casos · dossiê até ${DIAS_DEPOIS} dias depois da suspeita, cego.`, '',
+    '| Decisão da CCIH | IA: descartar | IA: confirmar | IA: incerto | sem resposta |', '|---|---|---|---|---|'];
+  for (const rot of ['IRAS', 'descartada']) {
+    linhas.push(`| ${rot === 'IRAS' ? 'IRAS confirmada' : 'Descartada'} | ${conta(rot, 'descartar')} | ${conta(rot, 'confirmar')} | ${conta(rot, 'incerto')} | ${conta(rot, '?')} |`);
+  }
+  const irasDescartadas = resultados.filter(r => r.rotulo === 'IRAS' && r.ia.decisao === 'descartar');
+  const totIras = resultados.filter(r => r.rotulo === 'IRAS').length, totDesc = resultados.filter(r => r.rotulo === 'descartada').length;
+  linhas.push('', `- **IRAS verdadeiras que a IA mandaria descartar: ${irasDescartadas.length} de ${totIras}** (o erro grave — precisa ser ~0).`,
+    `- Descartes que a IA acertou (trabalho poupado): ${conta('descartada', 'descartar')} de ${totDesc}.`,
+    `- Tempo médio por caso: ${Math.round(resultados.reduce((s, r) => s + (r.segundos || 0), 0) / Math.max(1, resultados.filter(r => r.segundos).length))} s.`, '',
+    '## Caso a caso', '', '| Suspeita | Topografia | CCIH | IA | Motivo / confiança |', '|---|---|---|---|---|',
+    ...resultados.map(r => `| ${r.id} (atd ${r.atendimento}, ${r.data}) | ${r.topografia} | ${r.rotulo} | ${r.ia.decisao}${r.rotulo === 'IRAS' && r.ia.decisao === 'descartar' ? ' ⚠' : ''} | ${r.ia.motivo || r.ia.motivoTexto.slice(0, 80)} · ${r.ia.confianca} |`));
+  fs.writeFileSync(path.join(saida, '_relatorio.md'), linhas.join('\n') + '\n');
+  console.log('\n' + linhas.slice(0, 13).join('\n'));
+  console.log('\nRelatório: ' + path.join(saida, '_relatorio.md'));
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1182,6 +1182,81 @@ CONTRA: o que fala contra IRAS (infecção da admissão, colonização, contamin
 CONFIANÇA: 0 a 100
 `;
 
+/* ---- Decisão sobre UMA suspeita de IRAS (pedido de 01/12/2026) ----
+   O algoritmo (revisão de culturas, visita da UTI) abre suspeitas; a equipe confirma ou
+   descarta. Aqui a IA LOCAL recebe o dossiê da internação + a suspeita e propõe DESCARTAR,
+   CONFIRMAR ou INCERTO pelos critérios da ANVISA, citando trechos. Nunca decide sozinha:
+   o uso pretendido é tirar da fila humana os descartes óbvios, só depois de validado contra
+   as decisões já tomadas (scripts/validar-ia-suspeitas.js). */
+const PROMPT_DECISAO_SUSPEITA = `# Tarefa: decidir uma SUSPEITA de infecção relacionada à assistência à saúde (IRAS) pelos critérios da ANVISA
+
+Você recebe (1) a SUSPEITA aberta pelo sistema de vigilância — topografia suspeita, data e o motivo (geralmente uma cultura positiva) — e (2) o dossiê da internação: admissão, setores, cirurgias, dispositivos, antibióticos, culturas e evoluções clínicas em ordem cronológica. Diga se a suspeita deve ser DESCARTADA, CONFIRMADA ou se fica INCERTA. A Comissão de Controle de Infecção (CCIH) confere tudo; errar descartando uma IRAS verdadeira é o erro MAIS GRAVE — na dúvida, responda INCERTO.
+
+## Definições da ANVISA (Critérios Diagnósticos de IRAS) — aplique exatamente
+- D1 = dia da internação. A data do evento é a data do PRIMEIRO elemento usado para preencher o critério (sinal, sintoma, exame), dentro da janela de infecção.
+- Janela de infecção: 7 dias — o dia do primeiro exame diagnóstico positivo, 3 dias antes e 3 dias depois. Todos os elementos do critério precisam caber nessa janela.
+- Infecção PRESENTE NA ADMISSÃO (não é IRAS): data do evento em D1 ou D2. Também não é IRAS a continuação/piora da infecção já presente na admissão.
+- IRAS: data do evento em D3 ou depois (exceção: ISC, que segue a data da cirurgia, mesmo antes da internação atual).
+- Período de repetição: 14 dias a partir da data do evento — nova cultura ou piora do MESMO sítio nesse período é a MESMA infecção, não um caso novo.
+- Associada a dispositivo: ventilação mecânica, cateter venoso central ou sonda vesical em uso por mais de 2 dias consecutivos (D1 do dispositivo = dia da instalação) e presente na data do evento ou no dia anterior.
+
+## Critérios por topografia (resumo)
+- PNEUMONIA / PAV: imagem com infiltrado, consolidação ou cavitação NOVO ou progressivo (em quem tem doença cardiopulmonar de base, duas imagens seriadas) E pelo menos UM de: febre > 38 °C sem outra causa, leucopenia (< 4.000) ou leucocitose (> 12.000), alteração do nível de consciência sem outra causa em ≥ 70 anos; E pelo menos DOIS de: secreção purulenta nova ou mudança do aspecto/aumento, tosse/dispneia/taquipneia novas ou piores, estertores ou sopro tubário, piora da troca gasosa (dessaturação, aumento de FiO2 ou de parâmetros). Cultura de aspirado traqueal sozinha, sem imagem e sinais, NÃO fecha pneumonia.
+- IPCS laboratorial: patógeno reconhecido em ≥ 1 hemocultura, não relacionado a infecção em outro sítio; OU contaminante comum de pele (estafilococo coagulase-negativo, Corynebacterium, Bacillus, Micrococcus, Cutibacterium, Streptococcus viridans) em ≥ 2 hemoculturas de coletas SEPARADAS + febre, calafrios ou hipotensão. Hemocultura com o mesmo germe de infecção comprovada em outro sítio é SECUNDÁRIA (pertence ao outro sítio).
+- ITU: urocultura positiva com ≤ 2 espécies e ≥ 10^5 UFC/mL E pelo menos um de: febre > 38 °C, urgência, polaciúria, disúria, dor suprapúbica, dor ou punho-percussão lombar. Bacteriúria sem sintoma NÃO é infecção. Com SVD, febre basta como sintoma.
+- ISC: até 30 dias da cirurgia (90 dias com implante). Superficial: pele/subcutâneo com drenagem purulenta, ou cultura de secreção obtida assepticamente, ou abertura deliberada com dor/edema/calor/hiperemia, ou diagnóstico médico. Profunda: fáscia/músculo. Órgão/espaço: abscesso, drenagem purulenta por dreno, cultura de órgão/espaço ou evidência em reoperação/imagem.
+- Outras (pele e partes moles, intra-abdominal, SNC, gastrointestinal incluindo C. difficile): sinais locais + cultura ou imagem compatível, com data do evento em D3 ou depois.
+
+## Quando DESCARTAR (diga qual motivo)
+1. PRESENTE NA ADMISSÃO: a mesma infecção já estava lá em D1–D2 (sinais, diagnóstico médico, antibiótico terapêutico ou cultura do mesmo sítio).
+2. COLONIZAÇÃO: swab de vigilância (retal, nasal, axilar), ou cultura de secreção/aspirado/urina sem os sinais clínicos do critério.
+3. CONTAMINANTE: contaminante comum de pele em UMA hemocultura isolada, ou sem os sinais exigidos.
+4. NÃO PREENCHE CRITÉRIO: faltam elementos obrigatórios dentro da janela de 7 dias.
+5. MESMA INFECÇÃO: dentro do período de repetição de 14 dias de uma infecção já em curso no mesmo sítio.
+6. NÃO HOSPITALAR por outro motivo (comunitária trazida de outro serviço sem relação com esta internação etc.).
+CONFIRMAR só quando você cita os trechos que fecham o critério completo, com data do evento em D3+ (ou ISC no prazo). Se falta dado no dossiê para decidir (ex.: sem evolução nos dias da janela, sem imagem descrita), responda INCERTO — NÃO descarte por falta de dado.
+
+## Formato de saída (obrigatório, sem texto antes ou depois)
+DECISÃO: uma de [DESCARTAR | CONFIRMAR | INCERTO]
+MOTIVO: (se DESCARTAR: presente na admissão | colonização | contaminante | não preenche critério | mesma infecção | não hospitalar; se CONFIRMAR ou INCERTO: uma frase)
+TOPOGRAFIA: (pneumonia/PAV, IPCS, ITU, ISC superficial/profunda/órgão-espaço, pele e partes moles, intra-abdominal, gastrointestinal, SNC, outra)
+DATA DO EVENTO: Dn (ou "não dá para saber")
+DISPOSITIVO: (VM, CVC, SVD, nenhum, não dá para saber)
+CRITÉRIOS ANVISA: quais elementos estão presentes e quais faltam
+EVIDÊNCIAS: até 5 itens, cada um com um trecho COPIADO EXATAMENTE do dossiê entre aspas, seguido do dia, ex.: - "secreção traqueal purulenta" (D7). Não invente trechos.
+CONFIANÇA: 0 a 100
+`;
+
+/* Bloco "Suspeita em avaliação" que vai ANTES do dossiê: o que o sistema apontou, sem a
+   decisão da CCIH. `caso` = linha de iras.casos; `dossie` = montarDossieInternacao. */
+function blocoDaSuspeita(caso, dossie, culturas) {
+  const adm = dossie && dossie.admissao;
+  const dia = d => { const n = adm ? diaDaInternacao(_d10(d), adm) : null; return n == null ? '' : ` (${rotuloDia(n)})`; };
+  const agente = (culturas || []).find(c => String(c.ID_Cultura) === String(caso.ID_CulturaAgente || ''));
+  const linhas = ['## Suspeita em avaliação',
+    `- Topografia suspeita: ${caso.Topografia || 'não informada'}`,
+    `- Data da suspeita: ${dataBR(_d10(caso.DataInfeccao))}${dia(caso.DataInfeccao)}`,
+    `- Aberta por: ${caso.CriterioDiagnostico || 'vigilância'}`];
+  if (agente) linhas.push(`- Cultura que motivou: ${agente.Material || 'material não informado'} colhida em ${dataBR(_d10(agente.DataColeta))}${dia(agente.DataColeta)} — ${agente.Microrganismo || agente.Resultado || ''}${agente.MecanismoResistencia ? ' (' + agente.MecanismoResistencia + ')' : ''}`);
+  else if (caso.Microrganismo) linhas.push(`- Microrganismo apontado: ${caso.Microrganismo}`);
+  if (caso.DispositivoAssociado) linhas.push(`- Dispositivo apontado pelo sistema: ${caso.DispositivoAssociado}`);
+  return linhas.join('\n') + '\n';
+}
+
+/* Lê a resposta no formato do PROMPT_DECISAO_SUSPEITA (tolerante a negrito/markdown). */
+function lerDecisaoSuspeita(texto) {
+  const t = String(texto || '').replace(/\*\*/g, '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const campo = rot => { const m = new RegExp('^\\s*[-#]*\\s*' + rot + '\\s*:\\s*(.+)$', 'im').exec(t); return m ? m[1].trim() : ''; };
+  const d = campo('DECIS[ÃA]O').toUpperCase();
+  const decisao = /DESCART/.test(d) ? 'descartar' : /CONFIRM/.test(d) ? 'confirmar' : /INCERT/.test(d) ? 'incerto' : '?';
+  const m = _txt(campo('MOTIVO'));
+  const motivo = decisao !== 'descartar' ? '' : /admiss/.test(m) ? 'presente na admissão' : /coloniz/.test(m) ? 'colonização'
+    : /contamin/.test(m) ? 'contaminante' : /mesma infec|repeti/.test(m) ? 'mesma infecção' : /nao hospitalar|não hospitalar|comunit/.test(m) ? 'não hospitalar'
+    : /criterio|critério|preenche/.test(m) ? 'não preenche critério' : 'outro';
+  return { decisao, motivo, motivoTexto: campo('MOTIVO'), topografia: campo('TOPOGRAFIA'), dataEvento: campo('DATA DO EVENTO'),
+    dispositivo: campo('DISPOSITIVO'), confianca: Number((campo('CONFIAN[ÇC]A').match(/\d+/) || ['0'])[0]) };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     DOSSIE_JANELA_EVOLUCOES_DIAS, DOSSIE_ANTES_ADMISSAO_DIAS, DOSSIE_DIA_IRAS, DOSSIE_MINIMO_HORAS,
@@ -1189,6 +1264,7 @@ if (typeof module !== 'undefined' && module.exports) {
     diaDaInternacao, rotuloDia, dataBR, internacaoDoAtendimento, numerosDaPessoa, anonimizarTexto, cegarDossie,
     ehHemocultura, ehContaminanteComum, sindromeDoMaterial, grupoSindrome, notaDaCultura, conferirTrechos,
     gruposDoSitio, suspeitaJaNotificada, DOSSIE_JANELA_MESMA_IRAS_DIAS, linhaDoTempoPorDia, linhasPorDia, nomeDispositivo, fatiasParaClassificador, agregarFatias, estadoNoDia, FATIA_MAX_CARACTERES, categoriaEvolucao, dispositivosNoTexto, CATEGORIAS_EVOLUCAO,
+    PROMPT_DECISAO_SUSPEITA, blocoDaSuspeita, lerDecisaoSuspeita,
     lerEvolucoesCompletasTasy, montarDossieInternacao, sinaisDoDossie, eventosDoDossie, renderizarDossie,
     selecionarInternacoesParaDossie, amostrarDossies, PROMPT_AVALIACAO_DOSSIE, VERSAO_PROMPT_DOSSIE,
     PROMPT_SUSPEITA_FRAGMENTO, VERSAO_PROMPT_SUSPEITA, lerRespostaSuspeita, particaoDoAtendimento, sinaisDeterministicosDoFragmento

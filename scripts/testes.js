@@ -6928,6 +6928,23 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     } finally { excel.pasta.handle = handleAntes; }
   }
 
+  /* == 118. Decisão de suspeita de IRAS pela IA local (01/12/2026) == */
+  {
+    console.log('\n== 118. IA local: bloco da suspeita e leitura da decisão ==');
+    const dz = require(path.join(__dirname, '..', 'js', 'dossie.js'));
+    const bloco = dz.blocoDaSuspeita({ Topografia: 'ITU', DataInfeccao: '2026-10-10', CriterioDiagnostico: 'Revisão de culturas', ID_CulturaAgente: 'C9', StatusInvestigacao: 'descartado', Observacoes: 'colonização' },
+      { admissao: '2026-10-01' }, [{ ID_Cultura: 'C9', Material: 'Urina', DataColeta: '2026-10-09', Microrganismo: 'Escherichia coli' }]);
+    verificar('bloco da suspeita: topografia, dia da internação e a cultura que motivou — sem a decisão nem a observação da CCIH',
+      /ITU/.test(bloco) && /D10/.test(bloco) && /Urina colhida em 09\/10\/2026 \(D9\)/.test(bloco) && !/descartad|coloniza/i.test(bloco), bloco);
+    const r1 = dz.lerDecisaoSuspeita('<think>pensando</think>\n**DECISÃO:** DESCARTAR\nMOTIVO: presente na admissão — pneumonia desde D1\nTOPOGRAFIA: pneumonia\nDATA DO EVENTO: D1\nCONFIANÇA: 85');
+    verificar('leitura: DESCARTAR com motivo normalizado e confiança', r1.decisao === 'descartar' && r1.motivo === 'presente na admissão' && r1.confianca === 85, JSON.stringify(r1));
+    const r2 = dz.lerDecisaoSuspeita('DECISÃO: DESCARTAR\nMOTIVO: Colonização (swab retal)\nCONFIANÇA: 90');
+    const r3 = dz.lerDecisaoSuspeita('DECISAO: incerto\nMOTIVO: sem evolução nos dias da janela');
+    const r4 = dz.lerDecisaoSuspeita('');
+    verificar('leitura: colonização, INCERTO sem acento e resposta vazia (= sem resposta)',
+      r2.motivo === 'colonização' && r3.decisao === 'incerto' && r3.motivo === '' && r4.decisao === '?');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

@@ -10,13 +10,19 @@ import urllib.request
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-API = "http://127.0.0.1:8090"
+import os
+API = os.environ.get("CCIH_API", "http://100.96.74.1:8090")
 copia = sorted((AQUI / "dados").glob("copia-*"))[-1]
+
+
+import base64
+SENHA = (AQUI / "dados" / "senha.txt").read_text(encoding="utf-8").strip()
+AUT = "Basic " + base64.b64encode(f"ccih:{SENHA}".encode()).decode()
 
 
 def api(caminho: str):
     t0 = time.perf_counter()
-    with urllib.request.urlopen(API + caminho, timeout=300) as r:
+    with urllib.request.urlopen(urllib.request.Request(API + caminho, headers={"Authorization": AUT}), timeout=300) as r:
         corpo = r.read()
     return time.perf_counter() - t0, json.loads(corpo), len(corpo)
 

@@ -28,6 +28,39 @@ ESQUEMAS = json.loads((AQUI / "esquemas.json").read_text(encoding="utf-8"))
 
 app = FastAPI(title="CCIH — servidor de teste", version="0.1")
 
+# ---- Senha (02/12/2026): autenticação básica do navegador em TODAS as rotas, inclusive /docs.
+# Usuário "ccih"; a senha fica em dados/senha.txt (fora do git, só o dono lê) — gerada na 1ª
+# subida se não existir. Para trocar: apague o arquivo e reinicie o servidor.
+import base64
+import os
+import secrets
+from fastapi import Request
+from fastapi.responses import PlainTextResponse
+
+ARQ_SENHA = AQUI / "dados" / "senha.txt"
+if not ARQ_SENHA.exists():
+    ARQ_SENHA.parent.mkdir(parents=True, exist_ok=True)
+    ARQ_SENHA.write_text(secrets.token_urlsafe(18) + "\n", encoding="utf-8")
+    os.chmod(ARQ_SENHA, 0o600)
+USUARIO = "ccih"
+SENHA = ARQ_SENHA.read_text(encoding="utf-8").strip()
+
+
+@app.middleware("http")
+async def exigir_senha(request: Request, call_next):
+    cab = request.headers.get("authorization", "")
+    ok = False
+    if cab.lower().startswith("basic "):
+        try:
+            usuario, _, senha = base64.b64decode(cab[6:]).decode("utf-8").partition(":")
+            ok = secrets.compare_digest(usuario, USUARIO) and secrets.compare_digest(senha, SENHA)
+        except Exception:
+            ok = False
+    if not ok:
+        return PlainTextResponse("Acesso restrito — informe usuário e senha.", status_code=401,
+                                 headers={"WWW-Authenticate": 'Basic realm="CCIH servidor de teste", charset="UTF-8"'})
+    return await call_next(request)
+
 
 def conexao() -> sqlite3.Connection:
     if not DB.exists():

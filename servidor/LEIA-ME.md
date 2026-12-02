@@ -17,6 +17,22 @@ node exportar_esquemas.js                                   # esquemas do app �
 .venv/bin/python medir.py                                    # Excel × servidor
 ```
 
+## Acesso pela rede Tailscale (02/12/2026)
+
+- **Senha:** autenticação básica do navegador em todas as rotas (inclusive `/docs`). Usuário
+  `ccih`; a senha é gerada na 1ª subida e fica em `servidor/dados/senha.txt` (fora do git, só o
+  dono lê). Para trocar: apagar o arquivo e reiniciar o servidor.
+- **Só a rede Tailscale:** o servidor escuta no endereço Tailscale deste computador — os
+  computadores da conta Tailscale alcançam; a rede local e a internet não.
+
+```bash
+.venv/bin/uvicorn app:app --host 100.96.74.1 --port 8090     # Tailscale (rogerio001)
+```
+
+  Abrir em outro computador da rede Tailscale: `http://100.96.74.1:8090/docs`.
+- `tailscale serve` (HTTPS com nome) precisa ser ativado uma vez no painel da conta Tailscale;
+  **nunca** usar `tailscale funnel` (abre para a internet).
+
 ## O que existe
 
 | Arquivo | Papel |

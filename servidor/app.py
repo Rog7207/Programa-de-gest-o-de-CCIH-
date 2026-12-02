@@ -46,8 +46,15 @@ USUARIO = "ccih"
 SENHA = ARQ_SENHA.read_text(encoding="utf-8").strip()
 
 
+# Só para teste automatizado numa instância em 127.0.0.1: CCIH_SEM_SENHA=1 dispensa a senha.
+# NUNCA ligar na instância da rede Tailscale.
+SEM_SENHA = os.environ.get("CCIH_SEM_SENHA") == "1"
+
+
 @app.middleware("http")
 async def exigir_senha(request: Request, call_next):
+    if SEM_SENHA and request.client and request.client.host == "127.0.0.1":
+        return await call_next(request)
     cab = request.headers.get("authorization", "")
     ok = False
     if cab.lower().startswith("basic "):
@@ -69,6 +76,19 @@ def conexao() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     return con
+
+
+def versao_do_banco(con, banco: str) -> int:
+    """Versão de cada banco (sobe a cada gravação): o app guarda o banco na memória e só o baixa
+    de novo se a versão mudou (resposta 304) — o equivalente da cache por assinatura do Excel."""
+    con.execute("CREATE TABLE IF NOT EXISTS _versoes (banco TEXT PRIMARY KEY, versao INTEGER NOT NULL)")
+    r = con.execute("SELECT versao FROM _versoes WHERE banco = ?", [banco]).fetchone()
+    return r[0] if r else 0
+
+
+def subir_versao(con, banco: str):
+    con.execute("CREATE TABLE IF NOT EXISTS _versoes (banco TEXT PRIMARY KEY, versao INTEGER NOT NULL)")
+    con.execute("INSERT INTO _versoes (banco, versao) VALUES (?, 1) ON CONFLICT(banco) DO UPDATE SET versao = versao + 1", [banco])
 
 
 def json_rapido(obj) -> Response:
@@ -108,15 +128,21 @@ def saude():
 
 
 @app.get("/api/bancos/{banco}")
-def ler_banco(banco: str, comArquivo: int = 0):
+def ler_banco(banco: str, request: Request, comArquivo: int = 0):
     if banco not in ESQUEMAS:
         raise HTTPException(404, f"banco {banco} não existe")
     con = conexao()
+    etag = f'"{banco}-{versao_do_banco(con, banco)}-{comArquivo}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
     saida = {}
     for aba in ESQUEMAS[banco]["abas"]:
         filtro = "" if comArquivo else " WHERE _arquivo = ''"
         saida[aba] = linhas(con.execute(f'SELECT * FROM "{banco}__{aba}"{filtro} ORDER BY _id'))
-    return json_rapido(saida)
+    resp = json_rapido(saida)
+    resp.headers["ETag"] = etag
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/api/tabelas/{banco}/{aba}")
@@ -186,6 +212,117 @@ def alterar_linha(banco: str, aba: str, id_col: str, id_valor: str, mudancas: di
     with con:
         n = con.execute(f'UPDATE "{t}" SET {sets} WHERE "{id_col}" = ? AND _arquivo = \'\'',
                         [str(v) for v in mudancas.values()] + [id_valor]).rowcount
+        subir_versao(con, banco)
     if not n:
         raise HTTPException(404, "linha não encontrada (ou é do arquivo morto, só leitura)")
     return {"alteradas": n}
+
+
+# ---- Gravação do banco inteiro (o mesmo contrato do gravarBanco do app, 02/12/2026) ----
+# O app continua fazendo "ler → alterar → gravar o banco", mas a gravação vira UMA transação no
+# SQLite (frações de segundo, sem regravar arquivo). Linhas do arquivo morto (_arquivo) nunca
+# são tocadas; colunas novas que o app trouxer viram colunas da tabela.
+@app.put("/api/bancos/{banco}")
+def gravar_banco(banco: str, abas: dict = Body(...)):
+    if banco not in ESQUEMAS:
+        raise HTTPException(404, f"banco {banco} não existe")
+    con = conexao()
+    t0 = time.perf_counter()
+    total = 0
+    with con:
+        for aba in ESQUEMAS[banco]["abas"]:
+            if aba not in abas:
+                continue
+            t = f"{banco}__{aba}"
+            linhas_novas = [l for l in (abas.get(aba) or []) if isinstance(l, dict) and not l.get("_arquivo")]
+            cols = colunas_da(con, t)
+            for l in linhas_novas:
+                for k in l:
+                    if not k.startswith("_") and k not in cols:
+                        con.execute(f'ALTER TABLE "{t}" ADD COLUMN "{k}" TEXT')
+                        cols.append(k)
+            dados = [c for c in cols if not c.startswith("_")]
+            con.execute(f'DELETE FROM "{t}" WHERE _arquivo = \'\'')
+            marc = ", ".join("?" for _ in dados)
+            con.executemany(f'INSERT INTO "{t}" ({", ".join(chr(34) + c + chr(34) for c in dados)}) VALUES ({marc})',
+                            ([("" if l.get(c) is None else str(l.get(c))) for c in dados] for l in linhas_novas))
+            total += len(linhas_novas)
+        subir_versao(con, banco)
+    return {"gravadas": total, "ms": round((time.perf_counter() - t0) * 1000)}
+
+
+# ---- Pasta virtual (02/12/2026): os arquivos que o app grava na pasta de dados além dos bancos
+# (travas, originais importados, fichas, anexos de surto, backups) ficam em dados/pasta/.
+PASTA_VIRTUAL = AQUI / "dados" / "pasta"
+
+
+def caminho_seguro(rel: str) -> Path:
+    alvo = (PASTA_VIRTUAL / rel).resolve()
+    if PASTA_VIRTUAL.resolve() not in alvo.parents and alvo != PASTA_VIRTUAL.resolve():
+        raise HTTPException(400, "caminho inválido")
+    return alvo
+
+
+@app.get("/api/arquivos")
+def listar(dir: str = ""):
+    d = caminho_seguro(dir)
+    if not d.is_dir():
+        raise HTTPException(404, "pasta não existe")
+    return [{"nome": f.name, "tipo": "directory" if f.is_dir() else "file",
+             "tamanho": f.stat().st_size, "modificado": int(f.stat().st_mtime * 1000)} for f in sorted(d.iterdir())]
+
+
+@app.get("/api/arquivo/{rel:path}")
+def ler_arquivo(rel: str):
+    f = caminho_seguro(rel)
+    if not f.is_file():
+        raise HTTPException(404, "arquivo não existe")
+    return Response(f.read_bytes(), media_type="application/octet-stream",
+                    headers={"X-Modificado": str(int(f.stat().st_mtime * 1000))})
+
+
+@app.put("/api/arquivo/{rel:path}")
+async def gravar_arquivo(rel: str, request: Request):
+    f = caminho_seguro(rel)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".gravando")
+    tmp.write_bytes(await request.body())
+    tmp.replace(f)
+    return {"ok": True, "tamanho": f.stat().st_size}
+
+
+@app.post("/api/pasta/{rel:path}")
+def criar_pasta(rel: str):
+    caminho_seguro(rel).mkdir(parents=True, exist_ok=True)
+    return {"ok": True}
+
+
+@app.delete("/api/arquivo/{rel:path}")
+def apagar_arquivo(rel: str):
+    f = caminho_seguro(rel)
+    if f.is_file():
+        f.unlink()
+    return {"ok": True}
+
+
+# ---- As telas (02/12/2026): o servidor entrega o próprio aplicativo; o index.html ganha a
+# marca window.CCIH_SERVIDOR, que liga js/dados-servidor.js (sem a marca, o app é o de sempre).
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse
+
+RAIZ_APP = AQUI.parent
+for _sub in ("js", "css", "lib"):
+    app.mount(f"/{_sub}", StaticFiles(directory=RAIZ_APP / _sub), name=_sub)
+
+
+@app.get("/", response_class=HTMLResponse)
+def telas():
+    html = (RAIZ_APP / "index.html").read_text(encoding="utf-8")
+    return html.replace("<head>", "<head><script>window.CCIH_SERVIDOR = true;</script>", 1)
+
+
+@app.get("/{manual}.html", response_class=HTMLResponse)
+def manual(manual: str):
+    if manual not in ("MANUAL-DO-USUARIO",):
+        raise HTTPException(404)
+    return (RAIZ_APP / f"{manual}.html").read_text(encoding="utf-8")

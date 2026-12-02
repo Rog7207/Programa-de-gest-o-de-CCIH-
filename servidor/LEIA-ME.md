@@ -33,6 +33,28 @@ node exportar_esquemas.js                                   # esquemas do app �
 - `tailscale serve` (HTTPS com nome) precisa ser ativado uma vez no painel da conta Tailscale;
   **nunca** usar `tailscale funnel` (abre para a internet).
 
+## O aplicativo pelo servidor (02/12/2026)
+
+Abrir `http://100.96.74.1:8090/` (usuário `ccih` + senha) num computador da rede Tailscale: o
+servidor entrega o PRÓPRIO aplicativo (`index.html`, `js/`, `css/`, `lib/`) com a marca
+`window.CCIH_SERVIDOR`, que liga `js/dados-servidor.js`:
+- `lerBanco`/`gravarBanco` viram chamadas à API, com cache por versão (o banco fica na memória
+  da aba; o servidor responde 304 se nada mudou);
+- a "pasta de dados" vira uma pasta virtual no servidor (`dados/pasta/`): travas, originais
+  importados, fichas e anexos funcionam pelo mesmo código de sempre;
+- sem escolha de pasta. Aberto do jeito de sempre (index.html + pasta), o app é o de antes.
+
+Medido na 1ª versão: Infecções abre em 1,9 s, Culturas e Pós-alta em 0,5 s; gravação completa
+(trava → ler → alterar → gravar) em 30 ms; 2ª leitura de um banco 0,08–0,2 s.
+
+Teste automatizado: uma instância extra em 127.0.0.1 com `CCIH_SEM_SENHA=1` dispensa a senha só
+para conexões locais — nunca ligar essa variável na instância da rede Tailscale.
+
+## Emergência sem servidor (a fazer)
+
+Ideia da CCIH: de tempos em tempos, cada computador guarda uma cópia COMPACTADA do SQLite; numa
+falha, descompacta e sobe um servidor local com ela (os Excel são lentos demais para isso).
+
 ## O que existe
 
 | Arquivo | Papel |

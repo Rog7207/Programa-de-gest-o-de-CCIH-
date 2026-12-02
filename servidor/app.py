@@ -321,6 +321,41 @@ def telas():
     return html.replace("<head>", "<head><script>window.CCIH_SERVIDOR = true;</script>", 1)
 
 
+# ---- Trocar a senha pelo navegador (02/12/2026): quem já entrou com a senha atual define outra.
+# Grava em dados/senha.txt (só o dono lê) e passa a valer na hora, sem reiniciar.
+PAGINA_SENHA = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Trocar senha</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px;color:#1f2933}
+input{width:100%;padding:8px;margin:6px 0 14px;font-size:16px;box-sizing:border-box}button{padding:10px 18px;font-size:16px}
+.msg{padding:10px;border-radius:6px;background:#eef6ee}.erro{background:#fbeaea}</style>
+<h2>Servidor de teste — trocar senha</h2><p>Usuário: <b>ccih</b>. A nova senha vale imediatamente; o navegador vai pedi-la de novo.</p>
+{msg}<form method=post><label>Nova senha (mínimo 10 caracteres)<input type=password name=s1 autocomplete=new-password required></label>
+<label>Repita a nova senha<input type=password name=s2 autocomplete=new-password required></label><button>Gravar</button></form>
+<p><a href="/">Voltar ao aplicativo</a></p>"""
+
+
+@app.get("/senha", response_class=HTMLResponse)
+def pagina_senha():
+    return PAGINA_SENHA.replace("{msg}", "")
+
+
+@app.post("/senha", response_class=HTMLResponse)
+async def trocar_senha(request: Request):
+    global SENHA
+    from urllib.parse import parse_qs
+    campos = parse_qs((await request.body()).decode("utf-8"))
+    s1, s2 = (campos.get("s1") or [""])[0], (campos.get("s2") or [""])[0]
+    if s1 != s2:
+        return PAGINA_SENHA.replace("{msg}", "<p class='msg erro'>As senhas não conferem. Nada mudou.</p>")
+    if len(s1) < 10:
+        return PAGINA_SENHA.replace("{msg}", "<p class='msg erro'>A senha precisa ter pelo menos 10 caracteres. Nada mudou.</p>")
+    tmp = ARQ_SENHA.with_name("senha.txt.novo")
+    tmp.write_text(s1 + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(ARQ_SENHA)
+    SENHA = s1
+    return PAGINA_SENHA.replace("{msg}", "<p class='msg'>Senha trocada. Ao continuar, o navegador pedirá a nova senha.</p>")
+
+
 @app.get("/{manual}.html", response_class=HTMLResponse)
 def manual(manual: str):
     if manual not in ("MANUAL-DO-USUARIO",):

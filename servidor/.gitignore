@@ -1,0 +1,5 @@
+# Ambiente Python e DADOS (cópia do banco e SQLite têm dados de pacientes — nunca no git)
+.venv/
+dados/
+esquemas.json
+__pycache__/

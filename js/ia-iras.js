@@ -170,7 +170,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
     for (let k = 1; k <= IA_IRAS.rodadas; k++) {
       avisar(`Pergunta ${++n} ao modelo (voto ${k} de ${IA_IRAS.rodadas}): ${pergunta.slice(0, 80)}…`);
       const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        model: IA_IRAS.modelo, think: false, format: ESQUEMA_PERGUNTA_UNICA,
+        model: op.modelo || IA_IRAS.modelo, think: false, format: ESQUEMA_PERGUNTA_UNICA,
         messages: [{ role: 'system', content: promptPerguntaUnica(pergunta) }, { role: 'user', content: janela }],
         options: { num_ctx: Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2000) / 2.8 / 4096 + 1) * 4096)),
           temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
@@ -181,14 +181,17 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
       /* 2 votos iguais já decidem a maioria de 3 */
       if (k === 2 && !(opPergunta && opPergunta.unanime)) { const v = votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
     }
-    return votarPerguntaUnica(textos);
+    const votado = votarPerguntaUnica(textos);
+    /* comparação de modelos (teste): guarda a pergunta e as respostas brutas */
+    if (op.registro) op.registro.push({ ID_IRAS: caso.ID_IRAS, modelo: op.modelo || IA_IRAS.modelo, pergunta, janela, textos, resposta: votado.resposta });
+    return votado;
   };
   const res = await executarFluxo(fluxo, ctx, perguntarIA);
   const atrib = setorDeAtribuicao(d.setores, ctx.diaEvento);
   const decisao = { decisao: res.decisao, motivo: res.motivo, cultura: res.cultura, vinculo: res.vinculo, setor: atrib, altaAnterior: ctx.altaAnterior, passos: res.caminho.map(c => `${c.pergunta} → ${c.resposta}${c.evidencia ? ' (' + c.evidencia + ')' : ''}`) };
   if (triagem.agravamentoDe && res.decisao === 'confirmar') { decisao.agravamentoDe = triagem.agravamentoDe; decisao.motivo = `agravamento — reclassificar ${triagem.agravamentoDe.id} para ${caso.Topografia} (não abrir IRAS nova)`; }
   const rel = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: fluxo.rotulo, fase: 'fluxograma',
-    fatos: entrada.fatos, modelo: IA_IRAS.modelo, referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario,
+    fatos: entrada.fatos, modelo: op.modelo || IA_IRAS.modelo, referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario,
     caminho: res.caminho, perguntasIA: res.perguntasIA, rodadas: res.perguntasIA ? IA_IRAS.rodadas : 0, votada: {}, decisao,
     caracteresJanela: janela.length, segundos: Math.round((Date.now() - t0) / 100) / 10 };
   if (op.guardar !== false) await _guardarAnaliseIA(caso.ID_IRAS, rel);

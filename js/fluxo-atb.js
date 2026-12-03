@@ -1,0 +1,291 @@
+/* ---- Fluxograma de análise de antibioticoterapia (03/12/2026, decisão da CCIH) ----
+   O protocolo (protocolo-atb.js) JÁ É o fluxograma: cada síndrome traz as perguntas e o
+   `decidir(respostas)` validado pela CCIH. Aqui só se RESPONDEM essas perguntas, uma a uma, com
+   a mesma receita do fluxograma de IRAS (fluxos-anvisa.js):
+     banco  — o que é dado (dias de terapia, origem pelo tempo, ATB/internação em 90 dias, MDR
+              prévio, antibiograma, cirurgia recente, sexo);
+     modelo — só o que depende do texto clínico (profilaxia, foco tratado, gravidade, alergia,
+              função renal, justificativa, via oral), UMA pergunta curta por vez sobre a janela.
+   Ordem: profilaxia → foco → origem (e possível IRAS não notificada) → perguntas do protocolo →
+   esquema esperado × prescrito → cultura → duração → via oral → função renal. Para no primeiro
+   fim (profilaxia, sem foco). Quando o banco diz "não" para risco de ESBL/MDR/MRSA, o modelo
+   confirma no texto (decisão da CCIH, 03/12/2026) — o banco não vê procedimento urológico nem
+   comorbidade. Pergunta do protocolo sem resposta ("sem dado") NÃO condena: o esquema prescrito
+   é aceito se algum ramo compatível com as respostas conhecidas o admite, e o relatório diz de
+   qual resposta a avaliação depende. Fora dos protocolos (hospitalar fora da UTI sem ISC
+   cardíaca/ortopédica/urológica) o esquema é "a CCIH decide" — nenhuma regra inventada.
+   Puro (Node); depende de ficha-atb.js (achadosDeCultura, esquemasAdmitidos, ESPECTRO_ATB). */
+
+const SO_IV_ATB = new Set(['ceftriaxona', 'cefepima', 'ceftazidima', 'meropenem', 'imipenem', 'ertapenem', 'piperacilinatazobactam', 'vancomicina', 'teicoplanina',
+  'amicacina', 'gentamicina', 'polimixinab', 'oxacilina', 'ampicilinasulbactam', 'cefazolina', 'daptomicina', 'tigeciclina', 'penicilinacristalina']);
+const _canonF = n => typeof _canon === 'function' ? _canon(n) : String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+
+/* ---- Perguntas do protocolo que o BANCO responde ----
+   Cada função devolve { valor, evidencia, confirmarIA } ou null (o banco não sabe → modelo).
+   confirmarIA: a resposta do banco é "não", mas o texto pode dizer "sim" → o modelo também é
+   perguntado e um "sim" dele prevalece. */
+const _temRisco90 = f => (f.atb90 || []).length || f.internacao90;
+const _ev90 = f => [(f.atb90 || []).length ? 'ATB em 90 d: ' + f.atb90.join(', ') : '', f.internacao90 ? 'internação em 90 d' : ''].filter(Boolean).join('; ');
+const _mdrTexto = f => (f.mdr || []).map(m => typeof m === 'string' ? m : `${m.germe} (${m.mecanismo})`).join('; ');
+const RESPOSTAS_PELO_BANCO = {
+  internacao: () => ({ valor: true, evidencia: 'paciente internado' }),
+  sexo: f => f.sexo ? { valor: /^f/i.test(f.sexo) ? 'mulher' : 'homem', evidencia: 'cadastro' } : null,
+  riscoEsbl: f => _temRisco90(f) || (f.mdr || []).length ? { valor: true, evidencia: _ev90(f) || _mdrTexto(f) } : { valor: false, evidencia: 'sem ATB nem internação em 90 d no banco', confirmarIA: true },
+  riscoMDR: f => _temRisco90(f) || (f.mdr || []).length || f.origem === 'hospitalar' ? { valor: true, evidencia: [_ev90(f), _mdrTexto(f), f.origem === 'hospitalar' ? 'infecção hospitalar' : ''].filter(Boolean).join('; ') }
+    : { valor: false, evidencia: 'sem ATB, internação ou MDR em 90 d no banco', confirmarIA: true },
+  comorbAtb90: f => (f.atb90 || []).length ? { valor: true, evidencia: 'ATB em 90 d: ' + f.atb90.join(', ') } : { valor: false, evidencia: 'sem ATB em 90 d no banco', confirmarIA: true },
+  riscoMRSA: f => (f.mdr || []).some(m => /mrsa/i.test(typeof m === 'string' ? m : m.mecanismo || '')) ? { valor: true, evidencia: 'MRSA prévio' }
+    : _temRisco90(f) ? { valor: true, evidencia: _ev90(f) } : { valor: false, evidencia: 'sem MRSA, ATB ou internação em 90 d no banco', confirmarIA: true },
+  colonizacao: f => {
+    const mec = (f.mdr || []).map(m => String(typeof m === 'string' ? m : m.mecanismo || '').toLowerCase()).join(' ');
+    const v = /ndm/.test(mec) ? 'ndm' : /kpc|carbapenemase/.test(mec) ? 'kpc' : /acinetobacter|crab/.test(mec + ' ' + _mdrTexto(f).toLowerCase()) ? 'crab' : /pseudomonas/.test(_mdrTexto(f).toLowerCase()) && /resist|dtr/.test(mec) ? 'pseudo' : /esbl/.test(mec) ? 'esbl' : 'nenhuma';
+    return { valor: v, evidencia: v === 'nenhuma' ? 'sem MDR prévio no banco' : _mdrTexto(f) };
+  },
+  fase: f => {
+    const sa = (f.culturas || []).filter(c => /staphylococcus aureus|s\. aureus/i.test(c.germe || '') && c.antibiograma);
+    if (!sa.length) return { valor: 'empirico', evidencia: 'sem S. aureus com antibiograma no episódio' };
+    const mrsa = sa.some(c => c.antibiograma.get('oxacilina') === 'R' || /mrsa/i.test(c.mecanismo || ''));
+    return { valor: mrsa ? 'mrsa' : sa.some(c => c.antibiograma.get('oxacilina') === 'S') ? 'mssa' : 'empirico', evidencia: sa.map(c => `${c.germe} ${c.material} D${c.dia}`).join('; ') };
+  },
+  posTrauma: f => f.cirurgiaRecente ? { valor: true, evidencia: f.cirurgiaRecente } : { valor: false, evidencia: 'sem cirurgia recente no banco', confirmarIA: true },
+  posNeuro: f => f.cirurgiaRecente && /neuro|crani|derivac|dvp|dve/i.test(f.cirurgiaRecente) ? { valor: true, evidencia: f.cirurgiaRecente } : { valor: false, evidencia: 'sem neurocirurgia no banco', confirmarIA: true }
+};
+
+/* Como o modelo é perguntado para cada pergunta do protocolo (texto curto; o padrão usa o rótulo). */
+const PERGUNTA_IA_PROTOCOLO = {
+  alergiaBL: 'Há registro de alergia a penicilina ou outro beta-lactâmico (cefalosporina, carbapenêmico)?',
+  alergiaBLM: 'Há registro de alergia a beta-lactâmico (penicilina, cefalosporina) ou a macrolídeo?',
+  alergiaGrave: 'Há registro de alergia GRAVE a beta-lactâmicos (anafilaxia, angioedema, broncoespasmo)?',
+  alergiaPenicilina: 'Há registro de alergia a penicilina confirmada?',
+  tfgBaixa: 'A função renal está muito reduzida (TFG ou clearance < 30 mL/min, creatinina muito elevada, diálise)?',
+  riscoRenal: 'Há insuficiência renal (creatinina elevada, lesão renal aguda, doença renal crônica, diálise) ou alto risco para lesão renal (choque, contraste, nefrotóxicos)?',
+  choque: 'Há sepse grave ou choque séptico (hipotensão, droga vasoativa como noradrenalina, lactato elevado)?',
+  grave: 'O quadro é grave (instabilidade, necessidade de UTI, sepse grave)?',
+  instavel: 'Há instabilidade hemodinâmica (hipotensão, droga vasoativa)?',
+  internacao: 'O paciente precisa de internação ou a via oral é inviável?',
+  apresentacao: 'A infecção urinária é cistite (só sintomas baixos, sem febre nem dor lombar) ou pielonefrite (febre, dor lombar, sepse de foco urinário)?',
+  riscoEsbl: 'Nos últimos 90 dias houve internação, uso de antibiótico ou procedimento urológico (cistoscopia, sondagem, cirurgia urológica)?',
+  riscoMDR: 'Há fator de risco para bactéria multirresistente: internação, antibiótico ou procedimento invasivo nos últimos 90 dias, colonização conhecida, infecção hospitalar?',
+  comorbAtb90: 'O paciente tem comorbidades relevantes (DPOC, insuficiência cardíaca, diabetes, doença renal ou hepática, neoplasia, imunossupressão) ou usou antibiótico nos últimos 90 dias?',
+  riscoMRSA: 'Há fator de risco para MRSA: MRSA prévio, internação/cirurgia/antibiótico IV em 90 dias, hemodiálise, institucionalizado, droga injetável, falha de beta-lactâmico?',
+  aspirativa: 'A pneumonia é descrita como aspirativa (broncoaspiração, rebaixamento, disfagia, vômitos)?',
+  abscesso: 'Há abscesso pulmonar descrito ou em imagem?',
+  riscoPseudomonas: 'Há risco para Pseudomonas (bronquiectasias, fibrose cística, DPOC grave com antibióticos frequentes)?',
+  pseudomonas: 'Há fator de risco para Pseudomonas (bronquiectasia, antibiótico IV recente, ventilação mecânica prolongada)?',
+  osteomielite: 'Há suspeita de osteomielite (osso exposto, probe-to-bone positivo, úlcera > 2 cm ou > 6 semanas, imagem compatível)?',
+  idosoComorb: 'Paciente idoso, diabético ou com comorbidades crônicas?',
+  riscoGramNeg: 'Há fator de risco para Gram-negativos (uso de droga injetável, imunossupressão, infecção urinária/abdominal concomitante, idoso)?',
+  listeria: 'Idade acima de 50 anos, gestante ou imunocomprometido?',
+  posTrauma: 'Houve trauma ou procedimento cirúrgico prévio no sítio da infecção?',
+  posNeuro: 'Houve neurocirurgia, derivação ventricular ou trauma craniano?',
+  necrosante: 'Há sinais de infecção necrosante (dor desproporcional, crepitação, bolhas, toxemia, fasciíte)?',
+  candida: 'Há critério para antifúngico empírico descrito (NPT, cateter femoral, colonização multifocal por Candida, cirurgia abdominal recorrente, fístula ou deiscência de anastomose)?',
+  vanco: 'Há cateter infectado, infecção de pele/partes moles, pneumonia ou instabilidade que justifique vancomicina?',
+  pneumonia: 'Há pneumonia presente?',
+  estagio: 'Qual o estágio da sífilis descrito?', cenario: 'A endocardite é em valva nativa comunitária ou em prótese/relacionada à assistência?',
+  gravidade: 'Qual a gravidade descrita pelo médico?', tipo: 'Qual o tipo descrito?'
+};
+
+/* Perguntas do fluxo que não são do protocolo */
+const PERGUNTAS_FLUXO_ATB = {
+  profilaxia: atb => `O antibiótico ${atb} está sendo usado como PROFILAXIA (cirúrgica ou outra), e não como tratamento de infecção?`,
+  foco: atb => `Qual infecção (foco) o médico está tratando com ${atb}? Escolha o foco descrito nas evoluções; se nenhuma infecção é descrita, responda "nenhum".`,
+  focoNaAdmissao: foco => `A infecção ${foco} já estava presente ou foi diagnosticada na chegada ao hospital (D1–D2)?`,
+  justificativa: atb => `O médico registrou POR QUE escolheu ou trocou para ${atb} (cultura, falha do esquema anterior, alergia, orientação da CCIH/infectologia)?`,
+  viaOral: () => 'O paciente está estável, afebril há pelo menos 24 h e tolerando via oral (ou dieta por sonda)?',
+  funcaoRenal: () => 'A função renal está reduzida (clearance < 50 mL/min, creatinina elevada, lesão renal aguda ou diálise)?'
+};
+
+/* Esquemas que o protocolo admite dadas as respostas CONHECIDAS, variando só as desconhecidas.
+   Devolve { todas: Set(drogas com as respostas fixas + não para o resto), compativeis: Set(drogas
+   em algum ramo das desconhecidas), dependeDe: Map(droga → perguntas que a admitem), esquemas }. */
+function esquemasPelasRespostas(sind, respostas, desconhecidas) {
+  const r0 = { ...respostas };
+  const valoresDe = q => q.tipo === 'sim_nao' ? [true, false] : (q.opcoes || []).map(o => Array.isArray(o) ? o[0] : (o && typeof o === 'object') ? (o.valor || o.id || o.rotulo) : o);
+  const livres = (sind.perguntas || []).filter(q => desconhecidas.includes(q.id));
+  for (const q of livres) if (!(q.id in r0)) r0[q.id] = q.tipo === 'sim_nao' ? false : valoresDe(q)[0];
+  let base = null;
+  try { base = sind.decidir(r0); } catch (e) { base = null; }
+  const todas = new Set(((base && base.esquemas) || []).flatMap(e => (e.drogas || []).map(_canonF)));
+  const compativeis = new Set(todas), dependeDe = new Map();
+  const percorrer = (i, r) => {
+    if (i === livres.length) {
+      let res = null; try { res = sind.decidir(r); } catch (e) { return; }
+      for (const e of ((res && res.esquemas) || [])) for (const d of (e.drogas || [])) {
+        const c = _canonF(d);
+        if (!todas.has(c)) { compativeis.add(c); dependeDe.set(c, livres.filter(q => r[q.id] !== r0[q.id]).map(q => q.id)); }
+      }
+      return;
+    }
+    for (const v of valoresDe(livres[i])) percorrer(i + 1, { ...r, [livres[i].id]: v });
+  };
+  percorrer(0, { ...r0 });
+  return { todas, compativeis, dependeDe, esquemas: (base && base.esquemas) || [] };
+}
+
+/* Protocolo aplicável pela origem e pelo setor; a ISC pós-operatória entra quando há cirurgia
+   recente. Devolve a lista de ids candidatos (o foco escolhido decide entre eles). */
+function protocolosCandidatos(fx) {
+  const L = [];
+  if (fx.ehUTI) L.push('uti-nosocomial');
+  else if (fx.origem === 'comunitária') L.push('emergencia-adulto');
+  if (fx.cirurgiaRecente) L.push('isc-pos-operatoria');
+  return L;
+}
+
+/* Roda o fluxograma. `perguntar(tipo, texto, opcoes)` → { resposta, evidencia, votos }:
+   tipo 'sim_nao' devolve 'sim' | 'nao' | 'sem_dado'; tipo 'escolha' devolve o id da opção ou 'sem_dado'.
+   `fatos`: antibiotico, dias, diaInicio, origem ('comunitária'|'hospitalar'), ehUTI, setor, sexo,
+   atb90[], internacao90, mdr[], culturas[{germe, material, dia, antibiograma: Map, mecanismo}],
+   concomitantes[], cirurgiaRecente (texto ou ''), irasAberta (texto ou ''), ivSoAtual, ajusteRenal. */
+async function executarFluxoATB(fatos, protocolos, perguntar) {
+  const fx = fatos || {};
+  const droga = _canonF(fx.antibiotico);
+  const caminho = [], achados = [];
+  let perguntasIA = 0;
+  const achar = (avaliacao, recomendacao, texto) => achados.push({ avaliacao, recomendacao, texto });
+  const anotar = (no, pergunta, fonte, r) => { caminho.push({ no, pergunta, fonte, resposta: r.resposta, evidencia: r.evidencia || '', votos: r.votos || null }); return r.resposta; };
+  const ia = async (no, texto, tipo, opcoes) => { perguntasIA++; const r = await perguntar(tipo || 'sim_nao', texto, opcoes); return anotar(no, texto, 'ia', r); };
+  const fechar = (extra) => {
+    const ordem = typeof ORDEM_AVALIACAO !== 'undefined' ? ORDEM_AVALIACAO : { 'Correto': 0, 'Parcialmente correto': 1, 'Incorreto': 2, 'A CCIH decide': 1 };
+    const pior = achados.reduce((p, a) => (ordem[a.avaliacao] || 0) > (ordem[p.avaliacao] || 0) ? a : p, { avaliacao: 'Correto', recomendacao: 'Manter' });
+    return { avaliacao: pior.avaliacao, recomendacao: pior.recomendacao, achados, caminho, perguntasIA, ...extra };
+  };
+
+  /* 1) profilaxia */
+  const prof = await ia('profilaxia', PERGUNTAS_FLUXO_ATB.profilaxia(fx.antibiotico));
+  if (prof === 'sim') {
+    if (fx.dias > 1) achar('Incorreto', 'Suspender', `uso profilático por ${fx.dias} dias — profilaxia cirúrgica não deve passar de 24 h`);
+    return fechar({ sindrome: 'profilaxia', origem: fx.origem, possivelIRAS: false });
+  }
+  /* 2) foco tratado */
+  const candidatos = protocolosCandidatos(fx);
+  const sindromes = [];
+  for (const pid of candidatos) for (const s of (((protocolos || {})[pid] || {}).sindromes || [])) sindromes.push({ pid, s });
+  const opcoesFoco = sindromes.map(x => [x.s.id, x.s.rotulo]).concat([['outro', 'Outro foco infeccioso descrito (fora da lista)'], ['nenhum', 'Nenhuma infecção descrita']]);
+  /* sem protocolo candidato, as síndromes da emergência servem só para NOMEAR o foco */
+  if (!sindromes.length) for (const s of (((protocolos || {})['emergencia-adulto'] || {}).sindromes || [])) opcoesFoco.unshift([s.id, s.rotulo]);
+  const foco = await ia('foco', PERGUNTAS_FLUXO_ATB.foco(fx.antibiotico), 'escolha', opcoesFoco);
+  if (foco === 'nenhum') {
+    achar('Incorreto', 'Suspender', 'não há infecção documentada nas evoluções que justifique o antibiótico');
+    return fechar({ sindrome: 'nenhuma', origem: fx.origem, possivelIRAS: false });
+  }
+  if (foco === 'sem_dado') achar('A CCIH decide', 'Manter', 'foco infeccioso não descrito nas evoluções da janela — confirmar a indicação');
+  const escolhida = sindromes.find(x => x.s.id === foco) || null;
+  const rotuloFoco = escolhida ? escolhida.s.rotulo : (opcoesFoco.find(o => o[0] === foco) || [])[1] || foco;
+
+  /* 3) origem e possível IRAS */
+  let origem = fx.origem;
+  anotar('origem', 'Início do antibiótico em D1–D2 da chegada?', 'banco', { resposta: fx.diaInicio != null && fx.diaInicio <= 2 ? 'sim' : 'nao', evidencia: fx.diaInicio != null ? `início em D${fx.diaInicio}` : 'dia de início desconhecido' });
+  let possivelIRAS = false;
+  if (origem === 'hospitalar' && foco !== 'sem_dado' && foco !== 'nenhum') {
+    const adm = await ia('focoNaAdmissao', PERGUNTAS_FLUXO_ATB.focoNaAdmissao(rotuloFoco));
+    if (adm === 'sim') origem = 'comunitária';
+    else {
+      const aberta = anotar('irasAberta', 'Há suspeita ou IRAS registrada para este foco nesta internação?', 'banco', fx.irasAberta ? { resposta: 'sim', evidencia: fx.irasAberta } : { resposta: 'nao', evidencia: 'nenhuma na aba Infecções' });
+      if (aberta === 'nao') { possivelIRAS = true; achar('A CCIH decide', 'Manter', `infecção ${rotuloFoco} tratada a partir de D${fx.diaInicio} sem suspeita de IRAS registrada — POSSÍVEL IRAS NÃO NOTIFICADA (abrir suspeita e passar pelo fluxograma de IRAS)`); }
+    }
+  }
+  /* protocolo aplicável DEPOIS da origem (foco da admissão volta ao protocolo da emergência) */
+  let protocoloId = escolhida ? escolhida.pid : null;
+  if (!escolhida && origem === 'comunitária' && !fx.ehUTI && foco !== 'outro' && foco !== 'sem_dado') {
+    const s = (((protocolos || {})['emergencia-adulto'] || {}).sindromes || []).find(x => x.id === foco);
+    if (s) { protocoloId = 'emergencia-adulto'; }
+  }
+  const sind = protocoloId ? ((protocolos[protocoloId] || {}).sindromes || []).find(x => x.id === foco) : null;
+
+  /* 4) perguntas do protocolo e 5) esquema esperado */
+  let esquemaEsperado = [], dependeDe = '';
+  if (!sind) {
+    anotar('protocolo', 'Há protocolo para este foco e esta origem?', 'banco', { resposta: 'nao', evidencia: `${rotuloFoco} · ${origem}${fx.ehUTI ? ' · UTI' : ''}: sem protocolo validado — a CCIH decide o esquema` });
+  } else {
+    const respostas = {}, desconhecidas = [];
+    for (const q of (sind.perguntas || [])) {
+      const banco = RESPOSTAS_PELO_BANCO[q.id] ? RESPOSTAS_PELO_BANCO[q.id](fx) : null;
+      if (banco && !banco.confirmarIA) { respostas[q.id] = banco.valor; anotar('protocolo:' + q.id, q.rotulo, 'banco', { resposta: typeof banco.valor === 'boolean' ? (banco.valor ? 'sim' : 'nao') : banco.valor, evidencia: banco.evidencia }); continue; }
+      const texto = PERGUNTA_IA_PROTOCOLO[q.id] || `${q.rotulo}?${(q.ajuda || []).length ? ' (' + q.ajuda.join('; ') + ')' : ''}`;
+      const r = q.tipo === 'sim_nao' ? await ia('protocolo:' + q.id, texto) : await ia('protocolo:' + q.id, texto, 'escolha', q.opcoes);
+      if (q.tipo === 'sim_nao') {
+        if (r === 'sim') respostas[q.id] = true;
+        else if (banco) { respostas[q.id] = false; caminho[caminho.length - 1].evidencia = (caminho[caminho.length - 1].evidencia ? caminho[caminho.length - 1].evidencia + ' · ' : '') + 'banco: ' + banco.evidencia; }
+        else if (r === 'nao') respostas[q.id] = false;
+        else desconhecidas.push(q.id);
+      } else if (r !== 'sem_dado') respostas[q.id] = r; else desconhecidas.push(q.id);
+    }
+    const esq = esquemasPelasRespostas(sind, respostas, desconhecidas);
+    esquemaEsperado = esq.esquemas.map(e => `${e.rotulo}: ${e.posologia}`);
+    const admitido = esq.todas.has(droga), compativel = esq.compativeis.has(droga);
+    if (admitido) anotar('esquema', `${fx.antibiotico} está no esquema do protocolo (${sind.rotulo})?`, 'banco', { resposta: 'sim', evidencia: esquemaEsperado.join(' | ') });
+    else if (compativel) {
+      dependeDe = (esq.dependeDe.get(droga) || []).map(id => ((sind.perguntas || []).find(q => q.id === id) || {}).rotulo || id).join('; ');
+      anotar('esquema', `${fx.antibiotico} está no esquema do protocolo (${sind.rotulo})?`, 'banco', { resposta: 'sem_dado', evidencia: `admitido só se: ${dependeDe} (sem dado nas evoluções)` });
+      achar('A CCIH decide', 'Manter', `${fx.antibiotico} é admitido pelo protocolo ${sind.rotulo} apenas se "${dependeDe}" — a evolução não traz esse dado; conferir`);
+    } else {
+      anotar('esquema', `${fx.antibiotico} está no esquema do protocolo (${sind.rotulo})?`, 'banco', { resposta: 'nao', evidencia: 'esperado: ' + esquemaEsperado.join(' | ') });
+      const cult = typeof achadosDeCultura === 'function' ? achadosDeCultura(fx, droga) : { comAtual: [], resistentes: [] };
+      const sensivel = cult.comAtual.length && !cult.resistentes.length;
+      let justificado = !!sensivel;
+      if (!justificado) justificado = (await ia('justificativa', PERGUNTAS_FLUXO_ATB.justificativa(fx.antibiotico))) === 'sim';
+      if (!justificado) achar('Parcialmente correto', 'Modificar', `${fx.antibiotico} fora do protocolo ${sind.rotulo} (esperado: ${esquemaEsperado.join(' | ')}) sem cultura que o sustente nem justificativa registrada`);
+      else caminho.push({ no: 'justificado', pergunta: 'Fora do protocolo, mas justificado', fonte: 'banco', resposta: 'sim', evidencia: sensivel ? 'cultura do episódio sensível ao antibiótico em uso' : 'justificativa registrada na evolução' });
+    }
+    /* 7) duração pelo protocolo */
+    const adm = typeof esquemasAdmitidos === 'function' ? esquemasAdmitidos(protocolos, protocoloId, sind.id) : null;
+    const max = adm && adm.duracaoMax.get(droga);
+    if (max) { anotar('duracao', 'Duração dentro do protocolo?', 'banco', { resposta: fx.dias > max + 1 ? 'nao' : 'sim', evidencia: `${fx.dias} dia(s) de ${max}` }); if (fx.dias > max + 1) achar('Parcialmente correto', 'Suspender', `${fx.dias} dias de terapia, acima dos ${max} dias do protocolo para ${sind.rotulo}`); }
+  }
+  /* 6) cultura */
+  if (typeof achadosDeCultura === 'function') {
+    const cult = achadosDeCultura(fx, droga);
+    cult.achados.forEach(a => achados.push(a));
+    anotar('cultura', 'Antibiograma do episódio × antibiótico em uso', 'banco', { resposta: cult.resistentes.length ? 'nao' : cult.comAtual.length ? 'sim' : 'sem_dado', evidencia: cult.passos.join('; ') + (cult.achados.length ? ' · ' + cult.achados.map(a => a.texto).join(' · ') : '') });
+  }
+  /* 8) via oral */
+  if (fx.ivSoAtual && fx.dias >= 3 && !fx.ehUTI) {
+    const vo = await ia('viaOral', PERGUNTAS_FLUXO_ATB.viaOral());
+    if (vo === 'sim') achar('Parcialmente correto', 'Modificar', 'paciente estável, afebril e tolerando via oral: considerar troca IV→VO (critérios do protocolo)');
+  }
+  /* 9) função renal */
+  if (fx.ajusteRenal) {
+    const ja = caminho.find(c => /tfgBaixa|riscoRenal/.test(c.no));
+    const renal = ja ? ja.resposta : await ia('funcaoRenal', PERGUNTAS_FLUXO_ATB.funcaoRenal());
+    if (renal === 'sim') achar('Parcialmente correto', 'Ajustar dose', `função renal reduzida e ${fx.antibiotico} tem ajuste renal na tabela do protocolo — conferir a dose`);
+  }
+  return fechar({ sindrome: foco, rotuloFoco, protocoloId, origem, possivelIRAS, esquemaEsperado, dependeDe });
+}
+
+/* Prompt e esquema da pergunta de ESCOLHA ao modelo (a de sim/não é a de fluxos-anvisa.js). */
+function promptEscolhaUnica(pergunta, opcoes) {
+  const lista = (opcoes || []).map(o => Array.isArray(o) ? `"${o[0]}" = ${o[1]}` : `"${o}"`).join('; ');
+  return `Você recebe evoluções clínicas de alguns dias de uma internação. Responda UMA pergunta de escolha, só com base no texto.
+Pergunta: ${pergunta}
+Opções: ${lista}; "sem_dado" = o texto não permite saber.
+- valor: o código da opção (exatamente como escrito entre aspas).
+- dia: "Dn" do achado ("" se sem_dado).
+- trecho: o trecho COPIADO EXATAMENTE do texto que sustenta a escolha (obrigatório; sem trecho, use "sem_dado").
+Responda SOMENTE com o JSON.`;
+}
+function esquemaEscolhaUnica(opcoes) {
+  const ids = (opcoes || []).map(o => Array.isArray(o) ? String(o[0]) : String(o)).concat(['sem_dado']);
+  return { type: 'object', properties: { valor: { type: 'string', enum: ids }, dia: { type: 'string' }, trecho: { type: 'string' } }, required: ['valor', 'dia', 'trecho'] };
+}
+function votarEscolhaUnica(respostasTexto, opcoes) {
+  const ids = new Set((opcoes || []).map(o => Array.isArray(o) ? String(o[0]) : String(o)));
+  const lidas = (respostasTexto || []).map(t => {
+    let o = {};
+    try { o = JSON.parse(t); } catch (e) { const m = /\{[\s\S]*\}/.exec(String(t || '')); if (m) { try { o = JSON.parse(m[0]); } catch (e2) { o = {}; } } }
+    let v = ids.has(String(o.valor)) ? String(o.valor) : 'sem_dado';
+    if (v !== 'sem_dado' && String(o.trecho || '').trim().length < 4) v = 'sem_dado';
+    return { valor: v, dia: o.dia || '', trecho: String(o.trecho || '').trim() };
+  });
+  const votos = lidas.map(l => l.valor);
+  const cont = new Map(); votos.forEach(v => cont.set(v, (cont.get(v) || 0) + 1));
+  let valor = 'sem_dado';
+  for (const [v, n] of cont) if (v !== 'sem_dado' && n * 2 > votos.length) valor = v;
+  const ex = lidas.find(l => l.valor === valor) || {};
+  return { resposta: valor, evidencia: ex.trecho ? `"${ex.trecho.replace(/\s+/g, ' ').slice(0, 240)}"${ex.dia ? ' (' + ex.dia + ')' : ''}` : '', votos };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { SO_IV_ATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica };
+}

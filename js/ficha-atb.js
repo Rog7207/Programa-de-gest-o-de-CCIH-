@@ -161,6 +161,36 @@ function votarFichasATB(fichas) {
    culturas: [{ germe, material, dia, antibiograma: Map }], concomitantes: [droga],
    ajusteRenal: bool (a droga está na tabela de ajuste renal) }
    protocolos: PROTOCOLOS_ATB. Devolve { avaliacao, recomendacao, achados, passos }. */
+/* Cultura × antibiótico em uso (reaproveitado pelo fluxograma de antibióticos): germe resistente
+   não coberto por concomitante → Incorreto/Modificar; MSSA em anti-MRSA → Descalonar; sensível a
+   espectro menor com ≥ 3 dias → Descalonar. Devolve { passos, achados, resistentes, comAtual }. */
+function achadosDeCultura(fx, droga) {
+  const achados = [], passos = [];
+  const achar = (avaliacao, recomendacao, texto) => achados.push({ avaliacao, recomendacao, texto });
+  const culturas = fx.culturas || [];
+  const comAtual = culturas.filter(c => c.antibiograma && c.antibiograma.has(droga));
+  const resistentes = comAtual.filter(c => c.antibiograma.get(droga) === 'R');
+  const outrasAtivas = (fx.concomitantes || []).map(_canon);
+  if (resistentes.length) {
+    const cobertoPorOutra = resistentes.every(c => outrasAtivas.some(o => c.antibiograma.get(o) === 'S'));
+    passos.push(`cultura: ${resistentes.map(c => c.germe).join(', ')} RESISTENTE a ${fx.antibiotico}${cobertoPorOutra ? ' (coberto por outro antibiótico em uso)' : ''}`);
+    if (!cobertoPorOutra) achar('Incorreto', 'Modificar', `germe resistente ao antibiótico em uso: ${resistentes.map(c => `${c.germe} em ${c.material} (D${c.dia})`).join('; ')}`);
+  } else if (comAtual.length) passos.push(`cultura: germe sensível a ${fx.antibiotico}`);
+  else if (culturas.length) passos.push('cultura: positiva, mas o antibiótico em uso não foi testado');
+  else passos.push('cultura: nenhuma positiva no episódio');
+  const nivelAtual = ESPECTRO_ATB[droga];
+  for (const c of culturas) {
+    if (!c.antibiograma) continue;
+    if (ANTI_MRSA.has(droga) && /staphylococcus aureus|s\. aureus/i.test(c.germe || '') && c.antibiograma.get('oxacilina') === 'S') {
+      achar('Parcialmente correto', 'Descalonar', `${c.germe} sensível à oxacilina (MSSA): trocar ${fx.antibiotico} por oxacilina ou cefazolina`);
+    }
+    if (!nivelAtual || c.antibiograma.get(droga) === 'R') continue;
+    const menores = [...c.antibiograma.entries()].filter(([d, r]) => r === 'S' && ESPECTRO_ATB[d] && ESPECTRO_ATB[d] < nivelAtual).map(([d]) => d);
+    if (menores.length && fx.dias >= 3) achar('Parcialmente correto', 'Descalonar', `${c.germe} sensível a antibiótico de espectro menor: ${menores.slice(0, 4).join(', ')}`);
+  }
+  return { passos, achados, resistentes, comAtual };
+}
+
 const ORDEM_AVALIACAO = { 'Correto': 0, 'Parcialmente correto': 1, 'Incorreto': 2, 'A CCIH decide': 1 };
 function decidirFichaATB(fatos, ficha, protocolos) {
   const fx = fatos || {}, f = ficha || {};
@@ -185,27 +215,9 @@ function decidirFichaATB(fatos, ficha, protocolos) {
     } else passos.push(`indicação: foco ${sindrome}${pres('indicacao_infecciosa') ? '' : ' (indicação sem trecho claro)'}`);
   }
   /* 3) cultura: resistência e descalonamento */
-  const culturas = fx.culturas || [];
-  const comAtual = culturas.filter(c => c.antibiograma && c.antibiograma.has(droga));
-  const resistentes = comAtual.filter(c => c.antibiograma.get(droga) === 'R');
-  const outrasAtivas = (fx.concomitantes || []).map(_canon);
-  if (resistentes.length) {
-    const cobertoPorOutra = resistentes.every(c => outrasAtivas.some(o => c.antibiograma.get(o) === 'S'));
-    passos.push(`cultura: ${resistentes.map(c => c.germe).join(', ')} RESISTENTE a ${fx.antibiotico}${cobertoPorOutra ? ' (coberto por outro antibiótico em uso)' : ''}`);
-    if (!cobertoPorOutra) achar('Incorreto', 'Modificar', `germe resistente ao antibiótico em uso: ${resistentes.map(c => `${c.germe} em ${c.material} (D${c.dia})`).join('; ')}`);
-  } else if (comAtual.length) passos.push(`cultura: germe sensível a ${fx.antibiotico}`);
-  else if (culturas.length) passos.push('cultura: positiva, mas o antibiótico em uso não foi testado');
-  else passos.push('cultura: nenhuma positiva no episódio');
-  const nivelAtual = ESPECTRO_ATB[droga];
-  for (const c of culturas) {
-    if (!c.antibiograma) continue;
-    if (ANTI_MRSA.has(droga) && /staphylococcus aureus|s\. aureus/i.test(c.germe || '') && c.antibiograma.get('oxacilina') === 'S') {
-      achar('Parcialmente correto', 'Descalonar', `${c.germe} sensível à oxacilina (MSSA): trocar ${fx.antibiotico} por oxacilina ou cefazolina`);
-    }
-    if (!nivelAtual || c.antibiograma.get(droga) === 'R') continue;
-    const menores = [...c.antibiograma.entries()].filter(([d, r]) => r === 'S' && ESPECTRO_ATB[d] && ESPECTRO_ATB[d] < nivelAtual).map(([d]) => d);
-    if (menores.length && fx.dias >= 3) achar('Parcialmente correto', 'Descalonar', `${c.germe} sensível a antibiótico de espectro menor: ${menores.slice(0, 4).join(', ')}`);
-  }
+  const cult = achadosDeCultura(fx, droga);
+  passos.push(...cult.passos); achados.push(...cult.achados);
+  const resistentes = cult.resistentes, comAtual = cult.comAtual;
   /* 4) protocolo */
   let adm = null;
   if (!fx.protocoloId) passos.push(`protocolo: não há protocolo para infecção ${fx.origem || ''} fora da UTI — a CCIH decide`);
@@ -236,5 +248,5 @@ function decidirFichaATB(fatos, ficha, protocolos) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ESPECTRO_ATB, antibiogramaDaCultura, esquemasAdmitidos, ELEMENTOS_FICHA_ATB, promptFichaATB, esquemaJsonFichaATB, lerFichaATB, votarFichasATB, decidirFichaATB };
+  module.exports = { ESPECTRO_ATB, ANTI_MRSA, ORDEM_AVALIACAO, antibiogramaDaCultura, esquemasAdmitidos, achadosDeCultura, ELEMENTOS_FICHA_ATB, promptFichaATB, esquemaJsonFichaATB, lerFichaATB, votarFichasATB, decidirFichaATB };
 }

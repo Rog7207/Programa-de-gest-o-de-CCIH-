@@ -1962,10 +1962,18 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
 
   console.log('\n== 94. Coleção de protocolos e fluxos do PCDT (IST, TB) ==');
   const P = prot.PROTOCOLOS_ATB;
-  verificar('quatro protocolos: emergência adulto e UTI homologados com fluxos; gestante/pediatria vazios (05/10/2026)',
-    Object.keys(P).sort().join(',') === 'emergencia-adulto,gestante,pediatria,uti-nosocomial' && P['emergencia-adulto'] === prot.PROTOCOLO_ATB && P['emergencia-adulto'].homologado === true
+  verificar('cinco protocolos: emergência adulto e UTI homologados com fluxos; gestante/pediatria vazios (05/10/2026); ISC pós-operatória a homologar (03/12/2026)',
+    Object.keys(P).sort().join(',') === 'emergencia-adulto,gestante,isc-pos-operatoria,pediatria,uti-nosocomial' && P['emergencia-adulto'] === prot.PROTOCOLO_ATB && P['emergencia-adulto'].homologado === true
     && P['uti-nosocomial'].homologado === true && P['uti-nosocomial'].sindromes.length === 9
     && ['gestante', 'pediatria'].every(k => P[k].homologado === false && P[k].sindromes.length === 0 && P[k].rotulo && P[k].publico));
+  const isc = P['isc-pos-operatoria'];
+  const uro = isc.sindromes.find(x => x.id === 'isc_urologica');
+  verificar('ISC pós-operatória (a homologar): parede cardíaca e ortopédica = vanco + ceftazidima; mediastinite = mero + vanco; urológica aceita amicacina, pip-tazo e meropenem; com risco renal, sem amicacina',
+    isc.homologado === false && isc.sindromes.length === 4
+    && isc.sindromes.find(x => x.id === 'isc_parede_cardiaca').decidir({}).esquemas[0].drogas.join(',') === 'vancomicina,ceftazidima'
+    && isc.sindromes.find(x => x.id === 'mediastinite').decidir({}).esquemas[0].drogas.join(',') === 'meropenem,vancomicina'
+    && uro.decidir({ riscoRenal: false }).esquemas.flatMap(e => e.drogas).sort().join(',') === 'amicacina,meropenem,piperacilinatazobactam'
+    && !uro.decidir({ riscoRenal: true }).esquemas.flatMap(e => e.drogas).includes('amicacina'));
   const porId = id => prot.PROTOCOLO_ATB.sindromes.find(s => s.id === id);
   verificar('fluxos do PCDT entraram no protocolo de emergência, todos marcados "pendente" e com fonte',
     prot.SINDROMES_PCDT.length === 8 && prot.SINDROMES_PCDT.every(s => s.homologacao === 'pendente' && s.fonte && porId(s.id) === s)
@@ -7217,6 +7225,61 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('votação da pergunta única: presente sem trecho não conta (2 de 3 → sim)', v.resposta === 'sim' && /38,6/.test(v.evidencia));
     const v2 = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril"}', '{"valor":"ausente","dia":"D5","trecho":"afebril"}', 'lixo']);
     verificar('sem maioria → sem_dado', v2.resposta === 'sem_dado');
+  }
+
+  /* == 124. Fluxograma de antibióticos: o protocolo é o fluxograma (03/12/2026) == */
+  {
+    console.log('\n== 124. Fluxograma de antibióticos ==');
+    const fa = require(path.join(__dirname, '..', 'js', 'ficha-atb.js'));
+    global.achadosDeCultura = fa.achadosDeCultura; global.esquemasAdmitidos = fa.esquemasAdmitidos; global._canon = fa._canon || undefined; global.ORDEM_AVALIACAO = fa.ORDEM_AVALIACAO;
+    const fl = require(path.join(__dirname, '..', 'js', 'fluxo-atb.js'));
+    const pa = require(path.join(__dirname, '..', 'js', 'protocolo-atb.js'));
+    const P = pa.PROTOCOLOS_ATB;
+    /* o "modelo" de teste responde por nó: {profilaxia:'nao', foco:'urinario', ...}; o resto sem_dado */
+    const rodar = async (fatos, respostas) => {
+      const feitas = [];
+      const r = await fl.executarFluxoATB(fatos, P, async (tipo, texto, opcoes) => {
+        const chave = Object.keys(respostas).find(k => respostas[k] && typeof respostas[k] === 'object' && respostas[k].re ? respostas[k].re.test(texto) : false);
+        feitas.push(texto.slice(0, 60));
+        const v = chave ? respostas[chave].valor : (respostas[texto] || 'sem_dado');
+        return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho', votos: [] };
+      });
+      r.feitas = feitas; return r;
+    };
+    const R = (re, valor) => ({ re, valor });
+    const base = { antibiotico: 'Ceftriaxona', dias: 4, diaInicio: 1, origem: 'comunitária', ehUTI: false, sexo: 'F', atb90: [], internacao90: false, mdr: [], culturas: [], concomitantes: [], cirurgiaRecente: '', irasAberta: '', ivSoAtual: true, ajusteRenal: false };
+    const prof = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 3 }, { a: R(/PROFILAXIA/, 'sim') });
+    verificar('profilaxia por 3 dias: Incorreto / Suspender, para na 1ª pergunta', prof.avaliacao === 'Incorreto' && prof.recomendacao === 'Suspender' && prof.perguntasIA === 1);
+    const semFoco = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'nenhum') });
+    verificar('nenhuma infecção descrita: Incorreto / Suspender, 2 perguntas', semFoco.avaliacao === 'Incorreto' && semFoco.perguntasIA === 2 && semFoco.sindrome === 'nenhuma');
+    const piel = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('pielonefrite comunitária em mulher, ceftriaxona: Correto; sexo e internação pelo banco; ESBL "não" do banco confirmado pelo modelo',
+      piel.avaliacao === 'Correto' && piel.protocoloId === 'emergencia-adulto' && piel.caminho.some(c => c.no === 'protocolo:sexo' && c.fonte === 'banco' && c.resposta === 'mulher')
+      && piel.caminho.some(c => c.no === 'protocolo:riscoEsbl' && c.fonte === 'ia' && /banco:/.test(c.evidencia)) && piel.caminho.find(c => c.no === 'esquema').resposta === 'sim', JSON.stringify(piel.caminho.map(c => c.no + '=' + c.resposta)));
+    const esbl = await rodar({ ...base, antibiotico: 'Amicacina', atb90: ['Ciprofloxacino'] }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('risco ESBL pelo banco (ATB em 90 d) sem perguntar ao modelo; amicacina admitida (ertapenem só com TFG < 30)', esbl.caminho.find(c => c.no === 'protocolo:riscoEsbl').fonte === 'banco' && esbl.avaliacao === 'Correto', JSON.stringify(esbl.achados));
+    const fora = await rodar({ ...base, antibiotico: 'Meropenem' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), h: R(/registrou POR QUE/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('meropenem em pielonefrite comunitária sem justificativa: Parcialmente correto / Modificar, com o esquema esperado', fora.avaliacao === 'Parcialmente correto' && fora.recomendacao === 'Modificar' && /esperado:/.test(fora.achados[0].texto) && fora.esquemaEsperado.length);
+    const just = await rodar({ ...base, antibiotico: 'Meropenem' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), h: R(/registrou POR QUE/, 'sim'), g: R(/tolerando via oral/, 'nao') });
+    verificar('mesmo caso com justificativa registrada: Correto', just.avaliacao === 'Correto' && just.caminho.some(c => c.no === 'justificado'));
+    const alergSemDado = await rodar({ ...base, antibiotico: 'Levofloxacino', ivSoAtual: false }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), f: R(/TFG ou clearance/, 'nao') });
+    verificar('levofloxacino com alergia "sem dado": admitido só no ramo da alergia → A CCIH decide, dizendo de que resposta depende', alergSemDado.avaliacao === 'A CCIH decide' && /Alergia/.test(alergSemDado.dependeDe), JSON.stringify([alergSemDado.avaliacao, alergSemDado.dependeDe]));
+    const hospFora = await rodar({ ...base, antibiotico: 'Piperacilina-tazobactam', diaInicio: 7, origem: 'hospitalar' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'respiratorio'), c: R(/já estava presente/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('pneumonia hospitalar fora da UTI, sem suspeita de IRAS aberta: sem protocolo (a CCIH decide o esquema) e POSSÍVEL IRAS não notificada', !hospFora.protocoloId && hospFora.possivelIRAS && hospFora.achados.some(a => /IRAS NÃO NOTIFICADA/.test(a.texto)) && hospFora.caminho.some(c => c.no === 'protocolo' && c.resposta === 'nao'));
+    const hospAdm = await rodar({ ...base, diaInicio: 4, origem: 'hospitalar' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'respiratorio'), c: R(/já estava presente/, 'sim'), d: R(/Qual a gravidade/, 'sem_dado'), e: R(/comorbidades relevantes/, 'nao'), f: R(/alergia a beta-lact/, 'nao'), h: R(/aspirativa/, 'nao'), i: R(/abscesso/, 'nao'), j: R(/Pseudomonas/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('início em D4 mas o foco já estava na admissão: volta ao protocolo da emergência, origem comunitária, sem alarme de IRAS', hospAdm.origem === 'comunitária' && hospAdm.protocoloId === 'emergencia-adulto' && !hospAdm.possivelIRAS);
+    const iscOrto = await rodar({ ...base, antibiotico: 'Vancomicina', diaInicio: 5, origem: 'hospitalar', cirurgiaRecente: 'Artroplastia de quadril em 20/11/2026', irasAberta: 'IRA-002100 (ISC incisional profunda)', concomitantes: ['Ceftazidima'], ajusteRenal: true }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'isc_ortopedica'), c: R(/já estava presente/, 'nao'), r: R(/função renal está reduzida/, 'nao') });
+    verificar('ISC ortopédica com vancomicina + ceftazidima e IRAS já aberta: Correto pelo protocolo a homologar, sem alarme', iscOrto.avaliacao === 'Correto' && iscOrto.protocoloId === 'isc-pos-operatoria' && !iscOrto.possivelIRAS && iscOrto.caminho.find(c => c.no === 'irasAberta').resposta === 'sim');
+    const iscUro = await rodar({ ...base, antibiotico: 'Amicacina', diaInicio: 6, origem: 'hospitalar', cirurgiaRecente: 'Nefrectomia em 25/11/2026', irasAberta: 'IRA-1', ajusteRenal: true }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'isc_urologica'), c: R(/já estava presente/, 'nao'), r: R(/insuficiência renal/, 'sim') });
+    verificar('ISC urológica com insuficiência renal e amicacina: fora do esquema (pip-tazo/meropenem) e ajuste de dose', iscUro.avaliacao === 'Parcialmente correto' && iscUro.achados.some(a => a.recomendacao === 'Modificar') && iscUro.achados.some(a => a.recomendacao === 'Ajustar dose'));
+    const ab = new Map([['ceftriaxona', 'R'], ['meropenem', 'S'], ['amicacina', 'S']]);
+    const res = await rodar({ ...base, culturas: [{ germe: 'Klebsiella pneumoniae', material: 'Urina', dia: 2, antibiograma: ab }] }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('Klebsiella resistente à ceftriaxona em uso: Incorreto / Modificar mesmo com a droga no protocolo', res.avaliacao === 'Incorreto' && res.recomendacao === 'Modificar');
+    const uti = await rodar({ ...base, antibiotico: 'Meropenem', diaInicio: 9, origem: 'hospitalar', ehUTI: true, setor: 'CTI', mdr: [{ germe: 'Klebsiella pneumoniae', mecanismo: 'KPC', data: '2026-10-01' }], irasAberta: 'IRA-2' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'pav_pah'), c: R(/já estava presente/, 'nao'), d: R(/choque/i, 'sim'), e: R(/MRSA/, 'nao') });
+    verificar('UTI: colonização KPC respondida pelo banco (sem perguntar ao modelo); protocolo da UTI', uti.protocoloId === 'uti-nosocomial' && uti.caminho.some(c => c.no === 'protocolo:colonizacao' && c.fonte === 'banco' && c.resposta === 'kpc'), JSON.stringify(uti.caminho.map(c => c.no + '=' + c.resposta)));
+    const v = fl.votarEscolhaUnica(['{"valor":"urinario","dia":"D3","trecho":"ITU baixa"}', '{"valor":"urinario","dia":"D3","trecho":""}', '{"valor":"respiratorio","dia":"D3","trecho":"PNM à direita"}'], [['urinario', 'ITU'], ['respiratorio', 'PNM']]);
+    verificar('votação de escolha: sem trecho não conta; sem maioria → sem_dado', v.resposta === 'sem_dado' && v.votos.join(',') === 'urinario,sem_dado,respiratorio');
+    verificar('esquema JSON da escolha inclui sem_dado', fl.esquemaEscolhaUnica([['a', 'A']]).properties.valor.enum.join(',') === 'a,sem_dado');
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

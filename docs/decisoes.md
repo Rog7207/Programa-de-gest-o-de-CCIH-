@@ -298,3 +298,16 @@ atendimento separado); reinternação precoce (alta no dia da chegada ou na vés
 admissão" — atribui-se à internação anterior; na transferência, evento no dia dela ou no seguinte vai
 para o setor de origem (NT 03/2026). Sinal com "outra causa reconhecida" descarta, mas no fluxograma
 só com os 3 votos do modelo e o trecho nomeando a causa.
+
+**Análise de antibióticos pelo fluxograma do protocolo (03/12/2026, decisão da CCIH).** O protocolo
+validado (`protocolo-atb.js`) é o próprio fluxograma: a análise responde as perguntas de cada síndrome
+— o banco responde o que é dado, o modelo local responde uma pergunta curta por vez sobre o texto — e o
+`decidir` do protocolo dá o esquema esperado para comparar com a prescrição (`js/fluxo-atb.js`, ramo de
+teste). Quando o banco diz "não" para risco de ESBL/MDR/MRSA, o modelo confirma no texto (o banco não vê
+procedimento urológico nem comorbidade). Infecção hospitalar tratada sem suspeita de IRAS registrada vira
+alerta de "possível IRAS não notificada". Fora dos protocolos o esquema é "a CCIH decide".
+Conduta empírica de ISC pós-operatória ditada pela CCIH (infectologista), A HOMOLOGAR em documento: parede
+em cirurgia cardíaca e ISC ortopédica = vancomicina + ceftazidima; mediastinite = meropenem + vancomicina;
+cirurgia urológica = amicacina (função renal normal), piperacilina-tazobactam ou meropenem — os três
+corretos como empírico inicial; com insuficiência renal ou alto risco, sem amicacina. Sempre descalonar
+pelas culturas. Demais infecções hospitalares fora da UTI: falta protocolo.

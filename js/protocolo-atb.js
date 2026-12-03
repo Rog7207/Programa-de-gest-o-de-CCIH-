@@ -1181,6 +1181,39 @@ const PROTOCOLOS_ATB = {
     publico: 'Crianças e recém-nascidos: doses por peso, sepse neonatal precoce/tardia, pneumonia, ITU, meningite, celulite.',
     sindromes: []
   }
+,
+  /* ISC pós-operatória (03/12/2026): conduta empírica inicial ditada pela CCIH (infectologista)
+     para a análise de antibióticos — A HOMOLOGAR em documento. Em todas, descalonar pelas
+     culturas. Fora destes sítios não há protocolo para infecção hospitalar fora da UTI. */
+  'isc-pos-operatoria': {
+    id: 'isc-pos-operatoria', rotulo: 'ISC pós-operatória — cardíaca, ortopédica e urológica', homologado: false,
+    fonte: 'Conduta empírica da CCIH HNSC registrada em 03/12/2026 (a homologar em documento)', adendos: [],
+    publico: 'Adulto com infecção de sítio cirúrgico após cirurgia cardíaca, ortopédica ou urológica, no período de vigilância da cirurgia.',
+    sindromes: [
+      { id: 'isc_parede_cardiaca', rotulo: 'ISC de parede — cirurgia cardíaca', germes: ['Staphylococcus aureus', 'Staphylococcus coagulase-negativo', 'Enterobactérias'], perguntas: [],
+        decidir() { return { esquemas: [{ rotulo: 'Empírico inicial', posologia: 'Vancomicina IV (dose por peso, nível sérico) + Ceftazidima 2 g IV 8/8h', drogas: ['vancomicina', 'ceftazidima'] }],
+          exames: ['Cultura da ferida/coleção e 2 pares de hemoculturas antes do antibiótico.'], avisos: ['Descalonar pelas culturas em 48–72 h.'] }; } },
+      { id: 'mediastinite', rotulo: 'Mediastinite pós-esternotomia', germes: ['Staphylococcus aureus', 'Enterobactérias', 'Pseudomonas aeruginosa'], perguntas: [],
+        decidir() { return { esquemas: [{ rotulo: 'Empírico inicial', posologia: 'Meropenem 1 g IV 8/8h + Vancomicina IV (dose por peso, nível sérico)', drogas: ['meropenem', 'vancomicina'] }],
+          exames: ['Culturas do mediastino/coleção e hemoculturas; avaliação cirúrgica.'], avisos: ['Descalonar pelas culturas em 48–72 h.'] }; } },
+      { id: 'isc_ortopedica', rotulo: 'ISC — cirurgia ortopédica (inclui prótese e osteossíntese)', germes: ['Staphylococcus aureus', 'Staphylococcus coagulase-negativo', 'Enterobactérias'], perguntas: [],
+        decidir() { return { esquemas: [{ rotulo: 'Empírico inicial', posologia: 'Vancomicina IV (dose por peso, nível sérico) + Ceftazidima 2 g IV 8/8h', drogas: ['vancomicina', 'ceftazidima'] }],
+          exames: ['Culturas profundas (intraoperatórias quando houver reabordagem) e hemoculturas.'], avisos: ['Descalonar pelas culturas em 48–72 h.'] }; } },
+      { id: 'isc_urologica', rotulo: 'ISC / infecção pós-cirurgia urológica', germes: ['Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Enterococcus spp'],
+        perguntas: [{ id: 'riscoRenal', rotulo: 'Insuficiência renal ou alto risco para lesão renal', tipo: 'sim_nao' }],
+        decidir(r) {
+          const exames = ['Urocultura e hemoculturas antes do antibiótico.'], avisos = ['Descalonar pelas culturas em 48–72 h.'];
+          if (r.riscoRenal) return { esquemas: [
+            { rotulo: 'Com insuficiência renal ou risco (sem aminoglicosídeo)', posologia: 'Piperacilina + Tazobactam 4,5 g IV 6/6h', drogas: ['piperacilinatazobactam'] },
+            { rotulo: 'Alternativa', posologia: 'Meropenem 1 g IV 8/8h', drogas: ['meropenem'] }], exames, avisos };
+          /* a CCIH considera os três corretos como empírico inicial */
+          return { esquemas: [
+            { rotulo: 'Função renal normal', posologia: 'Amicacina 15 mg/kg IV 1x/dia', drogas: ['amicacina'] },
+            { rotulo: 'Alternativa', posologia: 'Piperacilina + Tazobactam 4,5 g IV 6/6h', drogas: ['piperacilinatazobactam'] },
+            { rotulo: 'Alternativa', posologia: 'Meropenem 1 g IV 8/8h', drogas: ['meropenem'] }], exames, avisos };
+        } }
+    ]
+  }
 };
 
 function ajusteRenalDosEsquemas(esquemas) {

@@ -34,7 +34,8 @@ function montarEntradaIA(bancos, caso, internacao) {
      DETECÇÃO (contato pós-alta, cultura) — senão a janela cai no pós-operatório imediato */
   const ehISC = fichaDaTopografia(caso.Topografia) === 'isc';
   const coletaAgente = String((((bancos.culturas || {}).culturas || []).find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {}).DataColeta || '').slice(0, 10);
-  const dataSusp = (ehISC && (String(caso.DataDeteccao || '').slice(0, 10) || coletaAgente)) || String(caso.DataInfeccao).slice(0, 10);
+  const dataInicio = String(caso.DataInfeccao).slice(0, 10);   /* início da infecção (ISC: data da cirurgia) — vale para prazo e PIR */
+  const dataSusp = (ehISC && (String(caso.DataDeteccao || '').slice(0, 10) || coletaAgente)) || dataInicio;   /* onde ler: a detecção */
   /* a cultura do agente pode ser posterior à data da infecção: o dossiê vai até 4 dias depois da
      mais tardia (senão a própria cultura ficava de fora) */
   const hoje = [_somaDiasIA([dataSusp, coletaAgente].sort().pop(), IA_IRAS.diasDepois), new Date().toISOString().slice(0, 10)].sort()[0];
@@ -62,7 +63,7 @@ function montarEntradaIA(bancos, caso, internacao) {
      antes da internação, e a ISC com implante vale até 90 (prótese de 60 dias antes sumia) */
   const cirurgiasDoPaciente = ((((bancos.cirurgias || {}).cirurgias) || [])).filter(x => normalizarProntuario(x.Prontuario) === normalizarProntuario(caso.Prontuario))
     .map(x => ({ data: String(x.DataCirurgia).slice(0, 10), procedimento: String(x.ProcedimentoNHSN || x.Procedimento || ''), procedimentoOriginal: String(x.Procedimento || '') }));
-  const noPrazo = cirurgiasDoPaciente.find(x => { const dd = (Date.parse(dataSusp) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
+  const noPrazo = cirurgiasDoPaciente.find(x => { const dd = (Date.parse(dataInicio) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
   /* faixa etária pela evolução e pelo setor — muda o critério (NT 03/2026) */
   const fx = faixaEtaria((d.evolucoes || []).map(e => e.texto), [(d.setores || []).map(x => x.setor).join(' | '), d.setorAtual, internacao.SetorAtual].filter(Boolean));
   const fatos = { faixa: fx.faixa, faixaFonte: [fx.idade, fx.fonte].filter(Boolean).join(' · '), cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
@@ -75,7 +76,7 @@ function montarEntradaIA(bancos, caso, internacao) {
   const np = normalizarProntuario;
   const anteriores = ((((bancos.iras || {}).casos) || [])).filter(k => k.ID_IRAS !== caso.ID_IRAS && np(k.Prontuario) === np(caso.Prontuario)
     && ['confirmado', 'digitado'].includes(String(k.StatusInvestigacao)) && fichaDaTopografia(k.Topografia) === ficha)
-    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, cirurgia: k.ID_CirurgiaAssociada || '', data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataSusp) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
+    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, cirurgia: k.ID_CirurgiaAssociada || '', data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataInicio) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
     /* PIR (NT 03/2026): 14 dias a partir da data da infecção, SÓ na mesma internação — com alta e
        reinternação o prazo recomeça */
     /* ISC: o período é o de vigilância da cirurgia (30/90 d), não o PIR — vale a ISC já confirmada

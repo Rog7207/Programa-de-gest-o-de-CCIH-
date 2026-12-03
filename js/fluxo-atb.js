@@ -261,6 +261,27 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   return fechar({ sindrome: foco, rotuloFoco, protocoloId, origem, possivelIRAS, esquemaEsperado, dependeDe });
 }
 
+/* Texto da JANELA do curso para as perguntas ao modelo: evoluções (médicas e as com sinais de
+   infecção) e sinais vitais de D(início−3) até hoje, com cota por dia (igual ao script de revisão). */
+function textoDaJanelaATB(evolucoes, vitais, d0, d1, limite) {
+  const max = limite || 30000;
+  const dias = [];
+  for (let dd = d0; dd <= d1; dd++) {
+    const L = (vitais || []).filter(v => v.dia === dd).map(v => `D${dd} — sinais vitais alterados: ${v.alterados.join(', ')}`);
+    const vistos = new Set();
+    for (const e of (evolucoes || []).filter(e => e.dia === dd && (e.grupoCategoria === 'medica' || (e.sinaisLista || []).length))
+      .sort((a, b) => (a.grupoCategoria === 'medica' ? 0 : 1) - (b.grupoCategoria === 'medica' ? 0 : 1))) {
+      const t = String(e.texto).replace(/\s+/g, ' ').trim();
+      if (!t || vistos.has(t.slice(0, 120))) continue; vistos.add(t.slice(0, 120));
+      L.push(`D${dd} — ${e.rotuloCategoria || 'Evolução'}: ${t}`);
+    }
+    if (L.length) dias.push(L);
+  }
+  if (!dias.length) return '';
+  const cota = Math.floor(max / dias.length);
+  return dias.map(L => { const t = L.join('\n'); return t.length > cota ? t.slice(0, cota) + ' […]' : t; }).join('\n');
+}
+
 /* Prompt e esquema da pergunta de ESCOLHA ao modelo (a de sim/não é a de fluxos-anvisa.js). */
 function promptEscolhaUnica(pergunta, opcoes) {
   const lista = (opcoes || []).map(o => Array.isArray(o) ? `"${o[0]}" = ${o[1]}` : `"${o}"`).join('; ');
@@ -294,5 +315,5 @@ function votarEscolhaUnica(respostasTexto, opcoes) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SO_IV_ATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica };
+  module.exports = { SO_IV_ATB, textoDaJanelaATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica };
 }

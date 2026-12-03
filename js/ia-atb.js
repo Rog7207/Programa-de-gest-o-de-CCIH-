@@ -28,7 +28,8 @@ function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje) {
       && !['Negativa', 'Água', 'Leite', 'Não é cultura'].includes(String(x.AvaliacaoCCIH || '').trim()))
     .map(x => ({ germe: x.Microrganismo, material: x.Material, data: String(x.DataColeta).slice(0, 10), dia: diaDe(x.DataColeta), mecanismo: String(x.MecanismoResistencia || ''),
       antibiograma: antibiogramaDaCultura(x, sens.get(x.ID_Cultura) || []) }));
-  const concomitantes = (todosCursos || []).filter(o => o !== curso && normalizarProntuario(o.Prontuario) === pront && o.inicio <= hoje && o.fim >= curso.inicio
+  /* concomitantes = outros antibióticos ATIVOS hoje */
+  const concomitantes = (todosCursos || []).filter(o => o !== curso && normalizarProntuario(o.Prontuario) === pront && o.inicio <= hoje && o.fim >= hoje
     && !(normalizarTexto(o.Antibiotico) === normalizarTexto(curso.Antibiotico) && o.inicio === curso.inicio)).map(o => o.Antibiotico);
   const ctx = contextoLocalDoPaciente(bancos, pront, curso.inicio) || {};
   const cad = (((bancos.pacientes || {}).pacientes) || []).find(x => normalizarProntuario(x.Prontuario) === pront) || {};

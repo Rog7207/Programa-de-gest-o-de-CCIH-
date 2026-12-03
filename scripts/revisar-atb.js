@@ -139,7 +139,9 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
         .map(x => ({ germe: x.Microrganismo, material: x.Material, data: String(x.DataColeta).slice(0, 10),
           dia: Math.round((Date.parse(String(x.DataColeta).slice(0, 10)) - Date.parse(String(c.intern.DataInternacao).slice(0, 10))) / 864e5) + 1,
           antibiograma: [...fa.antibiogramaDaCultura(x, sens.get(x.ID_Cultura) || []).entries()] }));
-      const concomitantes = c.cursos.filter(o => o !== c.curso && o.inicio <= c.referencia && o.fim >= c.curso.inicio).map(o => o.Antibiotico);
+      /* concomitantes = outros antibióticos ATIVOS na data da avaliação (um que acabou no dia em que
+         este começou não é "simultâneo"; 03/12/2026) */
+      const concomitantes = c.cursos.filter(o => o !== c.curso && o.inicio <= c.referencia && o.fim >= c.referencia).map(o => o.Antibiotico);
       const ctx = pa.contextoLocalDoPaciente(bancos, c.pront, c.curso.inicio) || {};
       /* fatos do fluxograma (03/12/2026): sexo, cirurgia recente (90 d), suspeita/IRAS registrada no período */
       const cad = bancos.pacientes.pacientes.find(x => imp.normalizarProntuario(x.Prontuario) === c.pront) || {};

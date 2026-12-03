@@ -7155,9 +7155,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const scn = { ...hemo, germe: 'Staphylococcus epidermidis', contaminante: true };
     const unica = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto' }, []);
     verificar('contaminante em amostra única: descarta pelo banco; cultura → Contaminação', unica.motivo === 'contaminante (amostra única)' && unica.perguntasIA === 0 && unica.cultura === 'Contaminação');
-    const duas = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 8 }], cvc: { resposta: 'sim', evidencia: 'CVC D3' } }, ['sim']);
-    verificar('contaminante em 2 amostras + febre + CVC > 2 dias: IPCS associada a cateter; 1 pergunta à IA (adulto: calafrios/hipotensão)',
-      duas.decisao === 'confirmar' && /cateter/.test(duas.motivo) && duas.perguntasIA === 1 && /calafrios/.test(duas.feitas[0]));
+    const duas = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 8 }], cvc: { resposta: 'sim', evidencia: 'CVC D3' } }, ['sim', 'nao']);
+    verificar('contaminante em 2 amostras + febre + CVC > 2 dias: IPCS associada a cateter; 2 perguntas à IA (sinais de adulto: calafrios/hipotensão; outra causa: não)',
+      duas.decisao === 'confirmar' && /cateter/.test(duas.motivo) && duas.perguntasIA === 2 && /calafrios/.test(duas.feitas[0]));
     const lact = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'lactente', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 9 }] }, ['nao']);
     verificar('lactente: pergunta de hipotermia/apneia/bradicardia; sem sinais → descarta', /apneia/.test(lact.feitas[0]) && lact.decisao === 'descartar');
     const neo = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'neonatal' }, []);
@@ -7170,9 +7170,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('suspeita mais grave que a IRAS anterior: segue o fluxo e marca agravamento', agr.decisao === 'confirmar' && agr.agravamento && agr.caminho[0].resposta === 'agravamento');
 
     const uro = { positiva: true };
-    const itu = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim', evidencia: 'SVD D1' } }, ['sim']);
+    const itu = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim', evidencia: 'SVD D1' } }, ['sim', 'nao']);
     verificar('ITU adulto com SVD > 2 dias e febre: ITU associada a sonda; a pergunta não inclui disúria (com sonda)',
-      itu.motivo === 'ITU associada a sonda vesical' && itu.perguntasIA === 1 && !/disúria/.test(itu.feitas[0]) && /presumida/.test(itu.caminho.find(c => c.no === 'urocultura').evidencia));
+      itu.motivo === 'ITU associada a sonda vesical' && itu.perguntasIA === 2 && !/disúria/.test(itu.feitas[0]) && /presumida/.test(itu.caminho.find(c => c.no === 'urocultura').evidencia));
     const col = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'nao' } }, ['nao']);
     verificar('ITU sem sonda e sem sinais: colonização; sem sonda a pergunta inclui disúria', col.decisao === 'descartar' && /colonização/.test(col.motivo) && col.cultura === 'Colonização' && /disúria/.test(col.feitas[0]));
     const crianca = await rodar('itu', { diaEvento: 6, faixa: 'crianca_ate3', urocultura: uro, svd: { resposta: 'nao' } }, ['sem_dado']);
@@ -7181,9 +7181,25 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('urocultura com 3 espécies: não preenche critério, sem IA', tres.decisao === 'descartar' && tres.perguntasIA === 0);
     const d1 = await rodar('itu', { diaEvento: 6, faixa: 'adulto', culturaMesmoSitioD1D2: { germe: 'E. coli', dia: 1 } }, []);
     verificar('urocultura positiva já em D1: presente na admissão', d1.motivo === 'presente na admissão');
-    const semSvd = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro }, ['sim', 'sim']);
-    verificar('sem registro de sonda no banco: pergunta à IA (2 perguntas no total)', semSvd.perguntasIA === 2 && semSvd.motivo === 'ITU associada a sonda vesical');
+    const semSvd = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro }, ['sim', 'sim', 'nao']);
+    verificar('sem registro de sonda no banco: pergunta à IA (3 perguntas no total)', semSvd.perguntasIA === 3 && semSvd.motivo === 'ITU associada a sonda vesical');
 
+    const q2 = { f: async () => ({ resposta: 'sim', evidencia: 'x', votos: ['presente', 'presente', 'sem_dado'] }) };
+    const naoUn = await fx.executarFluxo(fx.FLUXOS_ANVISA.itu, { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim' } }, q2.f);
+    verificar('"outra causa" sem os 3 votos: não descarta (segue e confirma)', naoUn.decisao === 'confirmar' && naoUn.caminho.find(c => c.no === 'outraCausaItu').resposta === 'sem_dado');
+    const outra = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim' } }, ['sim', 'sim']);
+    verificar('febre atribuída a outra causa (ex.: pneumonia): colonização', outra.decisao === 'descartar' && outra.cultura === 'Colonização' && /outra causa/.test(outra.motivo));
+    const emerg = await rodar('ipcs', { diaEvento: 2, diaDesdeChegada: 4, chegadaOrigem: 'emergência, atendimento anterior', agente: hemo, cvc: { resposta: 'nao' } }, []);
+    verificar('D2 da internação mas D4 desde a chegada na emergência: não é presente na admissão', emerg.decisao === 'confirmar' && /D4 desde a chegada/.test(emerg.caminho[1].evidencia));
+    const reint = await rodar('ipcs', { diaEvento: 1, altaAnterior: { data: '2026-10-01', setor: 'UTI' }, agente: hemo, cvc: { resposta: 'nao' } }, []);
+    verificar('reinternação no dia seguinte à alta, evento em D1: segue o fluxo, atribuído à internação anterior', reint.decisao === 'confirmar' && reint.caminho[1].resposta === 'reinternacao');
+    const ch = fx.chegadaAoHospital({ Atendimento: 'A2', DataInternacao: '2026-10-05' },
+      [{ Atendimento: 'A1', DataAlta: '2026-10-03', SetorAtual: 'Unidade 5' }, { Atendimento: 'A0', DataAlta: '2026-08-01' }],
+      [{ Atendimento: 'A9', Setor: 'Emergência', EntradaSetor: '2026-10-03', SaidaSetor: '2026-10-05' }, { Atendimento: 'A2', Setor: 'UTI', EntradaSetor: '2026-10-05' }, { Atendimento: 'A8', Setor: 'Emergência', EntradaSetor: '2026-09-20', SaidaSetor: '2026-09-21' }]);
+    verificar('chegada: emergência em atendimento separado 2 dias antes vira o D1; alta de outra internação no dia da chegada = reinternação precoce; emergência de setembro não conta',
+      ch.chegada === '2026-10-03' && ch.deslocamento === 2 && /emergência/.test(ch.origem) && ch.altaAnterior && ch.altaAnterior.setor === 'Unidade 5', JSON.stringify(ch));
+    const set = [{ setor: 'Emergência', diaEntrada: 1 }, { setor: 'UTI', diaEntrada: 4 }];
+    verificar('setor de atribuição: D5 (D2 da transferência) → Emergência; D6 → UTI', fx.setorDeAtribuicao(set, 5).setor === 'Emergência' && fx.setorDeAtribuicao(set, 6).setor === 'UTI' && fx.setorDeAtribuicao(set, 2).setor === 'Emergência');
     const lin = [{ dia: 3, texto: 'Inserção de cateter venoso central' }, { dia: 5, texto: 'Em uso na visita à UTI: sonda vesical de demora' }, { dia: 9, texto: 'Retirada de cateter venoso central' }];
     verificar('dispositivo no evento: CVC D3 → no D8 há 6 dias (sim); retirado no D9 não importa; SVD só na visita do D5 → sem_dado no D8',
       fx.dispositivoNoEvento(lin, 'cateter venoso central', 8).resposta === 'sim' && fx.dispositivoNoEvento(lin, 'cateter venoso central', 4).resposta === 'nao'

@@ -13,8 +13,8 @@
 
 /* Contagem de colônias: o banco não guarda (0 de 1.160 uroculturas positivas em dez/2026 — o
    laboratório manda só "positiva" e o germe). Com true, urocultura positiva pelo laboratório vale
-   como ≥ 10^5 UFC/mL, com a ressalva no relatório. PENDENTE de decisão da CCIH (com false, a
-   resposta é 'sem_dado' e o caso termina incerto por falta da contagem). */
+   como ≥ 10^5 UFC/mL, com a ressalva no relatório — decisão da CCIH (03/12/2026). Com false, a
+   resposta seria 'sem_dado' e o caso terminaria incerto por falta da contagem. */
 const UROCULTURA_POSITIVA_VALE_10E5 = true;
 
 /* Cada fim traz também a CLASSIFICAÇÃO sugerida para a cultura do agente (CLASSIFICACOES_CULTURA,
@@ -38,13 +38,31 @@ function _noPIR(proximo) {
     sim: _fimF('descartar', 'mesma infecção (PIR) — germe novo é ACRESCENTADO à IRAS existente, não abre outra (NT 03/2026, Quadro 14)', 'IRAS'), nao: proximo, agravamento: proximo
   };
 }
+/* D1 = CHEGADA ao hospital (decisão da CCIH, 03/12/2026): a emergência conta, mesmo quando ela é
+   um atendimento separado do da internação. Reinternação precoce (alta no dia da chegada ou na
+   véspera): o evento de D1–D2 é atribuído à internação anterior (NT 03/2026, atribuição na
+   transferência/admissão) — não é "presente na admissão", segue o fluxo. */
 function _noAdmissao(proximo) {
   return {
-    pergunta: 'A cultura/suspeita é de D1–D2 da internação?', fonte: 'banco',
-    avaliar: ctx => ctx.diaEvento == null ? { resposta: 'sem_dado', evidencia: 'dia do evento desconhecido' }
-      : { resposta: ctx.diaEvento <= 2 ? 'sim' : 'nao', evidencia: `evento em D${ctx.diaEvento}` },
-    sim: _fimF('descartar', 'presente na admissão', 'Presente na admissão'), nao: proximo, sem_dado: proximo
+    pergunta: 'O evento é de D1–D2 da chegada ao hospital (emergência incluída)?', fonte: 'banco',
+    avaliar: ctx => {
+      const dia = ctx.diaDesdeChegada != null ? ctx.diaDesdeChegada : ctx.diaEvento;
+      if (dia == null) return { resposta: 'sem_dado', evidencia: 'dia do evento desconhecido' };
+      const ev = `D${dia} desde a chegada${ctx.chegadaOrigem ? ' (' + ctx.chegadaOrigem + ')' : ''}`;
+      if (dia > 2) return { resposta: 'nao', evidencia: ev };
+      if (ctx.altaAnterior) return { resposta: 'reinternacao', evidencia: `${ev}; reinternação: alta anterior em ${ctx.altaAnterior.data}${ctx.altaAnterior.setor ? ' (' + ctx.altaAnterior.setor + ')' : ''} — atribuir à internação anterior` };
+      return { resposta: 'sim', evidencia: ev };
+    },
+    sim: _fimF('descartar', 'presente na admissão', 'Presente na admissão'), nao: proximo, reinternacao: proximo, sem_dado: proximo
   };
+}
+/* Pergunta da "outra causa reconhecida" (NT: o sinal não pode ter outra causa reconhecida). */
+function _noOutraCausa(simFim, naoProximo) {
+  return { pergunta: 'Os sinais foram atribuídos pelo médico a OUTRA causa reconhecida?', fonte: 'ia',
+    perguntaIA: ctx => `O médico escreveu que a febre ou os outros sinais${ctx.topografiaAtual ? ' (que poderiam indicar ' + ctx.topografiaAtual + ')' : ''} têm OUTRA causa, NOMEANDO essa causa — por exemplo outro foco de infecção já diagnosticado (pneumonia, ferida, abdome, cateter), reação a medicamento ou transfusão, doença de base? Só responda "presente" se o trecho copiado NOMEIA a outra causa; febre descrita sem causa nomeada é "ausente".`,
+    /* descartar por aqui é o erro mais grave: só com os 3 votos "sim" (sem parada antecipada) */
+    unanime: true,
+    sim: simFim, nao: naoProximo, sem_dado: naoProximo };
 }
 
 const FLUXOS_ANVISA = {
@@ -72,7 +90,8 @@ const FLUXOS_ANVISA = {
         fonte: 'ia', perguntaIA: ctx => ['lactente', 'pediatrica_sem_idade'].includes(ctx.faixa)
           ? 'O paciente teve febre (temperatura > 38 °C), hipotermia (< 35 °C), apneia ou bradicardia nesses dias?'
           : 'O paciente teve febre (temperatura > 38 °C), calafrios ou hipotensão (PA sistólica ≤ 90 mmHg) nesses dias?',
-        sim: 'secundaria', nao: _fimF('descartar', 'não preenche critério (contaminante sem sinais)', 'Contaminação'), sem_dado: _fimF('incerto', 'faltam dados de sinais na janela') },
+        sim: 'outraCausaIpcs', nao: _fimF('descartar', 'não preenche critério (contaminante sem sinais)', 'Contaminação'), sem_dado: _fimF('incerto', 'faltam dados de sinais na janela') },
+      outraCausaIpcs: _noOutraCausa(_fimF('descartar', 'sinais com outra causa reconhecida (contaminante)', 'Contaminação'), 'secundaria'),
       secundaria: { pergunta: 'O mesmo germe aparece em cultura de OUTRO sítio no período?', fonte: 'banco',
         avaliar: ctx => (ctx.outroSitioMesmoGerme || []).length
           ? { resposta: 'sim', evidencia: ctx.outroSitioMesmoGerme.map(c => `${c.material} D${c.dia}`).join('; ') } : { resposta: 'nao', evidencia: 'nenhuma' },
@@ -125,7 +144,8 @@ const FLUXOS_ANVISA = {
             .concat(ate3 ? ['hipotermia (< 35 °C)', 'apneia', 'bradicardia', 'letargia', 'vômitos'] : []);
           return `O paciente teve pelo menos um destes, sem outra causa reconhecida, nesses dias: ${lista.join('; ')}?`;
         },
-        sim: 'fimItu', nao: _fimF('descartar', 'colonização (bacteriúria sem sintoma)', 'Colonização'), sem_dado: _fimF('incerto', 'faltam dados de sinais na janela') },
+        sim: 'outraCausaItu', nao: _fimF('descartar', 'colonização (bacteriúria sem sintoma)', 'Colonização'), sem_dado: _fimF('incerto', 'faltam dados de sinais na janela') },
+      outraCausaItu: _noOutraCausa(_fimF('descartar', 'colonização (sinais com outra causa reconhecida)', 'Colonização'), 'fimItu'),
       fimItu: { pergunta: 'Tipo de ITU', fonte: 'banco',
         avaliar: ctx => ({ resposta: ctx.respostas.sonda === 'sim' || ctx.respostas.sondaIA === 'sim' ? 'sim' : 'nao', evidencia: '' }),
         sim: _fimF('confirmar', 'ITU associada a sonda vesical'), nao: _fimF('confirmar', 'ITU não associada a sonda') }
@@ -179,6 +199,38 @@ function fatosDoFluxo(base, agente, culturas, linhas, aux) {
     svd: dispositivoNoEvento(linhas, 'sonda vesical de demora', diaEvento)
   };
 }
+/* Chegada ao hospital: o atendimento da emergência pode ser separado do da internação. Vale a
+   passagem mais antiga, no mesmo atendimento ou num atendimento de emergência/pronto-atendimento
+   do mesmo paciente que encosta na internação (saída no dia da internação ou na véspera, até 3
+   dias antes). Reinternação precoce: alta de outra internação no dia da chegada ou na véspera. */
+function chegadaAoHospital(internacao, internacoesDoPaciente, passagensDoPaciente) {
+  const d10 = x => String(x || '').slice(0, 10);
+  const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+  const adm = d10(internacao.DataInternacao);
+  let chegada = adm, origem = '';
+  for (const p of passagensDoPaciente || []) {
+    const e = d10(p.EntradaSetor), sai = d10(p.SaidaSetor) || e;
+    if (!/^\d{4}-\d\d-\d\d$/.test(e) || e >= chegada) continue;
+    const mesmo = String(p.Atendimento) === String(internacao.Atendimento);
+    const emerg = /emerg|pronto/i.test(String(p.Setor || ''));
+    if (mesmo || (emerg && dias(adm, e) <= 3 && dias(adm, sai) <= 1)) { chegada = e; origem = mesmo ? String(p.Setor || '').trim() : 'emergência, atendimento anterior'; }
+  }
+  const altaAnterior = (internacoesDoPaciente || []).filter(i => String(i.Atendimento) !== String(internacao.Atendimento) && d10(i.DataAlta))
+    .map(i => ({ data: d10(i.DataAlta), setor: String(i.SetorAtual || '').trim() }))
+    .filter(i => { const x = dias(chegada, i.data); return x >= 0 && x <= 1; }).sort((a, b) => b.data.localeCompare(a.data))[0] || null;
+  return { chegada, deslocamento: dias(adm, chegada), origem: chegada < adm ? origem : '', altaAnterior };
+}
+/* Setor de atribuição (NT 03/2026): o do dia do evento; se a transferência foi no dia do evento ou
+   na véspera (D1–D2 da transferência), o setor de ORIGEM. `setores` do dossiê ({setor, diaEntrada}). */
+function setorDeAtribuicao(setores, diaEvento) {
+  const s = (setores || []).filter(x => x.diaEntrada != null).sort((a, b) => a.diaEntrada - b.diaEntrada);
+  if (diaEvento == null || !s.length) return null;
+  let i = -1;
+  s.forEach((x, k) => { if (x.diaEntrada <= diaEvento) i = k; });
+  if (i < 0) return { setor: s[0].setor, nota: '' };
+  if (i > 0 && diaEvento - s[i].diaEntrada <= 1) return { setor: s[i - 1].setor, nota: `transferido para ${s[i].setor} em D${s[i].diaEntrada} (D${diaEvento - s[i].diaEntrada + 1} da transferência): atribuir ao setor de origem` };
+  return { setor: s[i].setor, nota: '' };
+}
 /* Texto da JANELA para as perguntas à IA: evoluções e sinais vitais de D-3 a D+3 do evento (a
    janela de infecção da NT 03/2026). Orçamento POR DIA (cortar no fim apagava os dias finais da
    janela): em cada dia, sinais vitais, depois médica, depois as demais; texto repetido sai. */
@@ -214,7 +266,11 @@ async function executarFluxo(fluxo, ctx, perguntarIA) {
     const no = fluxo.nos[id];
     if (!no) return { decisao: 'incerto', motivo: `nó ${id} inexistente no fluxograma`, caminho, perguntasIA };
     let r;
-    if (no.fonte === 'ia') { perguntasIA++; r = await perguntarIA(no.perguntaIA(c), c); }
+    if (no.fonte === 'ia') {
+      perguntasIA++;
+      r = await perguntarIA(no.perguntaIA(c), c, { unanime: !!no.unanime });
+      if (no.unanime && r.resposta === 'sim' && r.votos && r.votos.some(v => v !== 'presente')) r = { ...r, resposta: 'sem_dado', evidencia: 'sem unanimidade: ' + (r.evidencia || '') };
+    }
     else r = no.avaliar(c);
     const resposta = r.resposta || 'sem_dado';
     c.respostas[id] = resposta;
@@ -257,5 +313,5 @@ function votarPerguntaUnica(respostasTexto) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { FLUXOS_ANVISA, executarFluxo, fatosDoFluxo, dispositivoNoEvento, textoDaJanela, promptPerguntaUnica, ESQUEMA_PERGUNTA_UNICA, votarPerguntaUnica, UROCULTURA_POSITIVA_VALE_10E5 };
+  module.exports = { FLUXOS_ANVISA, executarFluxo, chegadaAoHospital, setorDeAtribuicao, fatosDoFluxo, dispositivoNoEvento, textoDaJanela, promptPerguntaUnica, ESQUEMA_PERGUNTA_UNICA, votarPerguntaUnica, UROCULTURA_POSITIVA_VALE_10E5 };
 }

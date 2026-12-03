@@ -192,6 +192,10 @@ function votarFichas(fichas, ficha) {
    agravamento — reclassifica o caso existente. */
 const _gravidade = t => (typeof gravidadeTopografia === 'function' ? gravidadeTopografia(t) : 0);
 
+/* D1 = chegada ao hospital, emergência incluída (decisão da CCIH, 03/12/2026); sem o fato, o dia
+   da internação. Reinternação precoce (altaAnterior) não é "presente na admissão". */
+function _diaChegadaCriterio(fx) { return fx.diaDesdeChegada != null ? fx.diaDesdeChegada : fx.diaCultura; }
+
 /* ---- Fase 1: triagem TEMPORAL (03/12/2026, ideia da CCIH) ----
    Para DESCARTAR bastam poucos dados, e todos estão no banco — o código responde na hora, sem o
    modelo. Só se nada aqui descartar a suspeita segue para a ficha completa (fase 2, com o modelo).
@@ -205,8 +209,8 @@ function triagemTemporal(ficha, fatos) {
   const passos = [];
   const fim = (decisao, motivo) => ({ decisao, motivo, passos, fase: 'triagem', aplicaveis: [] });
   if (ficha !== 'isc') {
-    if (fx.diaCultura != null && fx.diaCultura <= 2) { passos.push(`tempo: cultura/suspeita em D${fx.diaCultura} (D1–D2 da internação) → presente na admissão`); return fim('descartar', 'presente na admissão'); }
-    passos.push(fx.diaCultura != null ? `tempo: evento em D${fx.diaCultura} (D3 ou depois)` : 'tempo: dia do evento desconhecido');
+    if (_diaChegadaCriterio(fx) != null && _diaChegadaCriterio(fx) <= 2 && !fx.altaAnterior) { passos.push(`tempo: cultura/suspeita em D${_diaChegadaCriterio(fx)} (D1–D2 desde a chegada) → presente na admissão`); return fim('descartar', 'presente na admissão'); }
+    passos.push(fx.diaCultura != null ? `tempo: evento em D${_diaChegadaCriterio(fx)} (D3 ou depois)` : 'tempo: dia do evento desconhecido');
     const c = fx.culturaMesmoSitioD1D2;
     if (c) { passos.push(`admissão: cultura do MESMO sítio já positiva em D${c.dia} — ${c.germe} em ${c.material} → a infecção veio da admissão`); return fim('descartar', 'presente na admissão'); }
     passos.push('admissão: nenhuma cultura positiva do mesmo sítio em D1–D2');
@@ -252,9 +256,9 @@ function decidirPelaFicha(ficha, fichaVotada, fatos) {
 
   /* 1) TEMPO — presente na admissão (não vale para ISC: ela segue a data da cirurgia) */
   if (ficha !== 'isc') {
-    if (fx.diaCultura != null && fx.diaCultura <= 2) { passos.push(`tempo: cultura/suspeita em D${fx.diaCultura} (D1–D2) → presente na admissão`); return fim('descartar', 'presente na admissão'); }
+    if (_diaChegadaCriterio(fx) != null && _diaChegadaCriterio(fx) <= 2 && !fx.altaAnterior) { passos.push(`tempo: cultura/suspeita em D${_diaChegadaCriterio(fx)} (D1–D2) → presente na admissão`); return fim('descartar', 'presente na admissão'); }
     if (pres('admissao_mesma_sindrome')) { passos.push('tempo: a mesma infecção já estava em D1–D2 → presente na admissão'); return fim('descartar', 'presente na admissão'); }
-    passos.push(fx.diaCultura != null ? `tempo: evento em D${fx.diaCultura} (D3+) e sem a mesma infecção em D1–D2` : 'tempo: dia do evento desconhecido');
+    passos.push(fx.diaCultura != null ? `tempo: evento em D${_diaChegadaCriterio(fx)} (D3+) e sem a mesma infecção em D1–D2` : 'tempo: dia do evento desconhecido');
   }
   const semEvolucao = v('evolucoes_na_janela') !== 'presente';
   /* "ausente" só vale como ausência se havia evolução na janela; senão é falta de dado */

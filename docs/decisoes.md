@@ -292,5 +292,9 @@ abrir outra. Cultura de suspeita descartada por não preencher critério é clas
 Colonização (D3 em diante) ou Presente na admissão (D1–D2), conforme o caso; contaminante em amostra
 única, Contaminação; urocultura com mais de 2 espécies, Contaminação (amostra contaminada). O
 fluxograma de decisão da IA (ramo de teste do servidor, `js/fluxos-anvisa.js`) sugere essa
-classificação em cada desfecho. Pendente: se urocultura "positiva" sem contagem vale como ≥ 10⁵ UFC/mL
-(o banco não traz a contagem).
+classificação em cada desfecho. Urocultura "positiva" sem contagem vale como ≥ 10⁵ UFC/mL (o banco não
+traz a contagem), com ressalva no relatório. D1 é a CHEGADA ao hospital, emergência incluída (mesmo em
+atendimento separado); reinternação precoce (alta no dia da chegada ou na véspera) não é "presente na
+admissão" — atribui-se à internação anterior; na transferência, evento no dia dela ou no seguinte vai
+para o setor de origem (NT 03/2026). Sinal com "outra causa reconhecida" descarta, mas no fluxograma
+só com os 3 votos do modelo e o trecho nomeando a causa.

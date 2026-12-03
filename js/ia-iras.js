@@ -43,6 +43,12 @@ function montarEntradaIA(bancos, caso, internacao) {
   const agente = culturas.find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {};
   const adm = String(internacao.DataInternacao).slice(0, 10);
   const diaDe = data => (data && adm) ? Math.round((Date.parse(String(data).slice(0, 10)) - Date.parse(adm)) / 864e5) + 1 : null;
+  /* D1 = chegada ao hospital (emergência incluída, mesmo em atendimento separado); reinternação
+     precoce marcada — decisão da CCIH, 03/12/2026 */
+  const npC = normalizarProntuario;
+  const ch = chegadaAoHospital(internacao, ((bancos.pacientes || {}).internacoes || []).filter(i => npC(i.Prontuario) === npC(caso.Prontuario)),
+    ((bancos.denominadores || {}).passagem_setor || []).filter(p => npC(p.Prontuario) === npC(caso.Prontuario)));
+  const diaChegada = data => { const n = diaDe(data); return n == null ? null : n + ch.deslocamento; };
   const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
   /* cirurgia no prazo pelo CADASTRO inteiro do paciente: o dossiê só traz cirurgias até 30 dias
      antes da internação, e a ISC com implante vale até 90 (prótese de 60 dias antes sumia) */
@@ -53,7 +59,8 @@ function montarEntradaIA(bancos, caso, internacao) {
   const fx = faixaEtaria((d.evolucoes || []).map(e => e.texto), [(d.setores || []).map(x => x.setor).join(' | '), d.setorAtual, internacao.SetorAtual].filter(Boolean));
   const fatos = { faixa: fx.faixa, faixaFonte: [fx.idade, fx.fonte].filter(Boolean).join(' · '), cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
     diaCultura: diaDe(agente.DataColeta || dataSusp), agenteNaHemocultura: ehHemocultura(agente.Material),
-    agenteContaminante: ehHemocultura(agente.Material) && ehContaminanteComum(agente.Microrganismo) };
+    agenteContaminante: ehHemocultura(agente.Material) && ehContaminanteComum(agente.Microrganismo),
+    diaDesdeChegada: diaChegada(agente.DataColeta || dataSusp), chegada: ch.chegada, chegadaOrigem: ch.origem, altaAnterior: ch.altaAnterior };
   /* fatos temporais da triagem (fase 1): IRAS confirmada do mesmo sítio até 13 dias antes e
      cultura do mesmo sítio positiva em D1–D2 desta internação */
   const ficha = fichaDaTopografia(caso.Topografia);
@@ -67,7 +74,7 @@ function montarEntradaIA(bancos, caso, internacao) {
        da mesma cirurgia (ou, sem o vínculo, do mesmo paciente no período) */
     .filter(k => ficha === 'isc'
       ? k.dias >= 0 && k.dias <= 90 && (!caso.ID_CirurgiaAssociada || !k.cirurgia || k.cirurgia === caso.ID_CirurgiaAssociada)
-      : k.dias >= 0 && k.dias <= 13 && k.data >= adm)
+      : k.dias >= 0 && k.dias <= 13 && k.data >= ch.chegada)
     .sort((x, y) => x.dias - y.dias);
   fatos.infeccaoAnterior = anteriores[0] || null;
   fatos.topografiaAtual = caso.Topografia;
@@ -75,8 +82,8 @@ function montarEntradaIA(bancos, caso, internacao) {
   const cultAdm = sitio ? culturas.filter(x => np(x.Prontuario) === np(caso.Prontuario) && String(x.Microrganismo || '').trim()
     && String(x.ID_Cultura) !== String(caso.ID_CulturaAgente || '') && grupoSindrome(sindromeDoMaterial(x.Material, x.Sitio)) === sitio
     && !['Negativa', 'Colonização', 'Água', 'Leite', 'Não é cultura'].includes(String(x.AvaliacaoCCIH || '').trim())
-    && diaDe(x.DataColeta) != null && diaDe(x.DataColeta) >= 1 && diaDe(x.DataColeta) <= 2) : [];
-  fatos.culturaMesmoSitioD1D2 = cultAdm.length ? { germe: cultAdm[0].Microrganismo, material: cultAdm[0].Material, dia: diaDe(cultAdm[0].DataColeta) } : null;
+    && diaChegada(x.DataColeta) != null && diaChegada(x.DataColeta) >= 1 && diaChegada(x.DataColeta) <= 2) : [];
+  fatos.culturaMesmoSitioD1D2 = cultAdm.length ? { germe: cultAdm[0].Microrganismo, material: cultAdm[0].Material, dia: diaChegada(cultAdm[0].DataColeta) } : null;
   return { texto, fatos, ficha, referencia: hoje, dossie: d, cego };
 }
 
@@ -157,7 +164,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
     { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
   const janela = textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento);
   let segundos = 0, n = 0;
-  const perguntarIA = async (pergunta) => {
+  const perguntarIA = async (pergunta, _ctx, opPergunta) => {
     if (!janela.trim()) return { resposta: 'sem_dado', evidencia: 'sem evoluções nos dias da janela' };
     const textos = [];
     for (let k = 1; k <= IA_IRAS.rodadas; k++) {
@@ -172,12 +179,13 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
       segundos += j.segundos || 0;
       textos.push(j.conteudo);
       /* 2 votos iguais já decidem a maioria de 3 */
-      if (k === 2) { const v = votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
+      if (k === 2 && !(opPergunta && opPergunta.unanime)) { const v = votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
     }
     return votarPerguntaUnica(textos);
   };
   const res = await executarFluxo(fluxo, ctx, perguntarIA);
-  const decisao = { decisao: res.decisao, motivo: res.motivo, cultura: res.cultura, vinculo: res.vinculo, passos: res.caminho.map(c => `${c.pergunta} → ${c.resposta}${c.evidencia ? ' (' + c.evidencia + ')' : ''}`) };
+  const atrib = setorDeAtribuicao(d.setores, ctx.diaEvento);
+  const decisao = { decisao: res.decisao, motivo: res.motivo, cultura: res.cultura, vinculo: res.vinculo, setor: atrib, altaAnterior: ctx.altaAnterior, passos: res.caminho.map(c => `${c.pergunta} → ${c.resposta}${c.evidencia ? ' (' + c.evidencia + ')' : ''}`) };
   if (triagem.agravamentoDe && res.decisao === 'confirmar') { decisao.agravamentoDe = triagem.agravamentoDe; decisao.motivo = `agravamento — reclassificar ${triagem.agravamentoDe.id} para ${caso.Topografia} (não abrir IRAS nova)`; }
   const rel = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: fluxo.rotulo, fase: 'fluxograma',
     fatos: entrada.fatos, modelo: IA_IRAS.modelo, referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario,
@@ -235,6 +243,9 @@ function relatorioIANaTela(rel) {
     rel.caminho ? null : el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),
     rel.fase === 'triagem' ? el('p', { class: 'texto-suave', style: 'margin:6px 0' },
       'Descartado na TRIAGEM TEMPORAL (fase 1), só com os dados do banco — o modelo não precisou ler o dossiê. Para ver a ficha completa, use "Analisar de novo" e escolha a análise completa.') : null,
+    rel.caminho && rel.decisao.decisao === 'confirmar' && (rel.decisao.setor || rel.decisao.altaAnterior) ? el('p', { style: 'margin:4px 0' }, el('strong', {}, 'Atribuição: '),
+      rel.decisao.altaAnterior ? `internação anterior (alta em ${rel.decisao.altaAnterior.data.split('-').reverse().join('/')}${rel.decisao.altaAnterior.setor ? ', ' + rel.decisao.altaAnterior.setor : ''}) — reinternação precoce`
+        : rel.decisao.setor.setor + (rel.decisao.setor.nota ? ' — ' + rel.decisao.setor.nota : '')) : null,
     rel.caminho && rel.decisao.cultura ? el('p', { style: 'margin:4px 0' }, el('strong', {}, 'Classificação sugerida da cultura: '),
       rel.decisao.cultura + (rel.decisao.vinculo ? ` — vinculada à ${rel.decisao.vinculo} (mesma infecção; germe acrescentado)` : '')) : null,
     rel.caminho ? el('table', { class: 'tabela' },

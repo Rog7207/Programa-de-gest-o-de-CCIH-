@@ -58,7 +58,9 @@ function montarEntradaIA(bancos, caso, internacao) {
   const anteriores = ((((bancos.iras || {}).casos) || [])).filter(k => k.ID_IRAS !== caso.ID_IRAS && np(k.Prontuario) === np(caso.Prontuario)
     && ['confirmado', 'digitado'].includes(String(k.StatusInvestigacao)) && fichaDaTopografia(k.Topografia) === ficha)
     .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataSusp) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
-    .filter(k => k.dias >= 0 && k.dias <= 13).sort((x, y) => x.dias - y.dias);
+    /* PIR (NT 03/2026): 14 dias a partir da data da infecção, SÓ na mesma internação — com alta e
+       reinternação o prazo recomeça */
+    .filter(k => k.dias >= 0 && k.dias <= 13 && k.data >= adm).sort((x, y) => x.dias - y.dias);
   fatos.infeccaoAnterior = anteriores[0] || null;
   const sitio = SITIO_DA_FICHA[ficha];
   const cultAdm = sitio ? culturas.filter(x => np(x.Prontuario) === np(caso.Prontuario) && String(x.Microrganismo || '').trim()

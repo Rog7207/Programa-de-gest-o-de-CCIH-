@@ -189,7 +189,9 @@ function votarFichas(fichas, ficha) {
    modelo. Só se nada aqui descartar a suspeita segue para a ficha completa (fase 2, com o modelo).
    fatos (do código): diaCultura; cirurgiaNoPrazo / cirurgiaDescricao (ISC);
    infeccaoAnterior { id, topografia, data, dias } — IRAS CONFIRMADA do mesmo sítio até 13 dias
-   antes (período de repetição de 14 dias da NT); culturaMesmoSitioD1D2 { germe, material, dia }. */
+   antes NA MESMA INTERNAÇÃO (Prazo para Infecções de Repetição, PIR, de 14 dias da NT 03/2026 —
+   não se aplica à ISC, que tem período de vigilância de 30/90 dias pela cirurgia);
+   culturaMesmoSitioD1D2 { germe, material, dia }. */
 function triagemTemporal(ficha, fatos) {
   const fx = fatos || {};
   const passos = [];
@@ -202,7 +204,7 @@ function triagemTemporal(ficha, fatos) {
     passos.push('admissão: nenhuma cultura positiva do mesmo sítio em D1–D2');
   }
   const a = fx.infeccaoAnterior;
-  if (a) { passos.push(`período de repetição: ${a.id} (${a.topografia}, ${String(a.data).split('-').reverse().join('/')}) confirmada ${a.dias} dia(s) antes — mesmo sítio em até 14 dias é a MESMA infecção`); return fim('descartar', 'mesma infecção'); }
+  if (a) { passos.push(`período de repetição: ${a.id} (${a.topografia}, ${String(a.data).split('-').reverse().join('/')}) confirmada ${a.dias} dia(s) antes — mesmo sítio em até 14 dias, na mesma internação, é a MESMA infecção (PIR)`); return fim('descartar', 'mesma infecção'); }
   passos.push('período de repetição: nenhuma IRAS confirmada do mesmo sítio nos 14 dias anteriores');
   if (ficha === 'isc') {
     if (fx.cirurgiaNoPrazo === false) { passos.push('cirurgia: nenhuma no cadastro nos 30 dias antes (90 com implante) → não é ISC desta instituição'); return fim('descartar', 'não hospitalar'); }

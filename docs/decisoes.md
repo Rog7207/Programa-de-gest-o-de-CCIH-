@@ -284,3 +284,13 @@ O período de vigilância é julgado pela DATA DA INFECÇÃO (início), nunca pe
 pós-alta o contato é a partir do 30º dia e o início quase nunca é informado; o app grava a data da
 infecção = data da cirurgia e o dia do contato em DataDeteccao (regra de nov/2026), e o relatório não
 aponta mais "fora do período" pela data do telefonema.
+
+**Germe novo no PIR e classificação da cultura descartada (03/12/2026, decisão da CCIH).** Uma IRAS
+pode ter mais de um germe: bactéria nova isolada no mesmo sítio dentro do PIR é a MESMA infecção
+(NT 03/2026, Quadro 14) — a cultura nova é classificada como IRAS e vinculada à IRAS existente, sem
+abrir outra. Cultura de suspeita descartada por não preencher critério é classificada como
+Colonização (D3 em diante) ou Presente na admissão (D1–D2), conforme o caso; contaminante em amostra
+única, Contaminação; urocultura com mais de 2 espécies, Contaminação (amostra contaminada). O
+fluxograma de decisão da IA (ramo de teste do servidor, `js/fluxos-anvisa.js`) sugere essa
+classificação em cada desfecho. Pendente: se urocultura "positiva" sem contagem vale como ≥ 10⁵ UFC/mL
+(o banco não traz a contagem).

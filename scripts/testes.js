@@ -7141,6 +7141,68 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('leitura e votação: ausente sem trecho vira sem_dado; síndrome por maioria', lida.uso_profilatico.valor === 'sem_dado' && vot.indicacao_infecciosa.valor === 'presente' && vot.sindrome.valor === 'respiratorio');
   }
 
+  /* == 123. Fluxogramas de decisão da NT 03/2026 (03/12/2026) == */
+  {
+    console.log('\n== 123. Fluxogramas: pergunta a pergunta, para no 1º fim ==');
+    const fx = require(path.join(__dirname, '..', 'js', 'fluxos-anvisa.js'));
+    const ia = respostas => { const fila = [...respostas]; const feitas = []; return { feitas, f: async (texto) => { feitas.push(texto); return { resposta: fila.shift() || 'sem_dado', evidencia: 'trecho' }; } }; };
+    const rodar = async (tipo, ctx, resp) => { const q = ia(resp); const r = await fx.executarFluxo(fx.FLUXOS_ANVISA[tipo], ctx, q.f); r.feitas = q.feitas; return r; };
+    const hemo = { germe: 'Klebsiella pneumoniae', material: 'Sangue', dia: 8, naHemocultura: true, contaminante: false };
+    const pir = await rodar('ipcs', { infeccaoAnterior: { id: 'IRA-1', topografia: 'IPCS', dias: 6 }, diaEvento: 8, agente: hemo }, []);
+    verificar('IPCS com outra IPCS há 6 dias: mesma infecção no 1º nó, sem IA; a cultura vira IRAS vinculada à IRA-1', pir.decisao === 'descartar' && pir.caminho.length === 1 && pir.perguntasIA === 0 && pir.cultura === 'IRAS' && pir.vinculo === 'IRA-1');
+    const poa = await rodar('ipcs', { diaEvento: 2, agente: hemo }, []);
+    verificar('IPCS em D2: presente na admissão, sem IA; cultura → Presente na admissão', poa.motivo === 'presente na admissão' && poa.perguntasIA === 0 && poa.cultura === 'Presente na admissão');
+    const scn = { ...hemo, germe: 'Staphylococcus epidermidis', contaminante: true };
+    const unica = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto' }, []);
+    verificar('contaminante em amostra única: descarta pelo banco; cultura → Contaminação', unica.motivo === 'contaminante (amostra única)' && unica.perguntasIA === 0 && unica.cultura === 'Contaminação');
+    const duas = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 8 }], cvc: { resposta: 'sim', evidencia: 'CVC D3' } }, ['sim']);
+    verificar('contaminante em 2 amostras + febre + CVC > 2 dias: IPCS associada a cateter; 1 pergunta à IA (adulto: calafrios/hipotensão)',
+      duas.decisao === 'confirmar' && /cateter/.test(duas.motivo) && duas.perguntasIA === 1 && /calafrios/.test(duas.feitas[0]));
+    const lact = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'lactente', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 9 }] }, ['nao']);
+    verificar('lactente: pergunta de hipotermia/apneia/bradicardia; sem sinais → descarta', /apneia/.test(lact.feitas[0]) && lact.decisao === 'descartar');
+    const neo = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'neonatal' }, []);
+    verificar('contaminante em neonato: incerto (manual de neonatologia)', neo.decisao === 'incerto');
+    const sec = await rodar('ipcs', { diaEvento: 8, agente: hemo, outroSitioMesmoGerme: [{ material: 'Urina', dia: 7 }] }, ['sim']);
+    verificar('mesmo germe na urina com ITU documentada: secundária; cultura → Bacteremia secundária', sec.motivo === 'secundária a outro sítio' && sec.cultura === 'Bacteremia secundária' && /Urina/.test(sec.feitas[0]));
+    const lab = await rodar('ipcs', { diaEvento: 8, agente: hemo, cvc: { resposta: 'nao', evidencia: 'sem CVC' } }, []);
+    verificar('germe patogênico, sem outro sítio, sem CVC: IPCS laboratorial sem nenhuma pergunta à IA', lab.decisao === 'confirmar' && /laboratorial/.test(lab.motivo) && lab.cultura === 'IRAS' && !lab.vinculo && lab.perguntasIA === 0);
+    const agr = await rodar('ipcs', { infeccaoAnterior: { id: 'IRA-1', topografia: 'IPCS clínica', dias: 4 }, agravamento: true, diaEvento: 8, agente: hemo, cvc: { resposta: 'sim' } }, []);
+    verificar('suspeita mais grave que a IRAS anterior: segue o fluxo e marca agravamento', agr.decisao === 'confirmar' && agr.agravamento && agr.caminho[0].resposta === 'agravamento');
+
+    const uro = { positiva: true };
+    const itu = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim', evidencia: 'SVD D1' } }, ['sim']);
+    verificar('ITU adulto com SVD > 2 dias e febre: ITU associada a sonda; a pergunta não inclui disúria (com sonda)',
+      itu.motivo === 'ITU associada a sonda vesical' && itu.perguntasIA === 1 && !/disúria/.test(itu.feitas[0]) && /presumida/.test(itu.caminho.find(c => c.no === 'urocultura').evidencia));
+    const col = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'nao' } }, ['nao']);
+    verificar('ITU sem sonda e sem sinais: colonização; sem sonda a pergunta inclui disúria', col.decisao === 'descartar' && /colonização/.test(col.motivo) && col.cultura === 'Colonização' && /disúria/.test(col.feitas[0]));
+    const crianca = await rodar('itu', { diaEvento: 6, faixa: 'crianca_ate3', urocultura: uro, svd: { resposta: 'nao' } }, ['sem_dado']);
+    verificar('criança ≤ 3 anos: pergunta inclui letargia/vômitos; sem dado → incerto', /letargia/.test(crianca.feitas[0]) && crianca.decisao === 'incerto');
+    const tres = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: { positiva: true, especies: 3 } }, []);
+    verificar('urocultura com 3 espécies: não preenche critério, sem IA', tres.decisao === 'descartar' && tres.perguntasIA === 0);
+    const d1 = await rodar('itu', { diaEvento: 6, faixa: 'adulto', culturaMesmoSitioD1D2: { germe: 'E. coli', dia: 1 } }, []);
+    verificar('urocultura positiva já em D1: presente na admissão', d1.motivo === 'presente na admissão');
+    const semSvd = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro }, ['sim', 'sim']);
+    verificar('sem registro de sonda no banco: pergunta à IA (2 perguntas no total)', semSvd.perguntasIA === 2 && semSvd.motivo === 'ITU associada a sonda vesical');
+
+    const lin = [{ dia: 3, texto: 'Inserção de cateter venoso central' }, { dia: 5, texto: 'Em uso na visita à UTI: sonda vesical de demora' }, { dia: 9, texto: 'Retirada de cateter venoso central' }];
+    verificar('dispositivo no evento: CVC D3 → no D8 há 6 dias (sim); retirado no D9 não importa; SVD só na visita do D5 → sem_dado no D8',
+      fx.dispositivoNoEvento(lin, 'cateter venoso central', 8).resposta === 'sim' && fx.dispositivoNoEvento(lin, 'cateter venoso central', 4).resposta === 'nao'
+      && fx.dispositivoNoEvento(lin, 'sonda vesical de demora', 8).resposta === 'sem_dado' && fx.dispositivoNoEvento(lin, 'cateter venoso central', 12).resposta === 'sem_dado');
+    const aux = { ehHemocultura: m => /sangue|hemoc/i.test(m), ehContaminanteComum: g => /epidermidis/i.test(g), ehUrina: m => /urina/i.test(m) };
+    const cults = [{ id: 'a', material: 'Sangue', microrganismo: 'Klebsiella pneumoniae', dia: 8, positiva: true }, { id: 'b', material: 'Sangue', microrganismo: 'Klebsiella pneumoniae ESBL', dia: 9, positiva: true },
+      { id: 'c', material: 'Urina', microrganismo: 'Klebsiella pneumoniae', dia: 6, positiva: true }, { id: 'd', material: 'Urina', microrganismo: 'Klebsiella pneumoniae', dia: 30, positiva: true }];
+    const ff = fx.fatosDoFluxo({ diaCultura: 8, faixa: 'adulto' }, cults[0], cults, lin, aux);
+    verificar('fatos do fluxo: 2ª hemocultura do mesmo germe no dia seguinte; urina do D6 é outro sítio (D30 fora); CVC sim',
+      ff.hemoculturasMesmoGerme.length === 1 && ff.outroSitioMesmoGerme.length === 1 && ff.outroSitioMesmoGerme[0].dia === 6 && ff.cvc.resposta === 'sim' && !ff.agente.contaminante);
+    verificar('texto da janela: só D-3 a D+3', fx.textoDaJanela([{ dia: 4, texto: 'x' }, { dia: 5, texto: 'febril' }, { dia: 12, texto: 'y' }], [{ dia: 8, alterados: ['Tax 38,5'] }], 8) === 'D5 — Evolução: febril\nD8 — sinais vitais alterados: Tax 38,5');
+    const longa = fx.textoDaJanela([{ dia: 5, texto: 'a'.repeat(5000) }, { dia: 11, texto: 'febre no último dia' }], [], 8, 2000);
+    verificar('texto da janela: orçamento por dia — o último dia da janela não é cortado', /febre no último dia/.test(longa) && longa.length < 2100);
+    const v = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril 38,6"}', '{"valor":"presente","dia":"D5","trecho":""}', '{"valor":"presente","dia":"D5","trecho":"Tax 38,6"}']);
+    verificar('votação da pergunta única: presente sem trecho não conta (2 de 3 → sim)', v.resposta === 'sim' && /38,6/.test(v.evidencia));
+    const v2 = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril"}', '{"valor":"ausente","dia":"D5","trecho":"afebril"}', 'lixo']);
+    verificar('sem maioria → sem_dado', v2.resposta === 'sem_dado');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

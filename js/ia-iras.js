@@ -26,7 +26,10 @@ function _somaDiasIA(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + 
 /* Monta a entrada do modelo e os fatos da árvore — igual ao script de validação. */
 function montarEntradaIA(bancos, caso, internacao) {
   const dataSusp = String(caso.DataInfeccao).slice(0, 10);
-  const hoje = [_somaDiasIA(dataSusp, IA_IRAS.diasDepois), new Date().toISOString().slice(0, 10)].sort()[0];
+  /* a cultura do agente pode ser posterior à data da infecção: o dossiê vai até 4 dias depois da
+     mais tardia (senão a própria cultura ficava de fora) */
+  const coletaAgente = String((((bancos.culturas || {}).culturas || []).find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {}).DataColeta || '').slice(0, 10);
+  const hoje = [_somaDiasIA([dataSusp, coletaAgente].sort().pop(), IA_IRAS.diasDepois), new Date().toISOString().slice(0, 10)].sort()[0];
   const d = montarDossieInternacao(bancos, internacao.Atendimento, { hoje, janelaEvolucoesDias: 7 + IA_IRAS.diasDepois });
   if (!d) return null;
   const cego = cegarDossie(d);
@@ -74,7 +77,7 @@ function montarEntradaIA(bancos, caso, internacao) {
     && !['Negativa', 'Colonização', 'Água', 'Leite', 'Não é cultura'].includes(String(x.AvaliacaoCCIH || '').trim())
     && diaDe(x.DataColeta) != null && diaDe(x.DataColeta) >= 1 && diaDe(x.DataColeta) <= 2) : [];
   fatos.culturaMesmoSitioD1D2 = cultAdm.length ? { germe: cultAdm[0].Microrganismo, material: cultAdm[0].Material, dia: diaDe(cultAdm[0].DataColeta) } : null;
-  return { texto, fatos, ficha, referencia: hoje };
+  return { texto, fatos, ficha, referencia: hoje, dossie: d, cego };
 }
 
 /* Roda a análise inteira. `progresso(texto)` atualiza a tela. Devolve o relatório. */
@@ -130,6 +133,60 @@ async function analisarSuspeitaComIA(caso, progresso, opcoes) {
   await _guardarAnaliseIA(caso.ID_IRAS, relatorio);
   return relatorio;
 }
+/* ---- Análise pelo FLUXOGRAMA (03/12/2026, js/fluxos-anvisa.js) ----
+   Pergunta a pergunta: o banco responde o que é dado; o modelo recebe só UMA pergunta curta sobre
+   o texto da janela (D-3 a D+3), 3 votos; o caminho para no primeiro fim. Topografias sem
+   fluxograma pronto (pneumonia, ISC, outras) ficam com a ficha. */
+async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
+  const avisar = progresso || (() => {});
+  const op = opcoes || {};
+  const t0 = Date.now();
+  const pac = await lerBanco('pacientes');
+  const achada = internacaoNaColeta(caso.Prontuario, caso.DataInfeccao, pac.internacoes || []);
+  if (!achada || achada.situacao !== 'internado') throw new Error('Não achei a internação em que a suspeita aconteceu (a IA só analisa suspeitas durante a internação).');
+  avisar('Montando os fatos da internação…');
+  const bancos = await _bancosParaIA(achada.internacao.Atendimento);
+  const entrada = montarEntradaIA(bancos, caso, achada.internacao);
+  if (!entrada) throw new Error('Não foi possível montar o dossiê desta internação.');
+  const fluxo = FLUXOS_ANVISA[entrada.ficha];
+  if (!fluxo) throw new Error(`Ainda não há fluxograma para ${caso.Topografia} — use a análise pela ficha.`);
+  const d = entrada.dossie;
+  const agente = (d.culturas || []).find(c => String(c.id) === String(caso.ID_CulturaAgente || '')) || {};
+  const triagem = triagemTemporal(entrada.ficha, entrada.fatos);
+  const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
+    { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
+  const janela = textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento);
+  let segundos = 0, n = 0;
+  const perguntarIA = async (pergunta) => {
+    if (!janela.trim()) return { resposta: 'sem_dado', evidencia: 'sem evoluções nos dias da janela' };
+    const textos = [];
+    for (let k = 1; k <= IA_IRAS.rodadas; k++) {
+      avisar(`Pergunta ${++n} ao modelo (voto ${k} de ${IA_IRAS.rodadas}): ${pergunta.slice(0, 80)}…`);
+      const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        model: IA_IRAS.modelo, think: false, format: ESQUEMA_PERGUNTA_UNICA,
+        messages: [{ role: 'system', content: promptPerguntaUnica(pergunta) }, { role: 'user', content: janela }],
+        options: { num_ctx: Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2000) / 2.8 / 4096 + 1) * 4096)),
+          temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
+      if (!r.ok) throw new Error((await r.text()).slice(0, 300));
+      const j = await r.json();
+      segundos += j.segundos || 0;
+      textos.push(j.conteudo);
+      /* 2 votos iguais já decidem a maioria de 3 */
+      if (k === 2) { const v = votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
+    }
+    return votarPerguntaUnica(textos);
+  };
+  const res = await executarFluxo(fluxo, ctx, perguntarIA);
+  const decisao = { decisao: res.decisao, motivo: res.motivo, cultura: res.cultura, vinculo: res.vinculo, passos: res.caminho.map(c => `${c.pergunta} → ${c.resposta}${c.evidencia ? ' (' + c.evidencia + ')' : ''}`) };
+  if (triagem.agravamentoDe && res.decisao === 'confirmar') { decisao.agravamentoDe = triagem.agravamentoDe; decisao.motivo = `agravamento — reclassificar ${triagem.agravamentoDe.id} para ${caso.Topografia} (não abrir IRAS nova)`; }
+  const rel = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: fluxo.rotulo, fase: 'fluxograma',
+    fatos: entrada.fatos, modelo: IA_IRAS.modelo, referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario,
+    caminho: res.caminho, perguntasIA: res.perguntasIA, rodadas: res.perguntasIA ? IA_IRAS.rodadas : 0, votada: {}, decisao,
+    caracteresJanela: janela.length, segundos: Math.round((Date.now() - t0) / 100) / 10 };
+  if (op.guardar !== false) await _guardarAnaliseIA(caso.ID_IRAS, rel);
+  return rel;
+}
+
 async function _guardarAnaliseIA(idIras, relatorio) {
   try {
     const dir = await pasta.subpasta('ia');
@@ -172,14 +229,23 @@ function relatorioIANaTela(rel) {
   return el('div', { class: 'cartao', style: `border-left:4px solid ${cor};margin-top:8px` },
     el('h3', { style: `color:${cor};margin:0 0 4px` }, `🤖 ${titulo}${rel.decisao.motivo ? ' — ' + rel.decisao.motivo : ''}`),
     el('p', { class: 'texto-suave', style: 'margin:0 0 6px' },
-      `${rel.fase === 'triagem' ? 'Triagem temporal (sem o modelo)' : 'Ficha: ' + rel.rotuloFicha} · faixa etária: ${(typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[(rel.fatos || {}).faixa]) || (rel.fatos || {}).faixa || '—'}${(rel.fatos || {}).faixaFonte ? ' (' + rel.fatos.faixaFonte + ')' : ''} · critérios da NT ANVISA 03/2026 · ${rel.rodadas ? `modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério)` : 'sem o modelo'} · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
+      `${rel.fase === 'triagem' ? 'Triagem temporal (sem o modelo)' : rel.caminho ? 'Fluxograma: ' + rel.rotuloFicha + ` · ${rel.perguntasIA} pergunta(s) ao modelo` : 'Ficha: ' + rel.rotuloFicha} · faixa etária: ${(typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[(rel.fatos || {}).faixa]) || (rel.fatos || {}).faixa || '—'}${(rel.fatos || {}).faixaFonte ? ' (' + rel.fatos.faixaFonte + ')' : ''} · critérios da NT ANVISA 03/2026 · ${rel.caminho ? (rel.perguntasIA ? `modelo local ${rel.modelo}, até ${rel.rodadas} votos por pergunta` : 'só o banco, sem o modelo') : rel.rodadas ? `modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério)` : 'sem o modelo'} · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
       + `analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s${rel.rodadas ? '' : ''}`),
-    el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Caminho na árvore da ANVISA')),
-    el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),
+    rel.caminho ? null : el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Caminho na árvore da ANVISA')),
+    rel.caminho ? null : el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),
     rel.fase === 'triagem' ? el('p', { class: 'texto-suave', style: 'margin:6px 0' },
       'Descartado na TRIAGEM TEMPORAL (fase 1), só com os dados do banco — o modelo não precisou ler o dossiê. Para ver a ficha completa, use "Analisar de novo" e escolha a análise completa.') : null,
-    rel.fase === 'triagem' ? null : el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Critérios verificados')),
-    rel.fase === 'triagem' ? null : el('table', { class: 'tabela' },
+    rel.caminho && rel.decisao.cultura ? el('p', { style: 'margin:4px 0' }, el('strong', {}, 'Classificação sugerida da cultura: '),
+      rel.decisao.cultura + (rel.decisao.vinculo ? ` — vinculada à ${rel.decisao.vinculo} (mesma infecção; germe acrescentado)` : '')) : null,
+    rel.caminho ? el('table', { class: 'tabela' },
+      el('thead', {}, el('tr', {}, ['Pergunta', 'Quem respondeu', 'Resposta', 'Votos', 'Evidência'].map(c => el('th', {}, c)))),
+      el('tbody', {}, rel.caminho.map(c => el('tr', {},
+        el('td', {}, c.pergunta), el('td', { class: 'texto-suave' }, c.fonte === 'ia' ? 'modelo (texto da janela)' : 'banco'),
+        el('td', { style: c.resposta === 'sim' ? 'color:#1b5e20' : c.resposta === 'nao' ? 'color:#8a1c1c' : 'color:#777' }, { sim: 'sim', nao: 'não', sem_dado: '— sem dado', agravamento: 'agravamento' }[c.resposta] || c.resposta),
+        el('td', { class: 'texto-suave' }, (c.votos || []).map(v => v === 'presente' ? 'S' : v === 'ausente' ? 'N' : '–').join(' ')),
+        el('td', { class: 'texto-suave', style: 'max-width:46ch' }, c.evidencia || ''))))) : null,
+    rel.fase === 'triagem' || rel.caminho ? null : el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Critérios verificados')),
+    rel.fase === 'triagem' || rel.caminho ? null : el('table', { class: 'tabela' },
       el('thead', {}, el('tr', {}, ['Critério', 'Resultado', 'Votos', 'Dia', 'Trecho que sustenta'].map(c => el('th', {}, c)))),
       el('tbody', {}, elementos.map(([k, e]) => el('tr', {},
         el('td', {}, ROTULO_ELEMENTO_IA[k] || k),

@@ -59,7 +59,7 @@ async function codigoDoCaso(sal, id) {
 const CAMPOS_FATOS_PERMITIDOS = new Set(['faixa', 'faixaFonte', 'faixaTexto', 'cirurgiaNoPrazo', 'cirurgiaDescricao', 'diaCultura', 'diaEvento', 'diaDesdeChegada', 'chegadaOrigem', 'altaAnterior',
   'agenteNaHemocultura', 'agenteContaminante', 'agente', 'infeccaoAnterior', 'topografiaAtual', 'culturaMesmoSitioD1D2', 'hemoculturasMesmoGerme', 'outroSitioMesmoGerme', 'urocultura', 'cvc', 'svd', 'agravamento',
   'antibiotico', 'dias', 'diaInicio', 'origem', 'ehUTI', 'setor', 'ivSoAtual', 'ajusteRenal', 'culturas', 'concomitantes', 'atb90', 'mdr', 'internacao90', 'sexo', 'cirurgiaRecente', 'irasAberta',
-  'cirurgiaNoInicio', 'febre24h', 'gruposAdmissao', 'sitiosCulturas', 'gestante', 'idoso', 'vm', 'culturaRespiratoria', 'faixaFonte']);
+  'cirurgiaNoInicio', 'febre24h', 'gruposAdmissao', 'sitiosCulturas', 'gestante', 'idoso', 'vm', 'culturaRespiratoria', 'faixaFonte', 'culturaAsseptica', 'culturaAssepticaTexto']);
 function fatosParaOLote(fatos) {
   const saida = {};
   for (const [k, v] of Object.entries(fatos || {})) {

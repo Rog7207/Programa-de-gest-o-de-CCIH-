@@ -97,7 +97,7 @@ async function analisarCaso(caso) {
   const fluxo = fx.FLUXOS_ANVISA[caso.ficha];
   if (!fluxo) return { fase: 'sem-fluxograma', motivo: `sem fluxograma para ${caso.ficha || '?'} — analisar pela ficha no hospital`, segundos: 0 };
   const ctx = { ...fatos, respostas: {} };
-  const res = await fx.executarFluxo(fluxo, ctx, (pergunta, c, op) => perguntar('sim_nao', pergunta, null, op));
+  const res = await fx.executarFluxo(fluxo, ctx, (pergunta, c, op) => op && op.opcoes ? perguntar('escolha', pergunta, op.opcoes, op) : perguntar('sim_nao', pergunta, null, op));
   return { fase: 'fluxograma', ficha: caso.ficha, rotuloFicha: fluxo.rotulo, decisao: { decisao: res.decisao, motivo: res.motivo, cultura: res.cultura, vinculo: res.vinculo, passos: res.caminho.map(c => `${c.pergunta} → ${c.resposta}${c.evidencia ? ' (' + c.evidencia + ')' : ''}`) },
     caminho: res.caminho, perguntasIA: res.perguntasIA, rodadas: res.perguntasIA ? 3 : 0, modelo: MODELO, faixa: caso.faixa, segundos: Math.round((Date.now() - t0) / 100) / 10 };
 }

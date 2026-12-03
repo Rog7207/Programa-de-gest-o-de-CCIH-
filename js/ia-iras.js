@@ -176,9 +176,10 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
     const textos = [];
     for (let k = 1; k <= IA_IRAS.rodadas; k++) {
       avisar(`Pergunta ${++n} ao modelo (voto ${k} de ${IA_IRAS.rodadas}): ${pergunta.slice(0, 80)}…`);
+      const opcoes = opPergunta && opPergunta.opcoes;
       const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        model: op.modelo || IA_IRAS.modelo, think: false, format: ESQUEMA_PERGUNTA_UNICA,
-        messages: [{ role: 'system', content: SISTEMA_PERGUNTAS }, { role: 'user', content: mensagemComJanela(janela, pergunta) }],
+        model: op.modelo || IA_IRAS.modelo, think: false, format: opcoes ? esquemaEscolhaUnica(opcoes) : ESQUEMA_PERGUNTA_UNICA,
+        messages: [{ role: 'system', content: SISTEMA_PERGUNTAS }, { role: 'user', content: mensagemComJanela(janela, pergunta, opcoes || null) }],
         options: { num_ctx: numCtx,
           temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
       if (!r.ok) throw new Error((await r.text()).slice(0, 300));
@@ -186,9 +187,9 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
       segundos += j.segundos || 0;
       textos.push(j.conteudo);
       /* 2 votos iguais já decidem a maioria de 3 */
-      if (k === 2 && !(opPergunta && opPergunta.unanime)) { const v = votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
+      if (k === 2 && !(opPergunta && opPergunta.unanime)) { const v = opcoes ? votarEscolhaUnica(textos, opcoes) : votarPerguntaUnica(textos); if (v.votos[0] === v.votos[1]) break; }
     }
-    const votado = votarPerguntaUnica(textos);
+    const votado = opcoes ? votarEscolhaUnica(textos, opcoes) : votarPerguntaUnica(textos);
     /* comparação de modelos (teste): guarda a pergunta e as respostas brutas */
     if (op.registro) op.registro.push({ ID_IRAS: caso.ID_IRAS, modelo: op.modelo || IA_IRAS.modelo, pergunta, janela, textos, resposta: votado.resposta });
     return votado;

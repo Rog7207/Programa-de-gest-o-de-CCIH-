@@ -189,7 +189,59 @@ function _respiratorio() {
   };
 }
 
+/* ---- ISC (NT 03/2026, Quadro 36) ----
+   Período de vigilância da cirurgia (30/90 d) pelo cadastro; ISC já confirmada da mesma cirurgia =
+   mesma infecção. Primeiro UMA pergunta de escolha: qual plano o médico descreve (nenhum,
+   superficial, profunda, órgão/cavidade) — diagnóstico médico é critério por si (4 do superficial,
+   4 do profundo, 3 do órgão/cavidade). Sem diagnóstico escrito, os critérios objetivos: drenagem
+   purulenta, abscesso/coleção em exame ou imagem, incisão aberta com sinais flogísticos, cultura
+   asséptica do sítio (swab não vale). Sempre o plano mais profundo. Inflamação mínima e secreção
+   limitada aos pontos não são ISC. */
+function _isc() {
+  const planoFim = { superficial: _fimF('confirmar', 'ISC incisional superficial'), profunda: _fimF('confirmar', 'ISC incisional profunda (plano mais profundo)'), orgao: _fimF('confirmar', 'ISC de órgão/cavidade (plano mais profundo) — a CCIH confere o critério do sítio específico') };
+  return {
+    rotulo: 'ISC — infecção de sítio cirúrgico (NT 03/2026)',
+    inicio: 'prazo',
+    nos: {
+      prazo: { pergunta: 'Cirurgia no período de vigilância (30 d; 90 d com implante/prótese) no cadastro?', fonte: 'banco',
+        avaliar: ctx => ctx.cirurgiaNoPrazo ? { resposta: 'sim', evidencia: ctx.cirurgiaDescricao || 'cirurgia no prazo' } : { resposta: 'nao', evidencia: 'nenhuma cirurgia no período de vigilância no cadastro' },
+        sim: 'anterior', nao: _fimF('descartar', 'não hospitalar (sem cirurgia no período de vigilância)', 'Colonização') },
+      anterior: { pergunta: 'ISC já confirmada desta cirurgia (período de vigilância)?', fonte: 'banco',
+        avaliar: ctx => ctx.infeccaoAnterior ? { resposta: ctx.agravamento ? 'agravamento' : 'sim', evidencia: `${ctx.infeccaoAnterior.id} (${ctx.infeccaoAnterior.topografia}) ${ctx.infeccaoAnterior.dias} dia(s) antes${ctx.agravamento ? ' — a suspeita atual é de plano mais profundo' : ''}` } : { resposta: 'nao', evidencia: 'nenhuma' },
+        sim: _fimF('descartar', 'mesma ISC já confirmada (germe novo é acrescentado; plano mais profundo reclassifica)', 'IRAS'), nao: 'plano', agravamento: 'plano' },
+      plano: { pergunta: 'Qual plano de infecção do sítio cirúrgico o médico descreve?', fonte: 'ia', gatilho: /ferida|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|mediastin|peritonit|osteomiel|endoftalm/i,
+        opcoes: [['nenhum', 'o médico descreve a ferida/sítio sem infecção, ou só inflamação mínima / secreção limitada aos pontos'], ['superficial', 'infecção superficial da incisão (pele e subcutâneo): celulite da ferida, secreção purulenta da incisão, ferida infectada'], ['profunda', 'infecção profunda da incisão (fáscia, músculo): abscesso profundo, deiscência com infecção profunda, coleção subaponeurótica'], ['orgao', 'infecção de órgão/cavidade manipulado na cirurgia: peritonite, abscesso intracavitário, mediastinite, osteomielite do esterno, empiema, meningite pós-neurocirurgia, endoftalmite, infecção de prótese/articulação']],
+        perguntaIA: ctx => `O médico (cirurgião ou assistente) DIAGNOSTICA ou descreve infecção do sítio da cirurgia${ctx.cirurgiaDescricao ? ' (' + ctx.cirurgiaDescricao.replace(/ em .*$/, '') + ')' : ''} nesses dias? Se sim, qual plano?`,
+        trechoDeve: /ferida|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|infec|mediastin|peritonit|osteomiel|endoftalm|pr[oó]tese|artic/i,
+        superficial: planoFim.superficial, profunda: planoFim.profunda, orgao: planoFim.orgao, nenhum: 'purulenta', sem_dado: 'purulenta' },
+      purulenta: { pergunta: 'Drenagem purulenta da incisão (ou de dreno / órgão)?', fonte: 'ia', gatilho: /purul|secre|drena|exsud|p[uú]s\b/i,
+        perguntaIA: () => 'Há drenagem de secreção PURULENTA pela incisão cirúrgica, por dreno ou de órgão/cavidade nesses dias? (secreção serosa, serossanguinolenta ou limitada aos pontos de sutura NÃO conta)',
+        sim: 'purulentaPlano', nao: 'abscesso', sem_dado: 'abscesso' },
+      purulentaPlano: { pergunta: 'De onde vem a secreção purulenta?', fonte: 'ia', opcoes: [['superficial', 'da incisão superficial (pele/subcutâneo)'], ['profunda', 'da incisão profunda (fáscia/músculo), não de órgão'], ['orgao', 'de órgão/cavidade ou por dreno de cavidade']],
+        perguntaIA: () => 'A secreção purulenta vem da incisão superficial (pele e subcutâneo), da incisão profunda (fáscia/músculo) ou de órgão/cavidade (inclusive por dreno de cavidade)?',
+        superficial: planoFim.superficial, profunda: planoFim.profunda, orgao: planoFim.orgao, sem_dado: planoFim.superficial },
+      abscesso: { pergunta: 'Abscesso ou coleção em tecidos profundos ou órgão/cavidade (exame clínico, imagem, anatomopatológico)?', fonte: 'ia', gatilho: /abscess|cole[cç][aã]o|imagem|\bTC\b|tomograf|ultrass|\bUS\b|reabord|drenagem cir|empiema|peritonit|mediastin/i,
+        perguntaIA: () => 'Há abscesso ou coleção com evidência de infecção em tecidos profundos da incisão ou em órgão/cavidade operado, detectado em exame clínico, imagem (TC, US) ou reabordagem cirúrgica nesses dias?',
+        sim: 'abscessoPlano', nao: 'aberta', sem_dado: 'aberta' },
+      abscessoPlano: { pergunta: 'Onde está o abscesso/coleção?', fonte: 'ia', opcoes: [['profunda', 'tecidos profundos da incisão (subaponeurótico, muscular)'], ['orgao', 'órgão ou cavidade operada (intra-abdominal, mediastino, pleura, articulação, osso)']],
+        perguntaIA: () => 'O abscesso/coleção está nos tecidos profundos da incisão (subaponeurótico/muscular) ou em órgão/cavidade operada (intra-abdominal, mediastino, pleura, articulação, osso)?',
+        profunda: planoFim.profunda, orgao: planoFim.orgao, sem_dado: planoFim.profunda },
+      aberta: { pergunta: 'Incisão aberta deliberadamente pelo médico com dor, edema, hiperemia ou calor?', fonte: 'ia', gatilho: /abert|deisc|reabord|drenad|aspirad|explor|retirad[oa]s? (os )?pontos/i,
+        perguntaIA: () => 'A incisão foi aberta deliberadamente (ou aspirada) pelo cirurgião ou outro médico na vigência de dor, aumento da sensibilidade, edema, hiperemia ou calor local nesses dias?',
+        sim: planoFim.superficial, nao: 'culturaAsseptica', sem_dado: 'culturaAsseptica' },
+      culturaAsseptica: { pergunta: 'Cultura positiva de secreção/tecido do sítio obtida assepticamente (swab não vale)?', fonte: 'banco',
+        avaliar: ctx => ctx.culturaAsseptica === true ? { resposta: 'sim', evidencia: ctx.culturaAssepticaTexto || 'cultura do sítio' } : ctx.culturaAsseptica === false ? { resposta: 'nao', evidencia: ctx.culturaAssepticaTexto || 'cultura por swab ou de outro material' } : { resposta: 'sem_dado', evidencia: 'sem cultura do sítio' },
+        sim: planoFim.superficial, nao: 'fecha', sem_dado: 'fecha' },
+      fecha: { pergunta: 'Nenhum critério de ISC preenchido', fonte: 'banco',
+        avaliar: ctx => { const r = ctx.respostas; const semDado = ['plano', 'purulenta', 'abscesso', 'aberta'].filter(k => r[k] === 'sem_dado').length; return { resposta: semDado >= 2 ? 'sem_dado' : 'sim', evidencia: `${semDado} pergunta(s) sem dado` }; },
+        sim: _fimF('descartar', 'não preenche critério de ISC (sem diagnóstico médico, secreção purulenta, abscesso, incisão aberta com sinais ou cultura asséptica)', 'Colonização'),
+        sem_dado: _fimF('incerto', 'faltam dados da ferida nas evoluções da janela — a CCIH confere') }
+    }
+  };
+}
+
 const FLUXOS_ANVISA = {
+  isc: _isc(),
   respiratoria: _respiratorio(),
   ipcs: {
     rotulo: 'IPCS — infecção primária de corrente sanguínea (NT 03/2026)',
@@ -323,6 +375,10 @@ function fatosDoFluxo(base, agente, culturas, linhas, aux) {
     cvc: dispositivoNoEvento(linhas, 'cateter venoso central', diaEvento),
     svd: dispositivoNoEvento(linhas, 'sonda vesical de demora', diaEvento),
     vm: (() => { const a = dispositivoNoEvento(linhas, 'ventilação mecânica (tubo orotraqueal)', diaEvento); if (a.resposta !== 'sem_dado') return a; const b = dispositivoNoEvento(linhas, 'traqueostomia', diaEvento); return b.resposta === 'sim' ? b : a; })(),
+    /* ISC: cultura do sítio obtida assepticamente (secreção/tecido/líquido/abscesso); swab não vale (NT) */
+    culturaAsseptica: agente.microrganismo && /ferida|incis|s[ií]tio|secre|tecido|abscess|l[ií]quido|cole[cç][aã]o|pe[cç]a|fragmento|osso|articul|peritone|pleural|mediastin/i.test(String(agente.material || '') + ' ' + String(agente.sitio || ''))
+      ? !/swab/i.test(String(agente.material || '') + ' ' + String(agente.sitio || '')) : null,
+    culturaAssepticaTexto: agente.microrganismo ? `${agente.microrganismo} em ${agente.material}${agente.sitio ? ' (' + agente.sitio + ')' : ''} (D${agente.dia})` : '',
     /* cultura respiratória positiva ligada à suspeita (o agente) ou na janela D−3..D+3 */
     culturaRespiratoria: (() => { const resp = c => /traqueal|escarro|broncoalveolar|\bLBA\b|aspirado|pleural|secre[cç][aã]o (traqueal|respirat)/i.test(String(c.material || '') + ' ' + String(c.sitio || ''));
       const lista = (agente.microrganismo && resp(agente) ? [agente] : []).concat(pos.filter(c => resp(c) && diaEvento != null && Math.abs(c.dia - diaEvento) <= 3));
@@ -404,7 +460,7 @@ async function executarFluxo(fluxo, ctx, perguntarIA) {
       r = { resposta: 'sem_dado', evidencia: 'a janela não menciona o assunto (filtro de palavras) — modelo não consultado' }; fonte = 'banco';
     } else if (no.fonte === 'ia') {
       perguntasIA++;
-      r = await perguntarIA(no.perguntaIA(c), c, { unanime: !!no.unanime });
+      r = await perguntarIA(no.perguntaIA(c), c, { unanime: !!no.unanime, opcoes: no.opcoes || null });
       if (no.unanime && r.resposta === 'sim' && r.votos && r.votos.some(v => v !== 'presente')) r = { ...r, resposta: 'sem_dado', evidencia: 'sem unanimidade: ' + (r.evidencia || '') };
       /* o trecho citado tem de falar do assunto da pergunta (senão o modelo cita qualquer linha) */
       if (no.trechoDeve && r.resposta !== 'sem_dado' && !no.trechoDeve.test(String(r.evidencia || ''))) r = { ...r, resposta: 'sem_dado', evidencia: 'trecho sem relação com a pergunta: ' + (r.evidencia || '') };

@@ -106,7 +106,7 @@ const PERGUNTA_IA_PROTOCOLO = {
 /* Perguntas do fluxo que não são do protocolo */
 const PERGUNTAS_FLUXO_ATB = {
   profilaxia: atb => `O antibiótico ${atb} está sendo usado como PROFILAXIA (cirúrgica ou outra), e não como tratamento de infecção?`,
-  foco: atb => `Qual infecção (foco) o médico está tratando com ${atb}? Escolha o foco descrito nas evoluções; se nenhuma infecção é descrita, responda "nenhum".`,
+  foco: atb => `Qual infecção (foco) o médico está tratando com ${atb}? Escolha a opção que melhor descreve o foco das evoluções (diagnóstico, hipótese ou sítio tratado). Use "nenhum" só se nenhuma infecção é descrita.`,
   focoNaAdmissao: foco => `A infecção ${foco} já estava presente ou foi diagnosticada na chegada ao hospital (D1–D2)?`,
   justificativa: atb => `O médico registrou o MOTIVO de escolher ou trocar para ${atb} (resultado de cultura, falha do esquema anterior, alergia, orientação da CCIH/infectologia)? A simples prescrição ("prescrevo ${atb}", dose e intervalo) NÃO é motivo — responda "ausente" se só há a prescrição.`,
   viaOral: () => 'O paciente está estável, afebril há pelo menos 24 h e tolerando via oral (ou dieta por sonda)?',
@@ -364,7 +364,9 @@ const SISTEMA_PERGUNTAS = `Você recebe evoluções clínicas de alguns dias de 
 - trecho: OBRIGATÓRIO quando valor não é "sem_dado" — um trecho CURTO (até 200 caracteres) do TEXTO, COPIADO EXATAMENTE, que sustenta a resposta (também para "ausente"). Resposta sem trecho não vale: nesse caso use "sem_dado".
 Só o texto conta; não use conhecimento externo.`;
 function mensagemComJanela(janela, pergunta, opcoes) {
-  const q = opcoes ? `Pergunta de ESCOLHA: ${pergunta}\nOpções: ${opcoes.map(o => Array.isArray(o) ? `"${o[0]}" = ${o[1]}` : `"${o}"`).join('; ')}; "sem_dado" = o texto não permite saber.` : `Pergunta: ${pergunta}`;
+  /* medido em 03/12/2026: pedir explicitamente "código da opção + trecho curto" na escolha evita o
+     "sem_dado" sem trecho e o JSON inválido por trecho longo */
+  const q = opcoes ? `Pergunta de ESCOLHA: ${pergunta}\nOpções: ${opcoes.map(o => Array.isArray(o) ? `"${o[0]}" = ${o[1]}` : `"${o}"`).join('; ')}.\nResponda com o código da opção e copie um trecho curto do TEXTO que sustenta a escolha. Use "sem_dado" só se o texto não permite saber.` : `Pergunta: ${pergunta}`;
   return `=== TEXTO ===\n${janela}\n\n=== PERGUNTA ===\n${q}\nLembre: trecho curto, copiado exatamente do TEXTO acima. Responda SOMENTE com o JSON.`;
 }
 /* mantida para quem ainda chama (mesma função, nome antigo) */

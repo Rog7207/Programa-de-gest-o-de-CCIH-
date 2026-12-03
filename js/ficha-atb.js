@@ -191,7 +191,8 @@ function achadosDeCultura(fx, droga) {
   return { passos, achados, resistentes, comAtual };
 }
 
-const ORDEM_AVALIACAO = { 'Correto': 0, 'Parcialmente correto': 1, 'Incorreto': 2, 'A CCIH decide': 1 };
+/* 'A CCIH decide' (dúvida) pesa menos que um achado concreto: a manchete é o achado (03/12/2026) */
+const ORDEM_AVALIACAO = { 'Correto': 0, 'A CCIH decide': 0.5, 'Parcialmente correto': 1, 'Incorreto': 2 };
 function decidirFichaATB(fatos, ficha, protocolos) {
   const fx = fatos || {}, f = ficha || {};
   const v = k => (f[k] || {}).valor || 'sem_dado';

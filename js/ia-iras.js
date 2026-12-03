@@ -1,0 +1,158 @@
+/* ---- Análise de suspeita de IRAS pela IA local (03/12/2026) ----
+   Botão "Analisar com IA" no cartão de segunda análise (aba Infecções → A confirmar). Usa o
+   fluxo VALIDADO da V5.1 (scripts/validar-ia-suspeitas.js --modo=ficha): dossiê da internação
+   até 4 dias depois da suspeita, sem os palpites do app, evoluções na janela da ANVISA; o modelo
+   só preenche a ficha de critérios (3 rodadas, saída JSON); voto por elemento; a árvore de
+   criterios-anvisa.js decide; cirurgia no prazo vem do cadastro.
+
+   Só existe no MODO SERVIDOR: o modelo roda no computador do servidor (Ollama) e o servidor faz a
+   ponte (/api/ia/chat). Nada sai da rede. A análise fica guardada em ia/<ID_IRAS>.json na pasta
+   do servidor e reaparece ao reabrir o caso. É SUGESTÃO — quem decide é a equipe. */
+
+const IA_IRAS = { modelo: 'qwen3.5:9b', rodadas: 3, diasDepois: 4, temperatura: 0.2 };
+
+async function _bancosParaIA(atendimento) {
+  const nomes = ['pacientes', 'culturas', 'antibioticos', 'cirurgias', 'dispositivos', 'uti', 'iras', 'isolamentos', 'sepse', 'evolucoes', 'denominadores'];
+  const lidos = await Promise.all(nomes.map(n => lerBanco(n).catch(() => ({}))));
+  const b = Object.fromEntries(nomes.map((n, i) => [n, lidos[i]]));
+  /* o histórico de evoluções é grande: só o do atendimento */
+  const r = await fetch(`/api/tabelas/evolucoes_historico/evolucoes?Atendimento=${encodeURIComponent(atendimento)}&limite=20000`);
+  b.evolucoes_historico = { evolucoes: r.ok ? await r.json() : [] };
+  return b;
+}
+
+function _somaDiasIA(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+
+/* Monta a entrada do modelo e os fatos da árvore — igual ao script de validação. */
+function montarEntradaIA(bancos, caso, internacao) {
+  const dataSusp = String(caso.DataInfeccao).slice(0, 10);
+  const hoje = [_somaDiasIA(dataSusp, IA_IRAS.diasDepois), new Date().toISOString().slice(0, 10)].sort()[0];
+  const d = montarDossieInternacao(bancos, internacao.Atendimento, { hoje, janelaEvolucoesDias: 7 + IA_IRAS.diasDepois });
+  if (!d) return null;
+  const cego = cegarDossie(d);
+  cego.culturas = (cego.culturas || []).map(x => ({ ...x, classificacao: x.classificacao === 'Negativa' ? x.classificacao : '', status: '', mesmaInfeccaoDaAdmissao: false }));
+  cego.sinais = [];
+  cego.evolucoes = (cego.evolucoes || [])
+    .filter(x => x.grupoCategoria === 'medica' || x.admissao || (x.sinaisLista || []).length || (x.vitaisAlterados || []).length)
+    .map(x => x.grupoCategoria === 'medica' || x.texto.length <= 700 ? x : { ...x, texto: x.texto.slice(0, 700) + ' […]' });
+  const culturas = ((bancos.culturas || {}).culturas) || [];
+  const texto = blocoDaSuspeita(caso, cego, culturas) + '\n' + renderizarDossie(cego, { cego: true, semPalpites: true });
+  const agente = culturas.find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {};
+  const adm = String(internacao.DataInternacao).slice(0, 10);
+  const diaDe = data => (data && adm) ? Math.round((Date.parse(String(data).slice(0, 10)) - Date.parse(adm)) / 864e5) + 1 : null;
+  const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
+  const noPrazo = (cego.cirurgias || []).find(x => { const dd = (Date.parse(dataSusp) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
+  const fatos = { cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
+    diaCultura: diaDe(agente.DataColeta || dataSusp), agenteNaHemocultura: ehHemocultura(agente.Material),
+    agenteContaminante: ehHemocultura(agente.Material) && ehContaminanteComum(agente.Microrganismo) };
+  return { texto, fatos, ficha: fichaDaTopografia(caso.Topografia), referencia: hoje };
+}
+
+/* Roda a análise inteira. `progresso(texto)` atualiza a tela. Devolve o relatório. */
+async function analisarSuspeitaComIA(caso, progresso) {
+  const avisar = progresso || (() => {});
+  avisar('Conferindo o modelo local…');
+  const est = await (await fetch('/api/ia/estado')).json();
+  if (!est.disponivel) throw new Error('O modelo local (Ollama) não está ligado no computador do servidor.');
+  if (!(est.modelos || []).includes(IA_IRAS.modelo)) throw new Error(`O modelo ${IA_IRAS.modelo} não está instalado no servidor.`);
+  avisar('Montando o dossiê da internação…');
+  const pac = await lerBanco('pacientes');
+  const achada = internacaoNaColeta(caso.Prontuario, caso.DataInfeccao, pac.internacoes || []);
+  if (!achada || achada.situacao !== 'internado') throw new Error('Não achei a internação em que a suspeita aconteceu (a IA só analisa suspeitas durante a internação).');
+  const bancos = await _bancosParaIA(achada.internacao.Atendimento);
+  const entrada = montarEntradaIA(bancos, caso, achada.internacao);
+  if (!entrada) throw new Error('Não foi possível montar o dossiê desta internação.');
+  const fichas = [];
+  let segundos = 0;
+  for (let k = 1; k <= IA_IRAS.rodadas; k++) {
+    avisar(`Rodada ${k} de ${IA_IRAS.rodadas} — o modelo está lendo o dossiê (≈ 1 min por rodada)…`);
+    const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      model: IA_IRAS.modelo, think: false, format: esquemaJsonDaFicha(entrada.ficha),
+      messages: [{ role: 'system', content: promptDaFicha(entrada.ficha) }, { role: 'user', content: entrada.texto }],
+      options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((entrada.texto.length + 4000) / 2.8 / 4096 + 2) * 4096)),
+        temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 2500, seed: 2000 + k } }) });
+    if (!r.ok) throw new Error((await r.text()).slice(0, 300));
+    const j = await r.json();
+    segundos += j.segundos || 0;
+    fichas.push(lerFicha(j.conteudo, entrada.ficha));
+  }
+  const votada = votarFichas(fichas, entrada.ficha);
+  const decisao = decidirPelaFicha(entrada.ficha, votada, entrada.fatos);
+  const relatorio = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: (FICHAS_ANVISA[entrada.ficha] || {}).rotulo || '',
+    fatos: entrada.fatos, votada, decisao, modelo: IA_IRAS.modelo, rodadas: IA_IRAS.rodadas, segundos,
+    referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario };
+  try {
+    const dir = await pasta.subpasta('ia');
+    const fh = await dir.getFileHandle(caso.ID_IRAS + '.json', { create: true });
+    const w = await fh.createWritable(); await w.write(JSON.stringify(relatorio)); await w.close();
+  } catch (e) { /* guardar é conveniência; o relatório aparece mesmo assim */ }
+  return relatorio;
+}
+
+async function analiseIAGuardada(idIras) {
+  try {
+    const dir = await pasta.handle.getDirectoryHandle('ia');
+    const f = await (await dir.getFileHandle(idIras + '.json')).getFile();
+    return JSON.parse(await f.text());
+  } catch (e) { return null; }
+}
+
+/* ---- O relatório na tela ---- */
+const ROTULO_ELEMENTO_IA = {
+  admissao_mesma_sindrome: 'Mesma infecção já em D1–D2', evolucoes_na_janela: 'Evoluções nos dias da janela',
+  urocultura_criterio: 'Urocultura ≥ 10⁵ UFC/mL, até 2 espécies', febre: 'Febre > 38 °C', sintoma_urinario: 'Sintoma urinário',
+  svd_mais_2_dias: 'Sonda vesical > 2 dias', hemoculturas_separadas_mesmo_germe: '2+ hemoculturas com o mesmo germe',
+  febre_calafrio_hipotensao: 'Febre, calafrio ou hipotensão', outro_foco_mesmo_germe: 'Mesmo germe em outro sítio (secundária)',
+  cvc_mais_2_dias: 'CVC > 2 dias', imagem_nova: 'Imagem com infiltrado novo/progressivo', leucocitose_leucopenia: 'Leucócitos alterados',
+  secrecao_purulenta_nova: 'Secreção purulenta nova', piora_respiratoria: 'Piora respiratória / troca gasosa', vm_mais_2_dias: 'Ventilação mecânica > 2 dias',
+  cirurgia_no_prazo: 'Cirurgia no prazo (30/90 d)', drenagem_purulenta: 'Drenagem purulenta', cultura_assetica: 'Cultura asséptica do sítio',
+  deiscencia_sinais: 'Deiscência com sinais flogísticos', diagnostico_medico: 'Diagnóstico médico', sinais_locais: 'Sinais locais', exame_compativel: 'Exame compatível'
+};
+
+function relatorioIANaTela(rel) {
+  const cor = { descartar: '#8a1c1c', confirmar: '#1b5e20', incerto: '#7a5a00' }[rel.decisao.decisao] || '#333';
+  const titulo = { descartar: 'Sugere DESCARTAR', confirmar: 'Sugere CONFIRMAR', incerto: 'INCERTO — a equipe decide' }[rel.decisao.decisao] || rel.decisao.decisao;
+  const marca = v => ({ presente: '✔ presente', ausente: '✘ ausente', sem_dado: '— sem dado' }[v] || v);
+  const elementos = Object.entries(rel.votada || {});
+  const faltou = elementos.filter(([k, e]) => e.valor === 'sem_dado' && k !== 'admissao_mesma_sindrome').map(([k]) => ROTULO_ELEMENTO_IA[k] || k);
+  return el('div', { class: 'cartao', style: `border-left:4px solid ${cor};margin-top:8px` },
+    el('h3', { style: `color:${cor};margin:0 0 4px` }, `🤖 ${titulo}${rel.decisao.motivo ? ' — ' + rel.decisao.motivo : ''}`),
+    el('p', { class: 'texto-suave', style: 'margin:0 0 6px' },
+      `Ficha: ${rel.rotuloFicha} · modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério) · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
+      + `analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s`),
+    el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Caminho na árvore da ANVISA')),
+    el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),
+    el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Critérios verificados')),
+    el('table', { class: 'tabela' },
+      el('thead', {}, el('tr', {}, ['Critério', 'Resultado', 'Votos', 'Dia', 'Trecho que sustenta'].map(c => el('th', {}, c)))),
+      el('tbody', {}, elementos.map(([k, e]) => el('tr', {},
+        el('td', {}, ROTULO_ELEMENTO_IA[k] || k),
+        el('td', { style: e.valor === 'presente' ? 'color:#1b5e20' : e.valor === 'ausente' ? 'color:#8a1c1c' : 'color:#777' }, marca(e.valor)),
+        el('td', { class: 'texto-suave' }, (e.votos || []).map(v => v === 'presente' ? 'P' : v === 'ausente' ? 'A' : '–').join(' ')),
+        el('td', {}, e.dia || ''),
+        el('td', { class: 'texto-suave', style: 'max-width:46ch' }, e.trecho ? '"' + String(e.trecho).replace(/\s+/g, ' ').slice(0, 260) + '"' : ''))))),
+    faltou.length && rel.decisao.decisao !== 'confirmar'
+      ? el('p', { style: 'margin:6px 0 0' }, el('strong', {}, 'O que faltou para fechar: '), faltou.join('; ') + '.') : null,
+    el('p', { class: 'texto-suave', style: 'margin:6px 0 0' },
+      'Sugestão da IA local, para apoiar a segunda análise — a decisão é da equipe. "Sem dado" quer dizer que o dossiê não trouxe a informação (não que ela não exista no prontuário).'));
+}
+
+/* Área com o botão e o relatório, para o cartão de segunda análise. Só no modo servidor. */
+function areaAnaliseIA(caso) {
+  if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) return null;
+  const saida = el('div', {});
+  const estado = el('span', { class: 'texto-suave', style: 'margin-left:8px' });
+  const botao = el('button', { class: 'botao-secundario', onclick: async (e) => {
+    e.stopPropagation();
+    botao.disabled = true;
+    saida.replaceChildren();
+    try {
+      const rel = await analisarSuspeitaComIA(caso, t => { estado.textContent = t; });
+      estado.textContent = '';
+      saida.replaceChildren(relatorioIANaTela(rel));
+    } catch (erro) { estado.textContent = ''; saida.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Análise não concluída: ' + erro.message)); }
+    botao.disabled = false;
+  } }, '🤖 Analisar com IA');
+  analiseIAGuardada(caso.ID_IRAS).then(rel => { if (rel && !saida.childNodes.length) { saida.replaceChildren(relatorioIANaTela(rel)); botao.textContent = '🤖 Analisar de novo'; } });
+  return el('div', { style: 'margin-top:8px' }, el('div', {}, botao, estado), saida);
+}

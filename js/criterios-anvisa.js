@@ -8,11 +8,11 @@
 
    Puro: sem DOM, testável em Node. */
 
-const _semAcento = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const _semAcentoCriterio = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /* Topografia da suspeita → ficha */
 function fichaDaTopografia(topografia) {
-  const t = _semAcento(topografia);
+  const t = _semAcentoCriterio(topografia);
   if (/\bisc\b|sitio cirurg|ferida operat|incisional|orgao.?espaco|orgao.?cavidade/.test(t)) return 'isc';
   if (/\bitu\b|urin|cateter vesical|sonda vesical/.test(t)) return 'itu';
   if (/ipcs|corrente sangu|bacteremi|sepse.*cateter|sangue/.test(t)) return 'ipcs';

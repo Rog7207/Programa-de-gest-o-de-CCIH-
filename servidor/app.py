@@ -321,6 +321,44 @@ def telas():
     return html.replace("<head>", "<head><script>window.CCIH_SERVIDOR = true;</script>", 1)
 
 
+# ---- IA local (03/12/2026): ponte para o Ollama DESTE computador (127.0.0.1:11434), que não
+# fica exposto à rede — o navegador fala com o servidor (com senha) e o servidor com o modelo.
+# Nenhum dado sai da máquina. Uma análise por vez (a GPU é uma só).
+import threading
+import urllib.request as _url
+
+OLLAMA = "http://127.0.0.1:11434"
+_trava_ia = threading.Lock()
+
+
+@app.get("/api/ia/estado")
+def ia_estado():
+    try:
+        with _url.urlopen(OLLAMA + "/api/tags", timeout=5) as r:
+            modelos = [m["name"] for m in json.loads(r.read()).get("models", [])]
+        return {"disponivel": True, "modelos": modelos, "ocupado": _trava_ia.locked()}
+    except Exception as e:
+        return {"disponivel": False, "erro": str(e)[:200]}
+
+
+@app.post("/api/ia/chat")
+def ia_chat(corpo: dict = Body(...)):
+    corpo = {**corpo, "stream": False}
+    if not _trava_ia.acquire(timeout=900):
+        raise HTTPException(503, "A IA está ocupada com outra análise — tente de novo em alguns minutos.")
+    try:
+        req = _url.Request(OLLAMA + "/api/chat", data=json.dumps(corpo).encode("utf-8"),
+                           headers={"Content-Type": "application/json"}, method="POST")
+        t0 = time.perf_counter()
+        with _url.urlopen(req, timeout=900) as r:
+            resp = json.loads(r.read())
+        return {"conteudo": (resp.get("message") or {}).get("content", ""), "segundos": round(time.perf_counter() - t0)}
+    except Exception as e:
+        raise HTTPException(502, f"Falha ao falar com o modelo local: {str(e)[:200]}")
+    finally:
+        _trava_ia.release()
+
+
 # ---- Trocar a senha pelo navegador (02/12/2026): quem já entrou com a senha atual define outra.
 # Grava em dados/senha.txt (só o dono lê) e passa a valer na hora, sem reiniciar.
 PAGINA_SENHA = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">

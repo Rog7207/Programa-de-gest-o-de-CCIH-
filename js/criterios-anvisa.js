@@ -184,6 +184,37 @@ function votarFichas(fichas, ficha) {
   return saida;
 }
 
+/* ---- Fase 1: triagem TEMPORAL (03/12/2026, ideia da CCIH) ----
+   Para DESCARTAR bastam poucos dados, e todos estão no banco — o código responde na hora, sem o
+   modelo. Só se nada aqui descartar a suspeita segue para a ficha completa (fase 2, com o modelo).
+   fatos (do código): diaCultura; cirurgiaNoPrazo / cirurgiaDescricao (ISC);
+   infeccaoAnterior { id, topografia, data, dias } — IRAS CONFIRMADA do mesmo sítio até 13 dias
+   antes (período de repetição de 14 dias da NT); culturaMesmoSitioD1D2 { germe, material, dia }. */
+function triagemTemporal(ficha, fatos) {
+  const fx = fatos || {};
+  const passos = [];
+  const fim = (decisao, motivo) => ({ decisao, motivo, passos, fase: 'triagem', aplicaveis: [] });
+  if (ficha !== 'isc') {
+    if (fx.diaCultura != null && fx.diaCultura <= 2) { passos.push(`tempo: cultura/suspeita em D${fx.diaCultura} (D1–D2 da internação) → presente na admissão`); return fim('descartar', 'presente na admissão'); }
+    passos.push(fx.diaCultura != null ? `tempo: evento em D${fx.diaCultura} (D3 ou depois)` : 'tempo: dia do evento desconhecido');
+    const c = fx.culturaMesmoSitioD1D2;
+    if (c) { passos.push(`admissão: cultura do MESMO sítio já positiva em D${c.dia} — ${c.germe} em ${c.material} → a infecção veio da admissão`); return fim('descartar', 'presente na admissão'); }
+    passos.push('admissão: nenhuma cultura positiva do mesmo sítio em D1–D2');
+  }
+  const a = fx.infeccaoAnterior;
+  if (a) { passos.push(`período de repetição: ${a.id} (${a.topografia}, ${String(a.data).split('-').reverse().join('/')}) confirmada ${a.dias} dia(s) antes — mesmo sítio em até 14 dias é a MESMA infecção`); return fim('descartar', 'mesma infecção'); }
+  passos.push('período de repetição: nenhuma IRAS confirmada do mesmo sítio nos 14 dias anteriores');
+  if (ficha === 'isc') {
+    if (fx.cirurgiaNoPrazo === false) { passos.push('cirurgia: nenhuma no cadastro nos 30 dias antes (90 com implante) → não é ISC desta instituição'); return fim('descartar', 'não hospitalar'); }
+    passos.push(fx.cirurgiaNoPrazo ? `cirurgia no prazo: ${fx.cirurgiaDescricao || 'sim'}` : 'cirurgia: não verificável');
+  }
+  passos.push('a triagem temporal não descarta → ficha completa (fase 2)');
+  return { decisao: 'seguir', motivo: '', passos, fase: 'triagem' };
+}
+
+/* Grupo de sítio da cultura correspondente a cada ficha (para a regra da cultura em D1–D2). */
+const SITIO_DA_FICHA = { itu: 'urinaria', respiratoria: 'respiratoria', ipcs: 'corrente sanguinea', isc: 'pele/ferida' };
+
 /* A ÁRVORE DE DECISÃO. `fatos` vêm do código (não do modelo): diaCultura (n da D da cultura ou
    da suspeita), agenteContaminante (bool), agenteNaHemocultura (bool). Devolve
    { decisao: 'descartar'|'confirmar'|'incerto', motivo, passos: [texto] } — os passos são o
@@ -314,5 +345,5 @@ function decidirPelaFicha(ficha, fichaVotada, fatos) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { fichaDaTopografia, faixaEtaria, ROTULO_FAIXA, perguntasDaFicha, FICHAS_ANVISA, ELEMENTOS_ADMISSAO, elementosDaFicha, esquemaJsonDaFicha, promptDaFicha, lerFicha, votarFichas, decidirPelaFicha };
+  module.exports = { triagemTemporal, SITIO_DA_FICHA, fichaDaTopografia, faixaEtaria, ROTULO_FAIXA, perguntasDaFicha, FICHAS_ANVISA, ELEMENTOS_ADMISSAO, elementosDaFicha, esquemaJsonDaFicha, promptDaFicha, lerFicha, votarFichas, decidirPelaFicha };
 }

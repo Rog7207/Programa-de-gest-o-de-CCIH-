@@ -7059,6 +7059,14 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('ISC: cirurgia no prazo pelo cadastro vence o modelo (modelo disse ausente, código sabe da artrodese)',
       d('isc', { cirurgia_no_prazo: 'ausente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'confirmar'
       && d('isc', { cirurgia_no_prazo: 'presente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: false }).motivo === 'não hospitalar');
+    const tri = (ficha, fatos) => ca.triagemTemporal(ficha, fatos);
+    verificar('triagem temporal: D2 → admissão; cultura do mesmo sítio em D1–D2 → admissão; IRAS do mesmo sítio 5 dias antes → mesma infecção; ISC sem cirurgia → não hospitalar; nada disso → segue',
+      tri('itu', { diaCultura: 2 }).motivo === 'presente na admissão'
+      && tri('itu', { diaCultura: 9, culturaMesmoSitioD1D2: { germe: 'E. coli', material: 'Urina', dia: 1 } }).motivo === 'presente na admissão'
+      && tri('respiratoria', { diaCultura: 12, infeccaoAnterior: { id: 'IRA-1', topografia: 'PAV', data: '2026-11-01', dias: 5 } }).motivo === 'mesma infecção'
+      && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: false }).motivo === 'não hospitalar'
+      && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'seguir'
+      && tri('ipcs', { diaCultura: 10 }).decisao === 'seguir');
     const votos = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     const empate = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     verificar('votação por elemento: maioria vence; empate presente×ausente vira sem_dado', votos.febre.valor === 'presente' && empate.febre.valor === 'sem_dado');

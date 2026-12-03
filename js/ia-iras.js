@@ -41,18 +41,39 @@ function montarEntradaIA(bancos, caso, internacao) {
   const adm = String(internacao.DataInternacao).slice(0, 10);
   const diaDe = data => (data && adm) ? Math.round((Date.parse(String(data).slice(0, 10)) - Date.parse(adm)) / 864e5) + 1 : null;
   const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
-  const noPrazo = (cego.cirurgias || []).find(x => { const dd = (Date.parse(dataSusp) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
+  /* cirurgia no prazo pelo CADASTRO inteiro do paciente: o dossiê só traz cirurgias até 30 dias
+     antes da internação, e a ISC com implante vale até 90 (prótese de 60 dias antes sumia) */
+  const cirurgiasDoPaciente = ((((bancos.cirurgias || {}).cirurgias) || [])).filter(x => normalizarProntuario(x.Prontuario) === normalizarProntuario(caso.Prontuario))
+    .map(x => ({ data: String(x.DataCirurgia).slice(0, 10), procedimento: String(x.ProcedimentoNHSN || x.Procedimento || ''), procedimentoOriginal: String(x.Procedimento || '') }));
+  const noPrazo = cirurgiasDoPaciente.find(x => { const dd = (Date.parse(dataSusp) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
   /* faixa etária pela evolução e pelo setor — muda o critério (NT 03/2026) */
   const fx = faixaEtaria((d.evolucoes || []).map(e => e.texto), [(d.setores || []).map(x => x.setor).join(' | '), d.setorAtual, internacao.SetorAtual].filter(Boolean));
   const fatos = { faixa: fx.faixa, faixaFonte: [fx.idade, fx.fonte].filter(Boolean).join(' · '), cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
     diaCultura: diaDe(agente.DataColeta || dataSusp), agenteNaHemocultura: ehHemocultura(agente.Material),
     agenteContaminante: ehHemocultura(agente.Material) && ehContaminanteComum(agente.Microrganismo) };
-  return { texto, fatos, ficha: fichaDaTopografia(caso.Topografia), referencia: hoje };
+  /* fatos temporais da triagem (fase 1): IRAS confirmada do mesmo sítio até 13 dias antes e
+     cultura do mesmo sítio positiva em D1–D2 desta internação */
+  const ficha = fichaDaTopografia(caso.Topografia);
+  const np = normalizarProntuario;
+  const anteriores = ((((bancos.iras || {}).casos) || [])).filter(k => k.ID_IRAS !== caso.ID_IRAS && np(k.Prontuario) === np(caso.Prontuario)
+    && ['confirmado', 'digitado'].includes(String(k.StatusInvestigacao)) && fichaDaTopografia(k.Topografia) === ficha)
+    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataSusp) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
+    .filter(k => k.dias >= 0 && k.dias <= 13).sort((x, y) => x.dias - y.dias);
+  fatos.infeccaoAnterior = anteriores[0] || null;
+  const sitio = SITIO_DA_FICHA[ficha];
+  const cultAdm = sitio ? culturas.filter(x => np(x.Prontuario) === np(caso.Prontuario) && String(x.Microrganismo || '').trim()
+    && String(x.ID_Cultura) !== String(caso.ID_CulturaAgente || '') && grupoSindrome(sindromeDoMaterial(x.Material, x.Sitio)) === sitio
+    && !['Negativa', 'Colonização', 'Água', 'Leite', 'Não é cultura'].includes(String(x.AvaliacaoCCIH || '').trim())
+    && diaDe(x.DataColeta) != null && diaDe(x.DataColeta) >= 1 && diaDe(x.DataColeta) <= 2) : [];
+  fatos.culturaMesmoSitioD1D2 = cultAdm.length ? { germe: cultAdm[0].Microrganismo, material: cultAdm[0].Material, dia: diaDe(cultAdm[0].DataColeta) } : null;
+  return { texto, fatos, ficha, referencia: hoje };
 }
 
 /* Roda a análise inteira. `progresso(texto)` atualiza a tela. Devolve o relatório. */
-async function analisarSuspeitaComIA(caso, progresso) {
+async function analisarSuspeitaComIA(caso, progresso, opcoes) {
   const avisar = progresso || (() => {});
+  const comTriagem = !(opcoes && opcoes.triagem === false);
+  const t0 = Date.now();
   avisar('Conferindo o modelo local…');
   const est = await (await fetch('/api/ia/estado')).json();
   if (!est.disponivel) throw new Error('O modelo local (Ollama) não está ligado no computador do servidor.');
@@ -64,6 +85,15 @@ async function analisarSuspeitaComIA(caso, progresso) {
   const bancos = await _bancosParaIA(achada.internacao.Atendimento);
   const entrada = montarEntradaIA(bancos, caso, achada.internacao);
   if (!entrada) throw new Error('Não foi possível montar o dossiê desta internação.');
+  /* FASE 1 — triagem temporal, só código: se descarta, o modelo nem é chamado */
+  const triagem = triagemTemporal(entrada.ficha, entrada.fatos);
+  const base = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: (FICHAS_ANVISA[entrada.ficha] || {}).rotulo || '',
+    fatos: entrada.fatos, modelo: IA_IRAS.modelo, referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario };
+  if (comTriagem && triagem.decisao === 'descartar') {
+    const rel = { ...base, fase: 'triagem', votada: {}, decisao: triagem, rodadas: 0, segundos: Math.round((Date.now() - t0) / 100) / 10 };
+    await _guardarAnaliseIA(caso.ID_IRAS, rel);
+    return rel;
+  }
   const fichas = [];
   let segundos = 0;
   for (let k = 1; k <= IA_IRAS.rodadas; k++) {
@@ -80,15 +110,19 @@ async function analisarSuspeitaComIA(caso, progresso) {
   }
   const votada = votarFichas(fichas, entrada.ficha);
   const decisao = decidirPelaFicha(entrada.ficha, votada, entrada.fatos);
-  const relatorio = { ID_IRAS: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, rotuloFicha: (FICHAS_ANVISA[entrada.ficha] || {}).rotulo || '',
-    fatos: entrada.fatos, votada, decisao, modelo: IA_IRAS.modelo, rodadas: IA_IRAS.rodadas, segundos,
-    referencia: entrada.referencia, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario };
+  /* o caminho mostra também a triagem que passou (fase 1) antes da ficha (fase 2) */
+  if (comTriagem) decisao.passos = triagem.passos.map(p => 'fase 1 · ' + p).concat(decisao.passos.map(p => 'fase 2 · ' + p));
+  const relatorio = { ...base, fase: comTriagem ? 'ficha' : 'ficha (sem triagem)', votada, decisao, rodadas: IA_IRAS.rodadas,
+    segundos: Math.round((Date.now() - t0) / 1000) };
+  await _guardarAnaliseIA(caso.ID_IRAS, relatorio);
+  return relatorio;
+}
+async function _guardarAnaliseIA(idIras, relatorio) {
   try {
     const dir = await pasta.subpasta('ia');
-    const fh = await dir.getFileHandle(caso.ID_IRAS + '.json', { create: true });
+    const fh = await dir.getFileHandle(idIras + '.json', { create: true });
     const w = await fh.createWritable(); await w.write(JSON.stringify(relatorio)); await w.close();
   } catch (e) { /* guardar é conveniência; o relatório aparece mesmo assim */ }
-  return relatorio;
 }
 
 async function analiseIAGuardada(idIras) {
@@ -125,12 +159,14 @@ function relatorioIANaTela(rel) {
   return el('div', { class: 'cartao', style: `border-left:4px solid ${cor};margin-top:8px` },
     el('h3', { style: `color:${cor};margin:0 0 4px` }, `🤖 ${titulo}${rel.decisao.motivo ? ' — ' + rel.decisao.motivo : ''}`),
     el('p', { class: 'texto-suave', style: 'margin:0 0 6px' },
-      `Ficha: ${rel.rotuloFicha} · faixa etária: ${(typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[(rel.fatos || {}).faixa]) || (rel.fatos || {}).faixa || '—'}${(rel.fatos || {}).faixaFonte ? ' (' + rel.fatos.faixaFonte + ')' : ''} · critérios da NT ANVISA 03/2026 · modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério) · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
-      + `analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s`),
+      `${rel.fase === 'triagem' ? 'Triagem temporal (sem o modelo)' : 'Ficha: ' + rel.rotuloFicha} · faixa etária: ${(typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[(rel.fatos || {}).faixa]) || (rel.fatos || {}).faixa || '—'}${(rel.fatos || {}).faixaFonte ? ' (' + rel.fatos.faixaFonte + ')' : ''} · critérios da NT ANVISA 03/2026 · ${rel.rodadas ? `modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério)` : 'sem o modelo'} · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
+      + `analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s${rel.rodadas ? '' : ''}`),
     el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Caminho na árvore da ANVISA')),
     el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),
-    el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Critérios verificados')),
-    el('table', { class: 'tabela' },
+    rel.fase === 'triagem' ? el('p', { class: 'texto-suave', style: 'margin:6px 0' },
+      'Descartado na TRIAGEM TEMPORAL (fase 1), só com os dados do banco — o modelo não precisou ler o dossiê. Para ver a ficha completa, use "Analisar de novo" e escolha a análise completa.') : null,
+    rel.fase === 'triagem' ? null : el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Critérios verificados')),
+    rel.fase === 'triagem' ? null : el('table', { class: 'tabela' },
       el('thead', {}, el('tr', {}, ['Critério', 'Resultado', 'Votos', 'Dia', 'Trecho que sustenta'].map(c => el('th', {}, c)))),
       el('tbody', {}, elementos.map(([k, e]) => el('tr', {},
         el('td', {}, ROTULO_ELEMENTO_IA[k] || k),

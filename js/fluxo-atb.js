@@ -353,12 +353,22 @@ function textoDaJanelaATB(evolucoes, vitais, d0, d1, limite) {
   return dias.map(L => { const t = L.join('\n'); return t.length > cota ? t.slice(0, cota) + ' […]' : t; }).join('\n');
 }
 
-/* Mensagem de sistema com a JANELA (igual em todas as perguntas do mesmo caso): o Ollama reaproveita
-   o cache do texto já lido e cada pergunta seguinte custa só a geração (03/12/2026). A pergunta vai
-   na mensagem do usuário. */
-function mensagemDaJanela(janela) {
-  return `Você recebe evoluções clínicas de alguns dias de uma internação (texto abaixo). Depois virá UMA pergunta; responda só com base neste texto, em JSON.\n\n=== TEXTO ===\n${janela}`;
+/* Ordem das mensagens (03/12/2026, medido): instrução GENÉRICA no sistema (igual para todas as
+   perguntas) → TEXTO da janela → PERGUNTA no fim da mensagem do usuário. O Ollama reaproveita o
+   cache do prefixo (sistema + texto), e cada pergunta seguinte do mesmo caso custa ~1,5 s em vez de
+   ~7 s. Com a janela no sistema e a instrução depois, o modelo parava de copiar o trecho — por isso
+   a regra do trecho fica ANTES do texto. */
+const SISTEMA_PERGUNTAS = `Você recebe evoluções clínicas de alguns dias de uma internação (TEXTO) e, no fim, UMA PERGUNTA sobre elas. Responda SOMENTE com um JSON com três campos:
+- valor: para pergunta de sim/não, "presente" (o texto mostra que sim), "ausente" (o texto mostra que não — ex.: "afebril", "nega alergias", "sem queixas") ou "sem_dado" (o texto não permite saber); para pergunta de escolha, o código da opção entre aspas, ou "sem_dado".
+- dia: o "Dn" do achado ("" se sem_dado).
+- trecho: OBRIGATÓRIO quando valor não é "sem_dado" — um trecho CURTO (até 200 caracteres) do TEXTO, COPIADO EXATAMENTE, que sustenta a resposta (também para "ausente"). Resposta sem trecho não vale: nesse caso use "sem_dado".
+Só o texto conta; não use conhecimento externo.`;
+function mensagemComJanela(janela, pergunta, opcoes) {
+  const q = opcoes ? `Pergunta de ESCOLHA: ${pergunta}\nOpções: ${opcoes.map(o => Array.isArray(o) ? `"${o[0]}" = ${o[1]}` : `"${o}"`).join('; ')}; "sem_dado" = o texto não permite saber.` : `Pergunta: ${pergunta}`;
+  return `=== TEXTO ===\n${janela}\n\n=== PERGUNTA ===\n${q}\nLembre: trecho curto, copiado exatamente do TEXTO acima. Responda SOMENTE com o JSON.`;
 }
+/* mantida para quem ainda chama (mesma função, nome antigo) */
+function mensagemDaJanela(janela) { return mensagemComJanela(janela, ''); }
 
 /* Prompt e esquema da pergunta de ESCOLHA ao modelo (a de sim/não é a de fluxos-anvisa.js). */
 function promptEscolhaUnica(pergunta, opcoes) {
@@ -393,5 +403,5 @@ function votarEscolhaUnica(respostasTexto, opcoes) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SO_IV_ATB, DROGAS_PROFILAXIA, GATILHOS_JANELA, sitioDaSindromeATB, focoPeloBanco, textoDaJanelaATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica, mensagemDaJanela };
+  module.exports = { SO_IV_ATB, DROGAS_PROFILAXIA, GATILHOS_JANELA, sitioDaSindromeATB, focoPeloBanco, textoDaJanelaATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica, mensagemDaJanela, SISTEMA_PERGUNTAS, mensagemComJanela };
 }

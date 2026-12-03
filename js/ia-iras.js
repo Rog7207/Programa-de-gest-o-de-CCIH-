@@ -163,7 +163,6 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
   const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
     { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
   const janela = textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento);
-  const sistema = mensagemDaJanela(janela);
   const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let segundos = 0, n = 0;
   const perguntarIA = async (pergunta, _ctx, opPergunta) => {
@@ -173,7 +172,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
       avisar(`Pergunta ${++n} ao modelo (voto ${k} de ${IA_IRAS.rodadas}): ${pergunta.slice(0, 80)}…`);
       const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         model: op.modelo || IA_IRAS.modelo, think: false, format: ESQUEMA_PERGUNTA_UNICA,
-        messages: [{ role: 'system', content: sistema }, { role: 'user', content: promptPerguntaUnica(pergunta) }],
+        messages: [{ role: 'system', content: SISTEMA_PERGUNTAS }, { role: 'user', content: mensagemComJanela(janela, pergunta) }],
         options: { num_ctx: numCtx,
           temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
       if (!r.ok) throw new Error((await r.text()).slice(0, 300));

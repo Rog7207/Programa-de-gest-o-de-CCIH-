@@ -205,19 +205,17 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
     const resumo = [];
     for (const c of casos) {
       const janela = fs.readFileSync(path.join(saida, c.id + '.janela.md'), 'utf-8');
-      const sistema = fl.mensagemDaJanela(janela);
       let n = 0, segundos = 0;
       const hash = t => { let h = 5381; for (const ch of String(t)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
       const perguntar = async (tipo, texto, opcoes) => {
         n++;
-        const prompt = tipo === 'escolha' ? fl.promptEscolhaUnica(texto, opcoes) : fx.promptPerguntaUnica(texto);
         const formato = tipo === 'escolha' ? fl.esquemaEscolhaUnica(opcoes) : fx.ESQUEMA_PERGUNTA_UNICA;
         const textos = [];
         for (let k = 1; k <= REPETICOES; k++) {
           const arq = path.join(saida, `${c.id}.fluxo.${hash(texto)}.${k}.json`);
           let resp = fs.existsSync(arq) ? { texto: fs.readFileSync(arq, 'utf-8'), segundos: 0 } : null;
           for (let t = 1; t <= 4 && !resp; t++) {
-            try { resp = await chamarModelo(sistema, prompt, 3000 + k, formato, 400); fs.writeFileSync(arq, resp.texto); }
+            try { resp = await chamarModelo(fl.SISTEMA_PERGUNTAS, fl.mensagemComJanela(janela, texto, tipo === 'escolha' ? opcoes : null), 3000 + k, formato, 300); fs.writeFileSync(arq, resp.texto); }
             catch (e) { console.log(c.id, `pergunta ${n} tentativa ${t}:`, e.message); await new Promise(r => setTimeout(r, 15000 * t)); }
           }
           if (!resp) break;

@@ -76,20 +76,18 @@ async function analisarAntibioticoComIA(curso, progresso, opcoes) {
   const cab = `## Antibiótico em análise\n- ${fatos.antibiotico}: início em ${fatos.inicio} (D${fatos.diaInicio}), ${fatos.dias} dia(s) de terapia\n- Outros antibióticos no período: ${fatos.concomitantes.join(', ') || 'nenhum'}\n- Culturas positivas do episódio: ${fatos.culturas.map(x => `${x.germe} em ${x.material} (D${x.dia})`).join('; ') || 'nenhuma'}\n`;
   const janela = cab + '\n' + textoDaJanelaATB(cego.evolucoes, d.vitais, fatos.diaInicio - IA_ATB.diasJanelaAntes, diaHoje, IA_ATB.caracteresJanela);
   fatos.janelaTexto = janela;
-  const sistema = mensagemDaJanela(janela);
   const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let n = 0, segundos = 0;
   const registro = [];
   const perguntar = async (tipo, texto, opcoesEscolha) => {
     n++;
-    const prompt = tipo === 'escolha' ? promptEscolhaUnica(texto, opcoesEscolha) : promptPerguntaUnica(texto);
     const formato = tipo === 'escolha' ? esquemaEscolhaUnica(opcoesEscolha) : ESQUEMA_PERGUNTA_UNICA;
     const textos = [];
     for (let k = 1; k <= IA_IRAS.rodadas; k++) {
       avisar(`Pergunta ${n} ao modelo (voto ${k}): ${texto.slice(0, 80)}…`);
       const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         model: IA_IRAS.modelo, think: false, format: formato,
-        messages: [{ role: 'system', content: sistema }, { role: 'user', content: prompt }],
+        messages: [{ role: 'system', content: SISTEMA_PERGUNTAS }, { role: 'user', content: mensagemComJanela(janela, texto, tipo === 'escolha' ? opcoesEscolha : null) }],
         options: { num_ctx: numCtx,
           temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
       if (!r.ok) throw new Error((await r.text()).slice(0, 300));

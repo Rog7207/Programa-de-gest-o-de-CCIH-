@@ -654,7 +654,11 @@ function relatorioISCAnvisa(bancos, setoresEscopo, inicio, fim) {
   /* NT 03/2026 (tabela de procedimentos): nos procedimentos de 90 dias, os três tipos de ISC
      (superficial, profunda, órgão/cavidade) contam até 90 dias — decisão da CCIH de 03/12/2026
      (a NT 03/2025 limitava a superficial a 30 dias). */
-  const diasAteDeteccao = c => { const k = casoDe(c); const d = k ? String(k.DataDeteccao || k.DataInfeccao || '').slice(0, 10) : ''; return /^\d{4}-/.test(d) ? Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(String(c.DataCirurgia).slice(0, 10) + 'T00:00:00Z')) / 864e5) : null; };
+  /* O período é julgado pela DATA DA INFECÇÃO (início), nunca pela data de detecção: na pós-alta
+     o contato acontece a partir do 30º dia e o início quase nunca é informado — o app grava a
+     data da infecção = data da cirurgia e o contato em DataDeteccao (03/12/2026: usar a detecção
+     apontava toda ISC de cesárea vista no contato do 33º dia como "fora do período"). */
+  const diasAteDeteccao = c => { const k = casoDe(c); const d = k ? String(k.DataInfeccao || '').slice(0, 10) : ''; return /^\d{4}-/.test(d) ? Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(String(c.DataCirurgia).slice(0, 10) + 'T00:00:00Z')) / 864e5) : null; };
   const classificadas = todas.map(c => ({ c, a: procedimentoAnvisa(c) }));
   const dentro = classificadas.filter(x => x.a.codigo);
   const candidatasFora = classificadas.filter(x => !x.a.codigo && x.a.candidato);
@@ -691,7 +695,7 @@ function relatorioISCAnvisa(bancos, setoresEscopo, inicio, fim) {
       else if (st(c) === 'sem infecção' && janelaDe(c) === ISC_JANELA_IMPLANTE_DIAS && addDias(c.DataCirurgia, janelaDe(c)) <= hoje && !(typeof contato90Respondido === 'function' && contato90Respondido(c)) && !/sem contato/i.test(String(c.Contato90Em || ''))) problemas.push([...base, 'sem infecção aos 30 dias, mas falta o contato de 90 dias (aba Pós-alta → Contato de 90 dias)']);
       if (janelaDe(c) !== janelaEsperada) problemas.push([...base, `janela de ${janelaDe(c)} dias — esperado ${janelaEsperada} (categoria de vigilância "${categoriaDeVigilancia(c)}")`]);
       if (codigo !== 'CSEC' && !String(c.ProcedimentoNHSN || '').trim()) problemas.push([...base, 'sem categoria NHSN — revisar vocabulário de procedimentos']);
-      if (c.ISC === 'S' && (diasAteDeteccao(c) || 0) > janelaEsperada) problemas.push([...base, `ISC detectada ${diasAteDeteccao(c)} dias após a cirurgia — fora do período de vigilância de ${janelaEsperada} dias (NT 03/2026)`]);
+      if (c.ISC === 'S' && (diasAteDeteccao(c) || 0) > janelaEsperada) problemas.push([...base, `ISC com início ${diasAteDeteccao(c)} dias após a cirurgia — fora do período de vigilância de ${janelaEsperada} dias (NT 03/2026)`]);
       if (c.ISC === 'S' && tipoIsc(c) === 'tipo não informado') problemas.push([...base, 'ISC sem tipo (superficial/profunda/órgão) — a notificação pede o tipo']);
     }
   }

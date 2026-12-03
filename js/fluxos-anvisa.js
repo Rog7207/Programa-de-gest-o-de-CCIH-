@@ -123,7 +123,10 @@ function _respiratorio() {
         sim: 'imagem', nao: 'imagem', sem_dado: 'imagem' },
       imagem: { pergunta: 'Imagem (RX/TC/US de tórax) com infiltrado, consolidação, cavitação ou pneumatocele novo, persistente ou progressivo?', fonte: 'ia',
         gatilho: /\bRX\b|raio|radiograf|tomograf|\bTC\b|ultrass|infiltr|consolid|opacid|opacif|cavita|pneumatocele|velament|imagem|torax|tórax/i,
-        perguntaIA: () => 'Há laudo ou descrição de exame de imagem do tórax (raio-X, tomografia, ultrassom) com infiltrado, opacificação/consolidação, cavitação ou pneumatocele NOVO, persistente ou progressivo nesses dias? Responda "ausente" se a imagem descrita NÃO tem esses achados.',
+        /* medido em 03/12/2026: sem os exemplos, "RX de tórax sem consolidações" virava sem_dado; e o trecho
+           precisa falar de imagem, senão o modelo cita qualquer coisa e responde "ausente" */
+        perguntaIA: () => 'Há descrição ou laudo de exame de imagem do TÓRAX (raio-X, tomografia, ultrassom) nesses dias? Responda "presente" se a imagem mostra infiltrado, opacificação/consolidação, cavitação ou pneumatocele NOVO, persistente ou progressivo; "ausente" se a imagem é descrita SEM esses achados (ex.: "RX de tórax sem consolidações", "sem infiltrado", "RX limpo", "sem alterações"); "sem_dado" só se nenhuma imagem do tórax é descrita ou está apenas aguardando laudo.',
+        trechoDeve: /\bRX\b|raio|radiograf|tomograf|\bTC\b|ultrass|infiltr|consolid|opacid|opacif|cavita|pneumatocele|velament|imagem|t[oó]rax|pulm/i,
         sim: 'doencaBase', nao: 'tbCultura', sem_dado: 'tbCultura' },
       doencaBase: { pergunta: 'Doença pulmonar ou cardíaca de base (DPOC, SDRA, displasia, edema pulmonar)?', fonte: 'ia', gatilho: /dpoc|sdra|displasia|edema pulm|\bICC\b|insufici[eê]ncia card|fibrose|enfisema|bronquiect/i,
         perguntaIA: () => 'O paciente tem doença pulmonar ou cardíaca de base descrita (DPOC, SDRA, displasia broncopulmonar, edema pulmonar, insuficiência cardíaca)?',
@@ -149,7 +152,10 @@ function _respiratorio() {
         avaliar: ctx => ({ resposta: ctx.respostas.vm === 'sim' || ctx.respostas.vmIA === 'sim' ? 'sim' : 'nao', evidencia: _cont(ctx, 'sist').sim + ' sistêmico(s) + ' + _cont(ctx, 'resp').sim + ' respiratório(s)' }),
         sim: _fimF('confirmar', 'PAV (pneumonia associada à ventilação mecânica)'), nao: _fimF('confirmar', 'pneumonia não associada à VM') },
       descartaSinais: { pergunta: 'Sinais clínicos exigidos ausentes', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'não preenche critério de pneumonia/PAV' }), sim: 'tbCultura' },
-      incertoSinais: { pergunta: 'Sinais sem dado suficiente', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'faltam sinais documentados' }), sim: _fimF('incerto', 'imagem compatível, mas faltam sinais documentados na janela') },
+      incertoSinais: { pergunta: 'Sinais sem dado suficiente', fonte: 'banco',
+        avaliar: ctx => ({ resposta: ctx.respostas.imagem === 'sim' ? 'sim' : 'nao', evidencia: 'faltam sinais documentados' }),
+        sim: _fimF('incerto', 'imagem compatível, mas faltam sinais documentados na janela'),
+        nao: _fimF('incerto', 'sem imagem compatível documentada; cultura respiratória positiva, mas faltam sinais na janela (traqueobronquite?) — a CCIH decide') },
       /* ≤ 1 ano / neonatal: troca gasosa obrigatória + 3 de 7 */
       pedTroca: { ...sinal('ped', 'troca', 'pedTrocaConf') },
       pedTrocaConf: { pergunta: 'Troca gasosa (obrigatória)', fonte: 'banco', avaliar: ctx => ({ resposta: ctx.respostas.pedTroca, evidencia: 'obrigatória nesta faixa' }),
@@ -400,6 +406,8 @@ async function executarFluxo(fluxo, ctx, perguntarIA) {
       perguntasIA++;
       r = await perguntarIA(no.perguntaIA(c), c, { unanime: !!no.unanime });
       if (no.unanime && r.resposta === 'sim' && r.votos && r.votos.some(v => v !== 'presente')) r = { ...r, resposta: 'sem_dado', evidencia: 'sem unanimidade: ' + (r.evidencia || '') };
+      /* o trecho citado tem de falar do assunto da pergunta (senão o modelo cita qualquer linha) */
+      if (no.trechoDeve && r.resposta !== 'sem_dado' && !no.trechoDeve.test(String(r.evidencia || ''))) r = { ...r, resposta: 'sem_dado', evidencia: 'trecho sem relação com a pergunta: ' + (r.evidencia || '') };
     }
     else r = no.avaliar(c);
     const resposta = r.resposta || 'sem_dado';

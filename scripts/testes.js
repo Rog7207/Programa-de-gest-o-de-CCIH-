@@ -7153,7 +7153,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
   {
     console.log('\n== 123. Fluxogramas: pergunta a pergunta, para no 1º fim ==');
     const fx = require(path.join(__dirname, '..', 'js', 'fluxos-anvisa.js'));
-    const ia = respostas => { const fila = [...respostas]; const feitas = []; return { feitas, f: async (texto) => { feitas.push(texto); return { resposta: fila.shift() || 'sem_dado', evidencia: 'trecho' }; } }; };
+    const ia = respostas => { const fila = [...respostas]; const feitas = []; return { feitas, f: async (texto) => { feitas.push(texto); const v = fila.shift() || 'sem_dado'; return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho (RX tórax)' }; } }; };
     const rodar = async (tipo, ctx, resp) => { const q = ia(resp); const r = await fx.executarFluxo(fx.FLUXOS_ANVISA[tipo], ctx, q.f); r.feitas = q.feitas; return r; };
     const hemo = { germe: 'Klebsiella pneumoniae', material: 'Sangue', dia: 8, naHemocultura: true, contaminante: false };
     const pir = await rodar('ipcs', { infeccaoAnterior: { id: 'IRA-1', topografia: 'IPCS', dias: 6 }, diaEvento: 8, agente: hemo }, []);
@@ -7241,6 +7241,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('≤ 1 ano: imagem sim, doença de base não, troca gasosa sim (obrigatória), febre sim, leucócitos sim, secreção não… → fecha com 3 de 7 → PAV', ped.decisao === 'confirmar' && /PAV/.test(ped.motivo) && ped.caminho.some(c => c.no === 'pedTroca'), JSON.stringify(ped.caminho.map(c => c.no + '=' + c.resposta)));
     const pedSemTroca = await resp({ faixa: 'neonatal', vm: { resposta: 'sim' } }, ['sim', 'nao', 'nao']);
     verificar('neonatal sem piora da troca gasosa: descarta (obrigatória)', pedSemTroca.decisao === 'descartar');
+    const q3 = { f: async (pergunta) => /imagem do TÓRAX/.test(pergunta) ? { resposta: 'nao', evidencia: '"Tegumentar: sem LPP aparente"', votos: ['ausente', 'ausente'] } : { resposta: 'sem_dado', evidencia: '' } };
+    const trechoRuim = await fx.executarFluxo(fx.FLUXOS_ANVISA.respiratoria, { diaEvento: 8, faixa: 'adulto', vm: { resposta: 'sim' }, culturaRespiratoria: 'x', respostas: {} }, q3.f);
+    verificar('imagem "ausente" com trecho que não fala de imagem vira sem dado', trechoRuim.caminho.find(c => c.no === 'imagem').resposta === 'sem_dado' && /sem relação/.test(trechoRuim.caminho.find(c => c.no === 'imagem').evidencia));
     const semIdade = await resp({ faixa: 'pediatrica_sem_idade' }, []);
     verificar('pediátrica sem idade: incerto, sem perguntar', semIdade.decisao === 'incerto' && semIdade.perguntasIA === 0);
     const lin2 = [{ dia: 2, texto: 'Inserção de ventilação mecânica (tubo orotraqueal)' }];

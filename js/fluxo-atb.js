@@ -294,9 +294,10 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
       anotar('esquema', `${fx.antibiotico} está no esquema do protocolo (${sind.rotulo})?`, 'banco', { resposta: 'nao', evidencia: 'esperado: ' + esquemaEsperado.join(' | ') });
       const cult = typeof achadosDeCultura === 'function' ? achadosDeCultura(fx, droga) : { comAtual: [], resistentes: [] };
       const sensivel = cult.comAtual.length && !cult.resistentes.length;
-      let justificado = !!sensivel;
-      if (!justificado) justificado = (await ia('justificativa', PERGUNTAS_FLUXO_ATB.justificativa(fx.antibiotico))) === 'sim';
-      if (!justificado) achar('Parcialmente correto', 'Modificar', `${fx.antibiotico} fora do protocolo ${sind.rotulo} (esperado: ${esquemaEsperado.join(' | ')}) sem cultura que o sustente nem justificativa registrada`);
+      const just = sensivel ? 'sim' : await ia('justificativa', PERGUNTAS_FLUXO_ATB.justificativa(fx.antibiotico));
+      if (just === 'nao') achar('Parcialmente correto', 'Modificar', `${fx.antibiotico} fora do protocolo ${sind.rotulo} (esperado: ${esquemaEsperado.join(' | ')}) sem cultura que o sustente nem justificativa registrada`);
+      /* "sem dado" não é "não registrou": fica como dúvida, não como erro */
+      else if (just !== 'sim') achar('A CCIH decide', 'Manter', `${fx.antibiotico} fora do protocolo ${sind.rotulo} (esperado: ${esquemaEsperado.join(' | ')}); a janela não mostra o motivo da escolha — conferir`);
       else caminho.push({ no: 'justificado', pergunta: 'Fora do protocolo, mas justificado', fonte: 'banco', resposta: 'sim', evidencia: sensivel ? 'cultura do episódio sensível ao antibiótico em uso' : 'justificativa registrada na evolução' });
     }
     /* 7) duração pelo protocolo */
@@ -321,7 +322,8 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   if (fx.ivSoAtual && fx.dias >= 3 && !fx.ehUTI) {
     const vo = fx.febre24h === true ? anotar('viaOral', 'Estável, afebril e tolerando VO?', 'banco', { resposta: 'nao', evidencia: 'febre nas últimas 24 h (sinais vitais)' })
       : await ia('viaOral', PERGUNTAS_FLUXO_ATB.viaOral());
-    if (vo === 'sim') achar('Parcialmente correto', 'Modificar', 'paciente estável, afebril e tolerando via oral: considerar troca IV→VO (critérios do protocolo)');
+    /* troca IV→VO é sugestão de otimização, não erro de prescrição: dúvida para a CCIH */
+    if (vo === 'sim') achar('A CCIH decide', 'Manter', 'paciente estável, afebril e tolerando via oral: considerar troca IV→VO (critérios do protocolo)');
   }
   /* 9) função renal */
   if (fx.ajusteRenal) {

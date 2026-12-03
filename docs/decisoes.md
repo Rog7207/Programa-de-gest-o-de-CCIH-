@@ -319,3 +319,14 @@ fluxograma de antibióticos NÃO mede concordância com as avaliações registra
 seguiu o protocolo com os fatos certos (banco) e respostas certas (modelo). As avaliações antigas
 entram no relatório só como referência. Para IRAS a situação é diferente: as decisões da equipe seguem
 os critérios da Anvisa e servem de comparação.
+
+**Fluxograma de antibióticos mais rápido (03/12/2026).** Medido nos 50 casos da revisão: 43 s → 22 s por
+caso (perguntas ao modelo de 5 para 3,5). O que saiu do modelo: profilaxia (cirurgia entre D−1 e D+1 +
+droga de profilaxia + 1 dia), foco quando IRAS aberta e culturas apontam um sítio só, "já estava na
+admissão" pelo dossiê, febre nas 24 h pelos sinais vitais, e um filtro de palavras (alergia, função
+renal, via oral, gravidade, justificativa só são perguntadas se a janela menciona o assunto). Ordem das
+mensagens ao modelo: instrução genérica no sistema → texto → pergunta no fim (cache de prefixo do
+Ollama: perguntas seguintes do mesmo caso custam ~1,5 s); com a janela no sistema o modelo parava de
+copiar o trecho. Troca IV→VO e "fora do protocolo sem motivo visível" são dúvidas (a CCIH decide), não
+erros; a manchete é sempre o achado concreto. Foco e origem do fluxograma vão para a avaliação salva
+(Topografia/OrigemInfeccao): base para rever os protocolos e medir resposta às recomendações.

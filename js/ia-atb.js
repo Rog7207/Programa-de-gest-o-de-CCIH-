@@ -40,7 +40,13 @@ function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje, dossie) {
   const droga = drogaCanonicaATB(curso.Antibiotico);
   /* faixa etária pelas evoluções e pelo setor (criterios-anvisa.js): criança/neonato não usa protocolo de adulto */
   const fe = typeof faixaEtaria === 'function' && dossie ? faixaEtaria((dossie.evolucoes || []).map(e => e.texto), [(dossie.setores || []).map(x => x.setor).join(' | '), dossie.setorAtual, internacao.SetorAtual].filter(Boolean)) : { faixa: 'adulto' };
-  return { faixa: fe.faixa, faixaFonte: [fe.idade, fe.fonte].filter(Boolean).join(' · '), antibiotico: curso.Antibiotico, dias: curso.dias, inicio: curso.inicio, diaInicio, origem, ehUTI, setor: curso.Setor || internacao.SetorAtual,
+  const cirNoInicio = (((bancos.cirurgias || {}).cirurgias) || []).filter(x => normalizarProntuario(x.Prontuario) === pront && String(x.DataCirurgia).slice(0, 10) >= soma(curso.inicio, -1) && String(x.DataCirurgia).slice(0, 10) <= soma(curso.inicio, 1))
+    .map(x => `${x.ProcedimentoNHSN || x.Procedimento} em ${String(x.DataCirurgia).slice(0, 10).split('-').reverse().join('/')}`).join('; ');
+  const diaHoje = diaDe(hoje);
+  const febre24h = dossie ? (dossie.vitais || []).some(v => v.dia >= diaHoje - 1 && v.alterados.some(a => /febre|Tax (3[89]|4\d)/i.test(a))) : null;
+  return { faixa: fe.faixa, faixaFonte: [fe.idade, fe.fonte].filter(Boolean).join(' · '), antibiotico: curso.Antibiotico,
+    cirurgiaNoInicio: cirNoInicio, febre24h, gruposAdmissao: dossie ? (((dossie.infeccaoAdmissao || {}).grupos) || []) : [],
+    sitiosCulturas: [...new Set(culturas.map(c => grupoSindrome(sindromeDoMaterial(c.material, ''))).filter(Boolean))], dias: curso.dias, inicio: curso.inicio, diaInicio, origem, ehUTI, setor: curso.Setor || internacao.SetorAtual,
     ivSoAtual: SO_IV_ATB.has(droga), ajusteRenal: Boolean(AJUSTE_RENAL[droga]), culturas, concomitantes: [...new Set(concomitantes)],
     atb90: (ctx.atb90 || []).filter(x => normalizarTexto(x) !== normalizarTexto(curso.Antibiotico)), mdr: (ctx.mdr || []).slice(0, 3).map(m => ({ germe: m.germe, mecanismo: m.mecanismo, data: m.data })),
     internacao90: !!ctx.internacao90, sexo: String(cad.Sexo || '').trim(), cirurgiaRecente: cirRec.join('; '), irasAberta: irasPer.join('; ') };
@@ -69,6 +75,9 @@ async function analisarAntibioticoComIA(curso, progresso, opcoes) {
   const diaHoje = Math.round((Date.parse(hoje) - Date.parse(String(achada.internacao.DataInternacao).slice(0, 10))) / 864e5) + 1;
   const cab = `## Antibiótico em análise\n- ${fatos.antibiotico}: início em ${fatos.inicio} (D${fatos.diaInicio}), ${fatos.dias} dia(s) de terapia\n- Outros antibióticos no período: ${fatos.concomitantes.join(', ') || 'nenhum'}\n- Culturas positivas do episódio: ${fatos.culturas.map(x => `${x.germe} em ${x.material} (D${x.dia})`).join('; ') || 'nenhuma'}\n`;
   const janela = cab + '\n' + textoDaJanelaATB(cego.evolucoes, d.vitais, fatos.diaInicio - IA_ATB.diasJanelaAntes, diaHoje, IA_ATB.caracteresJanela);
+  fatos.janelaTexto = janela;
+  const sistema = mensagemDaJanela(janela);
+  const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let n = 0, segundos = 0;
   const registro = [];
   const perguntar = async (tipo, texto, opcoesEscolha) => {
@@ -80,8 +89,8 @@ async function analisarAntibioticoComIA(curso, progresso, opcoes) {
       avisar(`Pergunta ${n} ao modelo (voto ${k}): ${texto.slice(0, 80)}…`);
       const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         model: IA_IRAS.modelo, think: false, format: formato,
-        messages: [{ role: 'system', content: prompt }, { role: 'user', content: janela }],
-        options: { num_ctx: Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2000) / 2.8 / 4096 + 1) * 4096)),
+        messages: [{ role: 'system', content: sistema }, { role: 'user', content: prompt }],
+        options: { num_ctx: numCtx,
           temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 400, seed: 3000 + k } }) });
       if (!r.ok) throw new Error((await r.text()).slice(0, 300));
       const j = await r.json();
@@ -94,7 +103,8 @@ async function analisarAntibioticoComIA(curso, progresso, opcoes) {
     return votado;
   };
   const dec = await executarFluxoATB(fatos, PROTOCOLOS_ATB, perguntar);
-  const rel = { chave: _chaveCursoIA(curso), antibiotico: curso.Antibiotico, prontuario: curso.Prontuario, inicio: curso.inicio, fatos: { ...fatos, culturas: fatos.culturas.map(c => ({ ...c, antibiograma: [...c.antibiograma.entries()] })) },
+  const { janelaTexto, ...fatosGuardados } = fatos;
+  const rel = { chave: _chaveCursoIA(curso), antibiotico: curso.Antibiotico, prontuario: curso.Prontuario, inicio: curso.inicio, fatos: { ...fatosGuardados, culturas: fatos.culturas.map(c => ({ ...c, antibiograma: [...c.antibiograma.entries()] })) },
     decisao: dec, modelo: IA_IRAS.modelo, em: new Date().toISOString().slice(0, 16).replace('T', ' '), por: app.usuario, caracteresJanela: janela.length,
     segundos: Math.round((Date.now() - t0) / 100) / 10 };
   if (op.guardar !== false) await _guardarAnaliseIA(rel.chave, rel);
@@ -134,12 +144,13 @@ function areaAnaliseATB(curso) {
     saida.replaceChildren();
     try {
       const rel = await analisarAntibioticoComIA(curso, t => { estado.textContent = t; });
+      curso._ia = rel;   /* o foco e a origem do fluxograma vão junto quando a avaliação for salva */
       estado.textContent = '';
       saida.replaceChildren(relatorioATBNaTela(rel));
       botao.textContent = '🤖 Analisar de novo';
     } catch (erro) { estado.textContent = ''; saida.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Análise não concluída: ' + erro.message)); }
     botao.disabled = false;
   } }, '🤖 Analisar com IA');
-  analiseIAGuardada(_chaveCursoIA(curso)).then(rel => { if (rel && !saida.childNodes.length) { saida.replaceChildren(relatorioATBNaTela(rel)); botao.textContent = '🤖 Analisar de novo'; } });
+  analiseIAGuardada(_chaveCursoIA(curso)).then(rel => { if (rel && !saida.childNodes.length) { curso._ia = rel; saida.replaceChildren(relatorioATBNaTela(rel)); botao.textContent = '🤖 Analisar de novo'; } });
   return el('div', { style: 'margin-top:8px' }, el('div', {}, botao, estado), saida);
 }

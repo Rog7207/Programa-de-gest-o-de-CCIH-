@@ -18,6 +18,23 @@
 
 const SO_IV_ATB = new Set(['ceftriaxona', 'cefepima', 'ceftazidima', 'meropenem', 'imipenem', 'ertapenem', 'piperacilinatazobactam', 'vancomicina', 'teicoplanina',
   'amicacina', 'gentamicina', 'polimixinab', 'oxacilina', 'ampicilinasulbactam', 'cefazolina', 'daptomicina', 'tigeciclina', 'penicilinacristalina']);
+/* Drogas de profilaxia cirúrgica (PROT-024): com cirurgia no dia do início e 1 dia de uso, é
+   profilaxia sem perguntar ao modelo. */
+const DROGAS_PROFILAXIA = new Set(['cefazolina', 'cefuroxima', 'clindamicina', 'ampicilinasulbactam', 'metronidazol', 'gentamicina']);
+/* Filtro de palavras (03/12/2026): se a janela não menciona o assunto, o modelo não é chamado —
+   nos 50 casos da revisão 69% das perguntas voltavam "sem dado". A resposta padrão é a que o
+   modelo daria sem menção: "sem dado" (ou "não" para a justificativa). */
+const GATILHOS_JANELA = {
+  alergiaBL: [/alerg/i, 'sem_dado'], alergiaBLM: [/alerg/i, 'sem_dado'], alergiaGrave: [/alerg/i, 'sem_dado'], alergiaPenicilina: [/alerg/i, 'sem_dado'],
+  tfgBaixa: [/creatin|di[aá]lise|\bIRA\b|\bDRC\b|clearance|\bTFG\b|insufici[eê]ncia renal|les[aã]o renal|hemodi|\bLRA\b/i, 'sem_dado'],
+  riscoRenal: [/creatin|di[aá]lise|\bIRA\b|\bDRC\b|clearance|\bTFG\b|insufici[eê]ncia renal|les[aã]o renal|hemodi|\bLRA\b|nefrot|contraste|choque/i, 'sem_dado'],
+  funcaoRenal: [/creatin|di[aá]lise|\bIRA\b|\bDRC\b|clearance|\bTFG\b|insufici[eê]ncia renal|les[aã]o renal|hemodi|\bLRA\b/i, 'sem_dado'],
+  viaOral: [/dieta|\bVO\b|via oral|\bSNE\b|\bSNG\b|aceita|tolera|deglut/i, 'sem_dado'],
+  choque: [/noradren|vasopress|\bDVA\b|choque|hipotens|instab|sepse|s[eé]ptic|lactato/i, 'sem_dado'],
+  grave: [/noradren|vasopress|\bDVA\b|choque|hipotens|instab|sepse|s[eé]ptic|\bUTI\b|\bCTI\b|grave/i, 'sem_dado'],
+  instavel: [/noradren|vasopress|\bDVA\b|choque|hipotens|instab/i, 'sem_dado'],
+  justificativa: [/cultura|antibiograma|falha|alerg|CCIH|SCIH|infecto|orienta|sens[ií]vel|resist|escalon|troca|trocar|ajust/i, 'nao']
+};
 const _canonF = n => typeof _canon === 'function' ? _canon(n) : String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
 /* ---- Perguntas do protocolo que o BANCO responde ----
@@ -123,6 +140,41 @@ function esquemasPelasRespostas(sind, respostas, desconhecidas) {
   return { todas, compativeis, dependeDe, esquemas: (base && base.esquemas) || [] };
 }
 
+/* Sítio clínico (grupo do dossiê) de cada síndrome do protocolo, para casar com IRAS aberta,
+   culturas do episódio e infecção presente na admissão. */
+function sitioDaSindromeATB(id) {
+  if (/urin|itu/i.test(id)) return 'urinaria';
+  if (/respirat|pav|pac|pneumon/i.test(id)) return 'respiratoria';
+  if (/corrente|bacter|endocard/i.test(id)) return 'corrente sanguinea';
+  if (/abdom|biliar/i.test(id)) return 'abdominal';
+  if (/isc|ferida|pele|necros|pe_diab/i.test(id)) return 'pele/ferida';
+  if (/snc|mening/i.test(id)) return 'snc';
+  return '';
+}
+const _sitioDeTopografia = t => /ITU|urin/i.test(t) ? 'urinaria' : /PAV|pneumon|traqueobronq|pulmonar|respirat/i.test(t) ? 'respiratoria' : /IPCS|corrente/i.test(t) ? 'corrente sanguinea'
+  : /ISC|s[ií]tio cir|pele|partes moles/i.test(t) ? 'pele/ferida' : /abdom|peritonit/i.test(t) ? 'abdominal' : /mening|SNC/i.test(t) ? 'snc' : '';
+/* Foco pelo BANCO (03/12/2026): IRAS/suspeita aberta no período e culturas do episódio apontam
+   UM sítio só → a síndrome do protocolo que o cobre, sem perguntar ao modelo. Ambíguo → modelo. */
+function focoPeloBanco(fx, sindromes) {
+  const sitios = new Set(), fontes = [];
+  for (const t of String(fx.irasAberta || '').split(';')) { const s = _sitioDeTopografia(t); if (s) { sitios.add(s); fontes.push('IRAS: ' + t.trim()); } }
+  for (const s of (fx.sitiosCulturas || [])) if (s) { sitios.add(s); fontes.push('cultura: ' + s); }
+  if (sitios.size !== 1) return null;
+  const sitio = [...sitios][0];
+  let cand = (sindromes || []).filter(x => sitioDaSindromeATB(x.s.id) === sitio);
+  if (sitio === 'pele/ferida') {
+    const cir = String(fx.cirurgiaRecente || '');
+    const isc = cir ? cand.filter(x => /^isc_/.test(x.s.id)).filter(x =>
+      (/cardi|revascul|valv|estern|mamar|torac/i.test(cir) && x.s.id === 'isc_parede_cardiaca')
+      || (/orto|artro|osteo|fratur|pr[oó]tese|quadril|joelho|coluna|f[eê]mur|t[ií]bia|[uú]mero/i.test(cir) && x.s.id === 'isc_ortopedica')
+      || (/nefrec|prostat|urol|cist|ureter|\brim\b|bexiga|renal/i.test(cir) && x.s.id === 'isc_urologica')) : [];
+    if (isc.length === 1) cand = isc; else return null;   /* pele sem cirurgia ou ISC sem tipo claro: o modelo decide (necrosante, pé diabético…) */
+  }
+  if (sitio === 'respiratoria') cand = cand.filter(x => fx.ehUTI ? (fx.origem === 'hospitalar' ? x.s.id === 'pav_pah' : x.s.id === 'pac_grave_uti') : true);
+  if (cand.length !== 1) return null;
+  return { id: cand[0].s.id, pid: cand[0].pid, evidencia: fontes.join('; ') };
+}
+
 /* Protocolo aplicável pela origem e pelo setor; a ISC pós-operatória entra quando há cirurgia
    recente. Devolve a lista de ids candidatos (o foco escolhido decide entre eles). */
 function protocolosCandidatos(fx) {
@@ -147,15 +199,22 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   let perguntasIA = 0;
   const achar = (avaliacao, recomendacao, texto) => achados.push({ avaliacao, recomendacao, texto });
   const anotar = (no, pergunta, fonte, r) => { caminho.push({ no, pergunta, fonte, resposta: r.resposta, evidencia: r.evidencia || '', votos: r.votos || null }); return r.resposta; };
-  const ia = async (no, texto, tipo, opcoes) => { perguntasIA++; const r = await perguntar(tipo || 'sim_nao', texto, opcoes); return anotar(no, texto, 'ia', r); };
+  const ia = async (no, texto, tipo, opcoes) => {
+    const g = GATILHOS_JANELA[no.replace(/^protocolo:/, '')];
+    if (g && typeof fx.janelaTexto === 'string' && !g[0].test(fx.janelaTexto)) return anotar(no, texto, 'banco', { resposta: g[1], evidencia: 'a janela não menciona o assunto (filtro de palavras) — modelo não consultado' });
+    perguntasIA++; const r = await perguntar(tipo || 'sim_nao', texto, opcoes); return anotar(no, texto, 'ia', r);
+  };
   const fechar = (extra) => {
     const ordem = typeof ORDEM_AVALIACAO !== 'undefined' ? ORDEM_AVALIACAO : { 'Correto': 0, 'Parcialmente correto': 1, 'Incorreto': 2, 'A CCIH decide': 1 };
     const pior = achados.reduce((p, a) => (ordem[a.avaliacao] || 0) > (ordem[p.avaliacao] || 0) ? a : p, { avaliacao: 'Correto', recomendacao: 'Manter' });
     return { avaliacao: pior.avaliacao, recomendacao: pior.recomendacao, achados, caminho, perguntasIA, ...extra };
   };
 
-  /* 1) profilaxia */
-  const prof = await ia('profilaxia', PERGUNTAS_FLUXO_ATB.profilaxia(fx.antibiotico));
+  /* 1) profilaxia: pelo banco quando dá (cirurgia no dia do início + droga de profilaxia) */
+  let prof;
+  if (!fx.cirurgiaNoInicio) prof = anotar('profilaxia', 'Profilaxia cirúrgica?', 'banco', { resposta: 'nao', evidencia: 'sem cirurgia entre D−1 e D+1 do início: tratamento' });
+  else if (DROGAS_PROFILAXIA.has(droga) && fx.dias <= 1) prof = anotar('profilaxia', 'Profilaxia cirúrgica?', 'banco', { resposta: 'sim', evidencia: `${fx.cirurgiaNoInicio}; ${fx.antibiotico} por ${fx.dias} dia` });
+  else prof = await ia('profilaxia', PERGUNTAS_FLUXO_ATB.profilaxia(fx.antibiotico) + (fx.cirurgiaNoInicio ? ` (houve cirurgia: ${fx.cirurgiaNoInicio})` : ''));
   if (prof === 'sim') {
     if (fx.dias > 1) achar('Incorreto', 'Suspender', `uso profilático por ${fx.dias} dias — profilaxia cirúrgica não deve passar de 24 h`);
     return fechar({ sindrome: 'profilaxia', origem: fx.origem, possivelIRAS: false });
@@ -167,14 +226,19 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   const opcoesFoco = sindromes.map(x => [x.s.id, x.s.rotulo]).concat([['outro', 'Outro foco infeccioso descrito (fora da lista)'], ['nenhum', 'Nenhuma infecção descrita']]);
   /* sem protocolo candidato, as síndromes da emergência servem só para NOMEAR o foco */
   if (!sindromes.length) for (const s of (((protocolos || {})['emergencia-adulto'] || {}).sindromes || [])) opcoesFoco.unshift([s.id, s.rotulo]);
-  const foco = await ia('foco', PERGUNTAS_FLUXO_ATB.foco(fx.antibiotico), 'escolha', opcoesFoco);
+  /* sem protocolo candidato, as síndromes da emergência servem para NOMEAR o foco também aqui */
+  const paraNomear = sindromes.length ? sindromes : (((protocolos || {})['emergencia-adulto'] || {}).sindromes || []).map(s => ({ pid: '', s }));
+  const pelaBase = focoPeloBanco(fx, paraNomear);
+  const foco = pelaBase ? anotar('foco', 'Foco tratado (pelo banco)', 'banco', { resposta: pelaBase.id, evidencia: pelaBase.evidencia })
+    : await ia('foco', PERGUNTAS_FLUXO_ATB.foco(fx.antibiotico), 'escolha', opcoesFoco);
   if (foco === 'nenhum') {
     achar('Incorreto', 'Suspender', 'não há infecção documentada nas evoluções que justifique o antibiótico');
     return fechar({ sindrome: 'nenhuma', origem: fx.origem, possivelIRAS: false });
   }
   if (foco === 'sem_dado') achar('A CCIH decide', 'Manter', 'foco infeccioso não descrito nas evoluções da janela — confirmar a indicação');
   const escolhida = sindromes.find(x => x.s.id === foco) || null;
-  const rotuloFoco = escolhida ? escolhida.s.rotulo : (opcoesFoco.find(o => o[0] === foco) || [])[1] || foco;
+  const nomeada = escolhida || paraNomear.find(x => x.s.id === foco) || null;
+  const rotuloFoco = nomeada ? nomeada.s.rotulo : (opcoesFoco.find(o => o[0] === foco) || [])[1] || foco;
 
   /* 3) origem e possível IRAS */
   let origem = fx.origem;
@@ -182,7 +246,9 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   let possivelIRAS = false;
   if (origem === 'hospitalar' && foco !== 'sem_dado' && foco !== 'nenhum') {
     /* "já estava na admissão" só faz sentido perto dela: antibiótico começado depois de D14 é hospitalar */
+    const sitioFoco = nomeada ? sitioDaSindromeATB(nomeada.s.id) : '';
     const adm = fx.diaInicio != null && fx.diaInicio > 14 ? anotar('focoNaAdmissao', 'A infecção já estava presente na chegada (D1–D2)?', 'banco', { resposta: 'nao', evidencia: `início em D${fx.diaInicio}: não pode ser da admissão` })
+      : sitioFoco && (fx.gruposAdmissao || []).includes(sitioFoco) ? anotar('focoNaAdmissao', 'A infecção já estava presente na chegada (D1–D2)?', 'banco', { resposta: 'sim', evidencia: `infecção ${sitioFoco} documentada na admissão (dossiê)` })
       : await ia('focoNaAdmissao', PERGUNTAS_FLUXO_ATB.focoNaAdmissao(rotuloFoco));
     if (adm === 'sim') origem = 'comunitária';
     else {
@@ -253,7 +319,8 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   }
   /* 8) via oral */
   if (fx.ivSoAtual && fx.dias >= 3 && !fx.ehUTI) {
-    const vo = await ia('viaOral', PERGUNTAS_FLUXO_ATB.viaOral());
+    const vo = fx.febre24h === true ? anotar('viaOral', 'Estável, afebril e tolerando VO?', 'banco', { resposta: 'nao', evidencia: 'febre nas últimas 24 h (sinais vitais)' })
+      : await ia('viaOral', PERGUNTAS_FLUXO_ATB.viaOral());
     if (vo === 'sim') achar('Parcialmente correto', 'Modificar', 'paciente estável, afebril e tolerando via oral: considerar troca IV→VO (critérios do protocolo)');
   }
   /* 9) função renal */
@@ -284,6 +351,13 @@ function textoDaJanelaATB(evolucoes, vitais, d0, d1, limite) {
   if (!dias.length) return '';
   const cota = Math.floor(max / dias.length);
   return dias.map(L => { const t = L.join('\n'); return t.length > cota ? t.slice(0, cota) + ' […]' : t; }).join('\n');
+}
+
+/* Mensagem de sistema com a JANELA (igual em todas as perguntas do mesmo caso): o Ollama reaproveita
+   o cache do texto já lido e cada pergunta seguinte custa só a geração (03/12/2026). A pergunta vai
+   na mensagem do usuário. */
+function mensagemDaJanela(janela) {
+  return `Você recebe evoluções clínicas de alguns dias de uma internação (texto abaixo). Depois virá UMA pergunta; responda só com base neste texto, em JSON.\n\n=== TEXTO ===\n${janela}`;
 }
 
 /* Prompt e esquema da pergunta de ESCOLHA ao modelo (a de sim/não é a de fluxos-anvisa.js). */
@@ -319,5 +393,5 @@ function votarEscolhaUnica(respostasTexto, opcoes) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SO_IV_ATB, textoDaJanelaATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica };
+  module.exports = { SO_IV_ATB, DROGAS_PROFILAXIA, GATILHOS_JANELA, sitioDaSindromeATB, focoPeloBanco, textoDaJanelaATB, RESPOSTAS_PELO_BANCO, PERGUNTA_IA_PROTOCOLO, PERGUNTAS_FLUXO_ATB, esquemasPelasRespostas, protocolosCandidatos, executarFluxoATB, promptEscolhaUnica, esquemaEscolhaUnica, votarEscolhaUnica, mensagemDaJanela };
 }

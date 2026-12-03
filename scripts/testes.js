@@ -7248,10 +7248,10 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     };
     const R = (re, valor) => ({ re, valor });
     const base = { antibiotico: 'Ceftriaxona', dias: 4, diaInicio: 1, origem: 'comunitária', ehUTI: false, sexo: 'F', atb90: [], internacao90: false, mdr: [], culturas: [], concomitantes: [], cirurgiaRecente: '', irasAberta: '', ivSoAtual: true, ajusteRenal: false };
-    const prof = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 3 }, { a: R(/PROFILAXIA/, 'sim') });
+    const prof = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 3, cirurgiaNoInicio: 'Herniorrafia em 01/12/2026' }, { a: R(/PROFILAXIA/, 'sim') });
     verificar('profilaxia por 3 dias: Incorreto / Suspender, para na 1ª pergunta', prof.avaliacao === 'Incorreto' && prof.recomendacao === 'Suspender' && prof.perguntasIA === 1);
     const semFoco = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'nenhum') });
-    verificar('nenhuma infecção descrita: Incorreto / Suspender, 2 perguntas', semFoco.avaliacao === 'Incorreto' && semFoco.perguntasIA === 2 && semFoco.sindrome === 'nenhuma');
+    verificar('nenhuma infecção descrita: Incorreto / Suspender, 1 pergunta (profilaxia saiu pelo banco)', semFoco.avaliacao === 'Incorreto' && semFoco.perguntasIA === 1 && semFoco.sindrome === 'nenhuma');
     const piel = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
     verificar('pielonefrite comunitária em mulher, ceftriaxona: Correto; sexo e internação pelo banco; ESBL "não" do banco confirmado pelo modelo',
       piel.avaliacao === 'Correto' && piel.protocoloId === 'emergencia-adulto' && piel.caminho.some(c => c.no === 'protocolo:sexo' && c.fonte === 'banco' && c.resposta === 'mulher')
@@ -7283,6 +7283,20 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const neo = await rodar({ ...base, antibiotico: 'Amicacina', diaInicio: 50, origem: 'hospitalar', ehUTI: true, faixa: 'neonatal' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'outro') });
     verificar('neonato na UTI: nenhum protocolo de adulto; "já estava na admissão" não é perguntado depois de D14 (banco responde não)', !neo.protocoloId && neo.caminho.some(c => c.no === 'protocolo' && /faixa neonatal/.test(c.evidencia)) && neo.caminho.find(c => c.no === 'focoNaAdmissao').fonte === 'banco');
     verificar('pergunta da justificativa avisa que a prescrição em si não é motivo', /NÃO é motivo/.test(fl.PERGUNTAS_FLUXO_ATB.justificativa('X')));
+    const profBanco = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 1, cirurgiaNoInicio: 'Herniorrafia em 01/12/2026' }, {});
+    verificar('cefazolina 1 dia com cirurgia no dia: profilaxia pelo banco, Correto, zero perguntas', profBanco.avaliacao === 'Correto' && profBanco.sindrome === 'profilaxia' && profBanco.perguntasIA === 0);
+    const semCir = await rodar({ ...base, antibiotico: 'Ceftriaxona', janelaTexto: 'D1 — evolução: ITU, febril, Tax 38,5. Sem alergias conhecidas. Dieta oral aceita. ' }, { b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('sem cirurgia: profilaxia respondida pelo banco; TFG sem menção na janela → filtro de palavras, modelo não consultado; alergia e VO mencionadas → modelo consultado',
+      semCir.caminho.find(c => c.no === 'profilaxia').fonte === 'banco' && semCir.caminho.find(c => c.no === 'protocolo:tfgBaixa').fonte === 'banco' && /filtro de palavras/.test(semCir.caminho.find(c => c.no === 'protocolo:tfgBaixa').evidencia)
+      && semCir.caminho.find(c => c.no === 'protocolo:alergiaBL').fonte === 'ia' && semCir.caminho.find(c => c.no === 'viaOral').fonte === 'ia', JSON.stringify(semCir.caminho.map(c => c.no + ':' + c.fonte)));
+    const focoBanco = await rodar({ ...base, antibiotico: 'Ceftriaxona', irasAberta: 'IRA-9 (ITU não associada a cateter, em investigação)', sitiosCulturas: ['urinaria'], gruposAdmissao: ['urinaria'], diaInicio: 4, origem: 'hospitalar', janelaTexto: 'x' }, { c: R(/cistite .* ou pielonefrite/, 'pielonefrite') });
+    verificar('foco pelo banco (IRAS de ITU + urocultura → urinário) e "já estava na admissão" pelo dossiê: sem perguntar; comunitária → protocolo da emergência',
+      focoBanco.caminho.find(c => c.no === 'foco').fonte === 'banco' && focoBanco.sindrome === 'urinario' && focoBanco.caminho.find(c => c.no === 'focoNaAdmissao').fonte === 'banco' && focoBanco.origem === 'comunitária' && focoBanco.protocoloId === 'emergencia-adulto');
+    verificar('foco ambíguo (urina + hemocultura) → null; ISC ortopédica pela cirurgia', fl.focoPeloBanco({ sitiosCulturas: ['urinaria', 'corrente sanguinea'] }, []) === null
+      && fl.focoPeloBanco({ irasAberta: 'IRA-1 (ISC incisional profunda, em investigação)', cirurgiaRecente: 'Artroplastia de quadril em 20/11/2026' }, [{ pid: 'isc-pos-operatoria', s: { id: 'isc_ortopedica' } }, { pid: 'isc-pos-operatoria', s: { id: 'isc_urologica' } }]).id === 'isc_ortopedica');
+    const febre = await rodar({ ...base, antibiotico: 'Ceftriaxona', febre24h: true, janelaTexto: 'dieta oral' }, { b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao') });
+    verificar('febre nas últimas 24 h pelos sinais vitais: via oral respondida pelo banco (não)', febre.caminho.find(c => c.no === 'viaOral').fonte === 'banco' && febre.caminho.find(c => c.no === 'viaOral').resposta === 'nao');
+    verificar('mensagem da janela vai primeiro (cache de prefixo)', /=== TEXTO ===\nabc$/.test(fl.mensagemDaJanela('abc')));
     const v = fl.votarEscolhaUnica(['{"valor":"urinario","dia":"D3","trecho":"ITU baixa"}', '{"valor":"urinario","dia":"D3","trecho":""}', '{"valor":"respiratorio","dia":"D3","trecho":"PNM à direita"}'], [['urinario', 'ITU'], ['respiratorio', 'PNM']]);
     verificar('votação de escolha: sem trecho não conta; sem maioria → sem_dado', v.resposta === 'sem_dado' && v.votos.join(',') === 'urinario,sem_dado,respiratorio');
     verificar('esquema JSON da escolha inclui sem_dado', fl.esquemaEscolhaUnica([['a', 'A']]).properties.valor.enum.join(',') === 'a,sem_dado');

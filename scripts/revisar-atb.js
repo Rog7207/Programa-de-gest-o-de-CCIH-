@@ -154,7 +154,12 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
         ivSoAtual: SO_IV.has(droga), ajusteRenal: Boolean(pa.AJUSTE_RENAL[droga]), culturas, concomitantes,
         atb90: (ctx.atb90 || []).filter(x => x !== c.curso.Antibiotico), mdr: (ctx.mdr || []).slice(0, 3).map(m => `${m.germe} (${m.mecanismo}, ${m.data})`),
         internacao90: !!ctx.internacao90, sexo: String(cad.Sexo || '').trim(), cirurgiaRecente: cirRec.join('; '), irasAberta: irasPer.join('; '),
-        faixa: ca.faixaEtaria((c.d.evolucoes || []).map(e => e.texto), [(c.d.setores || []).map(x => x.setor).join(' | '), c.d.setorAtual, c.intern.SetorAtual].filter(Boolean)).faixa };
+        faixa: ca.faixaEtaria((c.d.evolucoes || []).map(e => e.texto), [(c.d.setores || []).map(x => x.setor).join(' | '), c.d.setorAtual, c.intern.SetorAtual].filter(Boolean)).faixa,
+        cirurgiaNoInicio: bancos.cirurgias.cirurgias.filter(x => imp.normalizarProntuario(x.Prontuario) === c.pront && String(x.DataCirurgia).slice(0, 10) >= somaDias(c.curso.inicio, -1) && String(x.DataCirurgia).slice(0, 10) <= somaDias(c.curso.inicio, 1))
+          .map(x => `${x.ProcedimentoNHSN || x.Procedimento} em ${String(x.DataCirurgia).slice(0, 10).split('-').reverse().join('/')}`).join('; '),
+        febre24h: (c.d.vitais || []).some(v => v.dia >= Math.round((Date.parse(c.referencia) - Date.parse(String(c.intern.DataInternacao).slice(0, 10))) / 864e5) && v.alterados.some(a => /febre|Tax (3[89]|4\d)/i.test(a))),
+        gruposAdmissao: ((c.d.infeccaoAdmissao || {}).grupos) || [],
+        sitiosCulturas: [...new Set(culturas.map(x => dossie.grupoSindrome(dossie.sindromeDoMaterial(x.material, ''))).filter(Boolean))] };
       /* dossiê cego e sem palpites; parecer do infectologista limpo também da linha do tempo */
       const cego = dossie.cegarDossie(c.d);
       cego.cursos = (cego.cursos || []).map(x => ({ ...x, parecer: '' }));
@@ -200,6 +205,7 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
     const resumo = [];
     for (const c of casos) {
       const janela = fs.readFileSync(path.join(saida, c.id + '.janela.md'), 'utf-8');
+      const sistema = fl.mensagemDaJanela(janela);
       let n = 0, segundos = 0;
       const hash = t => { let h = 5381; for (const ch of String(t)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
       const perguntar = async (tipo, texto, opcoes) => {
@@ -211,7 +217,7 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
           const arq = path.join(saida, `${c.id}.fluxo.${hash(texto)}.${k}.json`);
           let resp = fs.existsSync(arq) ? { texto: fs.readFileSync(arq, 'utf-8'), segundos: 0 } : null;
           for (let t = 1; t <= 4 && !resp; t++) {
-            try { resp = await chamarModelo(prompt, janela, 3000 + k, formato, 400); fs.writeFileSync(arq, resp.texto); }
+            try { resp = await chamarModelo(sistema, prompt, 3000 + k, formato, 400); fs.writeFileSync(arq, resp.texto); }
             catch (e) { console.log(c.id, `pergunta ${n} tentativa ${t}:`, e.message); await new Promise(r => setTimeout(r, 15000 * t)); }
           }
           if (!resp) break;
@@ -220,7 +226,7 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
         }
         return tipo === 'escolha' ? fl.votarEscolhaUnica(textos, opcoes) : fx.votarPerguntaUnica(textos);
       };
-      const fatos = { ...c.fatos, ivSoAtual: SO_IV.has(pa.drogaCanonicaATB(c.fatos.antibiotico)), culturas: c.fatos.culturas.map(x => ({ ...x, antibiograma: new Map(x.antibiograma) })) };
+      const fatos = { ...c.fatos, janelaTexto: janela, ivSoAtual: SO_IV.has(pa.drogaCanonicaATB(c.fatos.antibiotico)), culturas: c.fatos.culturas.map(x => ({ ...x, antibiograma: new Map(x.antibiograma) })) };
       const t0 = Date.now();
       const dec = await fl.executarFluxoATB(fatos, pa.PROTOCOLOS_ATB, perguntar);
       const seg = Math.round((Date.now() - t0) / 1000);

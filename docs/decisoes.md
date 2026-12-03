@@ -330,3 +330,15 @@ Ollama: perguntas seguintes do mesmo caso custam ~1,5 s); com a janela no sistem
 copiar o trecho. Troca IV→VO e "fora do protocolo sem motivo visível" são dúvidas (a CCIH decide), não
 erros; a manchete é sempre o achado concreto. Foco e origem do fluxograma vão para a avaliação salva
 (Topografia/OrigemInfeccao): base para rever os protocolos e medir resposta às recomendações.
+
+**Análise noturna em lote pelo Drive (03/12/2026, desenho da CCIH).** O hospital não tem Tailscale;
+o consultório tem a GPU. O aplicativo manda ao fim do dia as pendências (IRAS a confirmar com
+fluxograma pronto; cursos de antibiótico da fila) SEM identificação — código opaco por caso, faixa
+clínica (adulto/criança/idoso/gestante) como único dado demográfico, fatos em dias relativos, janela
+de evoluções desidentificada (nome do paciente, assinaturas e nomes antes/depois de títulos, CPF,
+telefone, prontuário, registros profissionais, datas) — e CIFRADAS (AES-256-GCM, chave em ia/chave.txt
+da pasta de dados, copiada à mão para o consultório; nunca no Drive). Transporte: Apps Script da conta
+da CCIH como caixa de correio no Drive (POST envia, GET busca; o script só vê cifra). O consultório
+decifra em memória, roda os fluxogramas e devolve cifrado; nada fica lá. De manhã o aplicativo busca e
+guarda em ia/<ID>.json; os cartões mostram. Conferência automática antes de cifrar recusa pacote com
+identificação. Mesmo assim é dado clínico saindo do hospital: só com o de acordo da direção/TI.

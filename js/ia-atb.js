@@ -133,7 +133,14 @@ function relatorioATBNaTela(rel) {
 
 /* Área com o botão e o relatório, para o cartão do curso. Só no modo servidor. */
 function areaAnaliseATB(curso) {
-  if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) return null;
+  if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) {
+    const saidaLote = el('div', {});
+    analiseIAGuardada(_chaveCursoIA(curso)).then(rel => {
+      if (rel) { curso._ia = rel; saidaLote.replaceChildren(relatorioATBNaTela(rel)); }
+      else if (typeof iaLote !== 'undefined') iaLote.config().then(cfg => { if (iaLoteConfigurada(cfg)) saidaLote.replaceChildren(el('p', { class: 'texto-suave' }, '🤖 Sem análise de IA ainda: entra no próximo envio da análise noturna (Configurações).')); });
+    });
+    return saidaLote;
+  }
   const saida = el('div', {});
   const estado = el('span', { class: 'texto-suave', style: 'margin-left:8px' });
   const botao = el('button', { class: 'botao-secundario', onclick: async (e) => {

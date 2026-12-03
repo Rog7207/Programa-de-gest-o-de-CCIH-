@@ -65,7 +65,126 @@ function _noOutraCausa(simFim, naoProximo) {
     sim: simFim, nao: naoProximo, sem_dado: naoProximo };
 }
 
+/* ---- Pneumonia / PAV / traqueobronquite (NT 03/2026, Quadros 25 e 27) ----
+   Dois contadores com parada antecipada: o sistêmico (febre, leucócitos, consciência ≥ 70 a) para
+   quando acha 1; o respiratório (secreção, dispneia/tosse, ausculta, troca gasosa) quando acha 2.
+   ≤ 1 ano e neonatal: troca gasosa obrigatória + 3 de 7. Imagem nova é obrigatória para pneumonia/
+   PAV; SEM imagem compatível, o caso vira TRAQUEOBRONQUITE se há cultura respiratória positiva e
+   ≥ 2 sinais (critério do manual Anvisa 2017 / NHSN para infecção do trato respiratório inferior
+   exceto pneumonia — A VALIDAR pela CCIH, que ainda não fixou o critério). A hierarquia da CCIH
+   vale nos dois sentidos: suspeita de traqueobronquite que fecha pneumonia é reclassificada para
+   cima; suspeita de PAV sem imagem, para baixo. */
+const _ehPed1a = ctx => ['lactente', 'neonatal'].includes(ctx.faixa);
+const _ate70 = ctx => { const m = /(\d{2,3}) anos/.exec(ctx.faixaFonte || ctx.faixaTexto || ''); return m && Number(m[1]) >= 70; };
+const _cont = (ctx, grupo) => (ctx._contagens || (ctx._contagens = {}))[grupo] || (ctx._contagens[grupo] = { sim: 0, nao: 0, semDado: 0 });
+/* nó "contador": depois de cada sinal, decide se já dá para parar */
+const _noConta = (grupo, precisa, total, proximoSinal, seCompleto, seImpossivel) => ({
+  pergunta: `${grupo === 'sist' ? 'Sinais sistêmicos' : grupo === 'resp' ? 'Sinais respiratórios' : 'Sinais (≤ 1 ano / neonatal)'}: já fechou?`, fonte: 'banco',
+  avaliar: ctx => {
+    const c = _cont(ctx, grupo);
+    const ev = `${c.sim} presente(s), ${c.nao} ausente(s), ${c.semDado} sem dado — precisa de ${precisa} de ${total}`;
+    if (c.sim >= precisa) return { resposta: 'sim', evidencia: ev };
+    const restantes = total - c.sim - c.nao - c.semDado;
+    if (c.sim + restantes + c.semDado < precisa) return { resposta: 'nao', evidencia: ev + ' — já não fecha' };
+    if (restantes === 0) return { resposta: 'sem_dado', evidencia: ev + (c.sim + c.semDado >= precisa ? ' — poderia fechar com o que falta' : '') };
+    return { resposta: 'proximo', evidencia: ev };
+  },
+  sim: seCompleto, nao: seImpossivel, sem_dado: 'incertoSinais', proximo: proximoSinal
+});
+function _respiratorio() {
+  const G = {
+    febre: [/febr|febril|tax\b|temperat|3[89][,.]\d|hipoterm/i, 'Febre (temperatura > 38 °C)', 'O paciente teve febre (temperatura > 38 °C) nesses dias? Para criança ≤ 1 ano vale também hipotermia (< 36 °C).'],
+    leuco: [/leuc|hemograma|bastonet|desvio/i, 'Leucopenia (< 4.000) ou leucocitose (> 12.000)', 'O hemograma mostrou leucopenia (< 4.000) ou leucocitose (> 12.000; em criança ≤ 14 anos ≥ 15.000 com desvio à esquerda) nesses dias? Cite o valor.'],
+    consc: [/consci|sonol|rebaix|confus|delir|glasgow|agita|torpor/i, 'Alteração do nível de consciência sem outra causa (≥ 70 anos)', 'Houve alteração nova do nível de consciência (sonolência, confusão, rebaixamento) sem outra causa aparente nesses dias?'],
+    secrecao: [/secre|aspira|purul|escarro|expector/i, 'Secreção purulenta nova / mudança / aumento da secreção ou da aspiração', 'Surgiu secreção respiratória purulenta, ou mudou a característica (cor, consistência, odor, quantidade), ou aumentou a secreção ou a necessidade de aspiração nesses dias?'],
+    dispneia: [/dispn|taquipn|apneia|tosse|\bFR\b|tiragem|gem[eê]ncia|desconforto resp|esfor[cç]o resp/i, 'Apneia, taquipneia, dispneia, tiragem ou tosse (novo ou agravado)', 'Houve apneia, taquipneia, dispneia, tiragem/batimento de asa de nariz ou tosse, novos ou com agravamento, nesses dias?'],
+    ausculta: [/ausculta|sibil|ronc|esterto|crepit|\bMV\b|murm[uú]rio/i, 'Ausculta com sibilos, roncos ou estertores (novo ou agravado)', 'A ausculta pulmonar mostrou sibilos, roncos ou estertores, novos ou com agravamento, nesses dias?'],
+    troca: [/satur|spo2|fio2|peep|dessat|\bO2\b|oxig|par[aâ]metro|ventilat|cateter nasal|m[aá]scara/i, 'Piora da troca gasosa por ≥ 2 dias (dessaturação, mais O₂, mais parâmetros)', 'Houve piora da troca gasosa por pelo menos 2 dias: dessaturação, aumento da demanda de oxigênio ou dos parâmetros ventilatórios, nesses dias?'],
+    fc: [/bradic|taquic|\bFC\b|bpm/i, 'Bradicardia (< 100) ou taquicardia (> 170; RN > 160)', 'Houve bradicardia (< 100 bpm) ou taquicardia (> 170 bpm; em recém-nascido > 160) nesses dias?']
+  };
+  const sinal = (grupo, id, proximo) => ({ pergunta: G[id][1], fonte: 'ia', gatilho: G[id][0], perguntaIA: () => G[id][2], _grupo: grupo,
+    sim: proximo, nao: proximo, sem_dado: proximo });
+  const fimPneumonia = { fim: 'confirmar', motivo: 'pneumonia' };
+  return {
+    rotulo: 'Pneumonia / PAV / traqueobronquite (NT 03/2026)',
+    inicio: 'pir',
+    aoResponder: (ctx, id, resposta, no) => { if (no._grupo) { const c = _cont(ctx, no._grupo); if (resposta === 'sim') c.sim++; else if (resposta === 'nao') c.nao++; else c.semDado++; } },
+    nos: {
+      pir: _noPIR('admissao'),
+      admissao: _noAdmissao('faixa'),
+      faixa: { pergunta: 'Faixa etária conhecida?', fonte: 'banco',
+        avaliar: ctx => ctx.faixa === 'pediatrica_sem_idade' ? { resposta: 'nao', evidencia: 'pediátrica sem idade: os critérios mudam com a idade' } : { resposta: 'sim', evidencia: ctx.faixaTexto || ctx.faixa },
+        sim: 'vm', nao: _fimF('incerto', 'idade não informada (os critérios mudam com a idade) — a CCIH decide') },
+      vm: { pergunta: 'Ventilação mecânica há mais de 2 dias na data do evento (ou retirada na véspera)?', fonte: 'banco',
+        avaliar: ctx => ctx.vm || { resposta: 'sem_dado', evidencia: 'sem registro de dispositivo' },
+        sim: 'imagem', nao: 'imagem', sem_dado: 'vmIA' },
+      vmIA: { pergunta: 'Ventilação mecânica há mais de 2 dias (pelas evoluções)?', fonte: 'ia', gatilho: /\bVM\b|\bTOT\b|ventila|intuba|traqueost|\bTQT\b|extuba|peep|fio2/i,
+        perguntaIA: () => 'O paciente estava em ventilação mecânica invasiva (tubo orotraqueal ou traqueostomia em ventilador) há mais de 2 dias nesses dias, ou foi extubado na véspera?',
+        sim: 'imagem', nao: 'imagem', sem_dado: 'imagem' },
+      imagem: { pergunta: 'Imagem (RX/TC/US de tórax) com infiltrado, consolidação, cavitação ou pneumatocele novo, persistente ou progressivo?', fonte: 'ia',
+        gatilho: /\bRX\b|raio|radiograf|tomograf|\bTC\b|ultrass|infiltr|consolid|opacid|opacif|cavita|pneumatocele|velament|imagem|torax|tórax/i,
+        perguntaIA: () => 'Há laudo ou descrição de exame de imagem do tórax (raio-X, tomografia, ultrassom) com infiltrado, opacificação/consolidação, cavitação ou pneumatocele NOVO, persistente ou progressivo nesses dias? Responda "ausente" se a imagem descrita NÃO tem esses achados.',
+        sim: 'doencaBase', nao: 'tbCultura', sem_dado: 'tbCultura' },
+      doencaBase: { pergunta: 'Doença pulmonar ou cardíaca de base (DPOC, SDRA, displasia, edema pulmonar)?', fonte: 'ia', gatilho: /dpoc|sdra|displasia|edema pulm|\bICC\b|insufici[eê]ncia card|fibrose|enfisema|bronquiect/i,
+        perguntaIA: () => 'O paciente tem doença pulmonar ou cardíaca de base descrita (DPOC, SDRA, displasia broncopulmonar, edema pulmonar, insuficiência cardíaca)?',
+        sim: 'imagensSeriadas', nao: 'inicioSinais', sem_dado: 'inicioSinais' },
+      imagensSeriadas: { pergunta: 'Com doença de base: 2 ou mais imagens seriadas com o achado?', fonte: 'ia', gatilho: /\bRX\b|raio|radiograf|tomograf|\bTC\b|imagem/i,
+        perguntaIA: () => 'Com doença pulmonar/cardíaca de base, há DOIS ou mais exames de imagem do tórax, em dias diferentes, mostrando o infiltrado/consolidação novo ou progressivo?',
+        sim: 'inicioSinais', nao: _fimF('incerto', 'doença de base: a NT exige 2 imagens seriadas com o achado — a CCIH confere'), sem_dado: _fimF('incerto', 'doença de base: a NT exige 2 imagens seriadas (não documentado) — a CCIH confere') },
+      inicioSinais: { pergunta: 'Qual critério pela faixa?', fonte: 'banco', avaliar: ctx => ({ resposta: _ehPed1a(ctx) ? 'sim' : 'nao', evidencia: _ehPed1a(ctx) ? 'criança ≤ 1 ano / neonatal: troca gasosa obrigatória + 3 de 7' : '> 1 ano: ≥ 1 sistêmico + ≥ 2 respiratórios' }),
+        sim: 'pedTroca', nao: 'sFebre' },
+      /* > 1 ano: sistêmicos (para em 1) */
+      sFebre: sinal('sist', 'febre', 'sConta1'), sConta1: _noConta('sist', 1, 3, 'sLeuco', 'rSecrecao', 'rSecrecaoSemSist'),
+      sLeuco: sinal('sist', 'leuco', 'sConta2'), sConta2: _noConta('sist', 1, 3, 'sConsc', 'rSecrecao', 'rSecrecaoSemSist'),
+      sConsc: { ...sinal('sist', 'consc', 'sConta3'), gatilho: /consci|sonol|rebaix|confus|delir|glasgow|agita|torpor/i,
+        perguntaIA: () => G.consc[2], pergunta: ctx => _ate70(ctx) ? G.consc[1] : 'Alteração de consciência (só conta com ≥ 70 anos; idade não confirmada)' },
+      sConta3: _noConta('sist', 1, 3, 'rSecrecao', 'rSecrecao', 'rSecrecaoSemSist'),
+      /* respiratórios (para em 2) — "SemSist" = sem sinal sistêmico fechado: o caminho só serve à traqueobronquite */
+      rSecrecao: sinal('resp', 'secrecao', 'rConta1'), rConta1: _noConta('resp', 2, 4, 'rDispneia', 'fechaPneumonia', 'descartaSinais'),
+      rDispneia: sinal('resp', 'dispneia', 'rConta2'), rConta2: _noConta('resp', 2, 4, 'rAusculta', 'fechaPneumonia', 'descartaSinais'),
+      rAusculta: sinal('resp', 'ausculta', 'rConta3'), rConta3: _noConta('resp', 2, 4, 'rTroca', 'fechaPneumonia', 'descartaSinais'),
+      rTroca: sinal('resp', 'troca', 'rConta4'), rConta4: _noConta('resp', 2, 4, 'fechaPneumonia', 'fechaPneumonia', 'descartaSinais'),
+      rSecrecaoSemSist: { pergunta: 'Sem sinal sistêmico: não é pneumonia/PAV', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'nenhum sinal sistêmico presente' }), sim: 'descartaSinais' },
+      fechaPneumonia: { pergunta: 'Sinais sistêmico e respiratórios completos com imagem nova', fonte: 'banco',
+        avaliar: ctx => ({ resposta: ctx.respostas.vm === 'sim' || ctx.respostas.vmIA === 'sim' ? 'sim' : 'nao', evidencia: _cont(ctx, 'sist').sim + ' sistêmico(s) + ' + _cont(ctx, 'resp').sim + ' respiratório(s)' }),
+        sim: _fimF('confirmar', 'PAV (pneumonia associada à ventilação mecânica)'), nao: _fimF('confirmar', 'pneumonia não associada à VM') },
+      descartaSinais: { pergunta: 'Sinais clínicos exigidos ausentes', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'não preenche critério de pneumonia/PAV' }), sim: 'tbCultura' },
+      incertoSinais: { pergunta: 'Sinais sem dado suficiente', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'faltam sinais documentados' }), sim: _fimF('incerto', 'imagem compatível, mas faltam sinais documentados na janela') },
+      /* ≤ 1 ano / neonatal: troca gasosa obrigatória + 3 de 7 */
+      pedTroca: { ...sinal('ped', 'troca', 'pedTrocaConf') },
+      pedTrocaConf: { pergunta: 'Troca gasosa (obrigatória)', fonte: 'banco', avaliar: ctx => ({ resposta: ctx.respostas.pedTroca, evidencia: 'obrigatória nesta faixa' }),
+        sim: 'pFebre', nao: _fimF('descartar', 'não preenche critério (sem piora da troca gasosa)', 'Colonização'), sem_dado: _fimF('incerto', 'piora da troca gasosa não documentada (obrigatória ≤ 1 ano)') },
+      pFebre: sinal('ped', 'febre', 'pConta1'), pConta1: _noConta('ped', 3, 7, 'pLeuco', 'fechaPneumonia', 'descartaSinais'),
+      pLeuco: sinal('ped', 'leuco', 'pConta2'), pConta2: _noConta('ped', 3, 7, 'pSecrecao', 'fechaPneumonia', 'descartaSinais'),
+      pSecrecao: sinal('ped', 'secrecao', 'pConta3'), pConta3: _noConta('ped', 3, 7, 'pDispneia', 'fechaPneumonia', 'descartaSinais'),
+      pDispneia: sinal('ped', 'dispneia', 'pConta4'), pConta4: _noConta('ped', 3, 7, 'pAusculta', 'fechaPneumonia', 'descartaSinais'),
+      pAusculta: sinal('ped', 'ausculta', 'pConta5'), pConta5: _noConta('ped', 3, 7, 'pTosse', 'fechaPneumonia', 'descartaSinais'),
+      pTosse: { ...sinal('ped', 'dispneia', 'pConta6'), pergunta: 'Tosse (novo ou agravado)', gatilho: /tosse/i, perguntaIA: () => 'Houve tosse nova ou com agravamento nesses dias?' },
+      pConta6: _noConta('ped', 3, 7, 'pFc', 'fechaPneumonia', 'descartaSinais'),
+      pFc: sinal('ped', 'fc', 'pConta7'), pConta7: _noConta('ped', 3, 7, 'fechaPneumonia', 'fechaPneumonia', 'descartaSinais'),
+      /* traqueobronquite (sem imagem compatível): cultura respiratória + ≥ 2 sinais — A VALIDAR pela CCIH */
+      tbCultura: { pergunta: 'Cultura de secreção respiratória positiva (aspirado traqueal, LBA, escarro) ligada à suspeita?', fonte: 'banco',
+        avaliar: ctx => ctx.culturaRespiratoria ? { resposta: 'sim', evidencia: ctx.culturaRespiratoria } : { resposta: 'nao', evidencia: 'nenhuma cultura respiratória positiva' },
+        sim: 'tbSinais', nao: _fimF('descartar', 'não preenche critério de pneumonia/PAV e sem cultura respiratória para traqueobronquite', 'Colonização') },
+      tbSinais: { pergunta: 'Traqueobronquite: ≥ 2 de febre, tosse, secreção nova/aumentada, roncos/sibilos (critério Anvisa 2017 — a validar)', fonte: 'banco',
+        avaliar: ctx => { const r = ctx.respostas; const sim = ['sFebre', 'pFebre', 'rSecrecao', 'pSecrecao', 'rDispneia', 'pDispneia', 'pTosse', 'rAusculta', 'pAusculta'].filter(k => r[k] === 'sim').length;
+          /* o que já foi perguntado antes (pneumonia) entra na conta da traqueobronquite sem repetir */
+          const c = _cont(ctx, 'tb'); c.sim = 0; c.nao = 0; c.semDado = 0;   /* os nós tb* recontam (reaproveitando respostas anteriores) */
+          return { resposta: sim >= 2 ? 'sim' : 'proximo', evidencia: `${sim} sinal(is) já apurado(s)` }; },
+        sim: _fimF('confirmar', 'traqueobronquite (sem imagem de pneumonia; cultura respiratória + ≥ 2 sinais — critério a validar pela CCIH)'), proximo: 'tbFebre' },
+      tbFebre: { ...sinal('tb', 'febre', 'tbConta1'), reusa: ['sFebre', 'pFebre'] }, tbConta1: _noConta('tb', 2, 4, 'tbSecrecao', 'fechaTb', 'descartaTb'),
+      tbSecrecao: { ...sinal('tb', 'secrecao', 'tbConta2'), reusa: ['rSecrecao', 'pSecrecao'] }, tbConta2: _noConta('tb', 2, 4, 'tbTosse', 'fechaTb', 'descartaTb'),
+      tbTosse: { ...sinal('tb', 'dispneia', 'tbConta3'), pergunta: 'Tosse (novo ou agravado)', gatilho: /tosse/i, perguntaIA: () => 'Houve tosse nova ou com agravamento nesses dias?', reusa: ['pTosse'] },
+      tbConta3: _noConta('tb', 2, 4, 'tbAusculta', 'fechaTb', 'descartaTb'),
+      tbAusculta: { ...sinal('tb', 'ausculta', 'tbConta4'), reusa: ['rAusculta', 'pAusculta'] }, tbConta4: _noConta('tb', 2, 4, 'fechaTb', 'fechaTb', 'descartaTb'),
+      fechaTb: { pergunta: 'Traqueobronquite fechada', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'cultura respiratória + ≥ 2 sinais' }), sim: _fimF('confirmar', 'traqueobronquite (sem imagem de pneumonia; cultura respiratória + ≥ 2 sinais — critério a validar pela CCIH)') },
+      descartaTb: { pergunta: 'Traqueobronquite não fechou', fonte: 'banco', avaliar: () => ({ resposta: 'sim', evidencia: 'menos de 2 sinais' }), sim: _fimF('descartar', 'não preenche critério (cultura respiratória sem sinais): colonização', 'Colonização') }
+    }
+  };
+}
+
 const FLUXOS_ANVISA = {
+  respiratoria: _respiratorio(),
   ipcs: {
     rotulo: 'IPCS — infecção primária de corrente sanguínea (NT 03/2026)',
     inicio: 'pir',
@@ -196,7 +315,12 @@ function fatosDoFluxo(base, agente, culturas, linhas, aux) {
     urocultura: aux.ehUrina(agente.material) ? { positiva: !!agente.microrganismo, contagem: agente.contagem != null ? agente.contagem : null,
       especies: new Set([g].concat(pos.filter(c => aux.ehUrina(c.material) && c.dia === agente.dia).map(c => _germeF(c.microrganismo)))).size } : null,
     cvc: dispositivoNoEvento(linhas, 'cateter venoso central', diaEvento),
-    svd: dispositivoNoEvento(linhas, 'sonda vesical de demora', diaEvento)
+    svd: dispositivoNoEvento(linhas, 'sonda vesical de demora', diaEvento),
+    vm: (() => { const a = dispositivoNoEvento(linhas, 'ventilação mecânica (tubo orotraqueal)', diaEvento); if (a.resposta !== 'sem_dado') return a; const b = dispositivoNoEvento(linhas, 'traqueostomia', diaEvento); return b.resposta === 'sim' ? b : a; })(),
+    /* cultura respiratória positiva ligada à suspeita (o agente) ou na janela D−3..D+3 */
+    culturaRespiratoria: (() => { const resp = c => /traqueal|escarro|broncoalveolar|\bLBA\b|aspirado|pleural|secre[cç][aã]o (traqueal|respirat)/i.test(String(c.material || '') + ' ' + String(c.sitio || ''));
+      const lista = (agente.microrganismo && resp(agente) ? [agente] : []).concat(pos.filter(c => resp(c) && diaEvento != null && Math.abs(c.dia - diaEvento) <= 3));
+      return lista.length ? lista.map(c => `${c.microrganismo} em ${c.material} (D${c.dia})`).join('; ') : ''; })()
   };
 }
 /* Chegada ao hospital: o atendimento da emergência pode ser separado do da internação. Vale a
@@ -266,7 +390,13 @@ async function executarFluxo(fluxo, ctx, perguntarIA) {
     const no = fluxo.nos[id];
     if (!no) return { decisao: 'incerto', motivo: `nó ${id} inexistente no fluxograma`, caminho, perguntasIA };
     let r;
-    if (no.fonte === 'ia') {
+    let fonte = no.fonte;
+    const jaRespondido = no.fonte === 'ia' && (no.reusa || []).find(k => c.respostas[k] !== undefined);
+    if (jaRespondido) { r = { resposta: c.respostas[jaRespondido], evidencia: `já respondido em "${jaRespondido}"` }; fonte = 'banco'; }
+    else if (no.fonte === 'ia' && no.gatilho && typeof c.janelaTexto === 'string' && !no.gatilho.test(c.janelaTexto)) {
+      /* filtro de palavras (03/12/2026): a janela não menciona o assunto → o modelo não é chamado */
+      r = { resposta: 'sem_dado', evidencia: 'a janela não menciona o assunto (filtro de palavras) — modelo não consultado' }; fonte = 'banco';
+    } else if (no.fonte === 'ia') {
       perguntasIA++;
       r = await perguntarIA(no.perguntaIA(c), c, { unanime: !!no.unanime });
       if (no.unanime && r.resposta === 'sim' && r.votos && r.votos.some(v => v !== 'presente')) r = { ...r, resposta: 'sem_dado', evidencia: 'sem unanimidade: ' + (r.evidencia || '') };
@@ -274,7 +404,8 @@ async function executarFluxo(fluxo, ctx, perguntarIA) {
     else r = no.avaliar(c);
     const resposta = r.resposta || 'sem_dado';
     c.respostas[id] = resposta;
-    caminho.push({ no: id, pergunta: typeof no.pergunta === 'function' ? no.pergunta(c) : no.pergunta, fonte: no.fonte, resposta, evidencia: r.evidencia || '', votos: r.votos || null });
+    if (typeof fluxo.aoResponder === 'function') fluxo.aoResponder(c, id, resposta, no);
+    caminho.push({ no: id, pergunta: typeof no.pergunta === 'function' ? no.pergunta(c) : no.pergunta, fonte, resposta, evidencia: r.evidencia || '', votos: r.votos || null });
     const prox = no[resposta] !== undefined ? no[resposta] : (no.sem_dado !== undefined ? no.sem_dado : no.nao);
     if (prox && typeof prox === 'object') {
       const vinculo = prox.cultura === 'IRAS' && resposta === 'sim' && id === 'pir' && c.infeccaoAnterior ? c.infeccaoAnterior.id : '';

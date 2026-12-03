@@ -15,9 +15,14 @@ async function _bancosParaIA(atendimento) {
   const nomes = ['pacientes', 'culturas', 'antibioticos', 'cirurgias', 'dispositivos', 'uti', 'iras', 'isolamentos', 'sepse', 'evolucoes', 'denominadores'];
   const lidos = await Promise.all(nomes.map(n => lerBanco(n).catch(() => ({}))));
   const b = Object.fromEntries(nomes.map((n, i) => [n, lidos[i]]));
-  /* o histórico de evoluções é grande: só o do atendimento */
-  const r = await fetch(`/api/tabelas/evolucoes_historico/evolucoes?Atendimento=${encodeURIComponent(atendimento)}&limite=20000`);
-  b.evolucoes_historico = { evolucoes: r.ok ? await r.json() : [] };
+  /* o histórico de evoluções é grande: só o do atendimento (pela API no servidor; filtrado aqui no modo Excel) */
+  if (typeof window !== 'undefined' && window.CCIH_SERVIDOR) {
+    const r = await fetch(`/api/tabelas/evolucoes_historico/evolucoes?Atendimento=${encodeURIComponent(atendimento)}&limite=20000`);
+    b.evolucoes_historico = { evolucoes: r.ok ? await r.json() : [] };
+  } else {
+    const h = await lerBanco('evolucoes_historico').catch(() => ({ evolucoes: [] }));
+    b.evolucoes_historico = { evolucoes: (h.evolucoes || []).filter(e => normalizarProntuario(e.Atendimento) === normalizarProntuario(atendimento)) };
+  }
   return b;
 }
 
@@ -163,6 +168,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
   const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
     { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
   const janela = textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento);
+  ctx.janelaTexto = janela;   /* filtro de palavras dos nós do fluxograma */
   const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let segundos = 0, n = 0;
   const perguntarIA = async (pergunta, _ctx, opPergunta) => {
@@ -274,9 +280,18 @@ function relatorioIANaTela(rel) {
       'Sugestão da IA local, para apoiar a segunda análise — a decisão é da equipe. "Sem dado" quer dizer que o dossiê não trouxe a informação (não que ela não exista no prontuário).'));
 }
 
-/* Área com o botão e o relatório, para o cartão de segunda análise. Só no modo servidor. */
+/* Área com o botão e o relatório, para o cartão de segunda análise. Botão só no modo servidor;
+   no modo Excel mostra a análise que a rodada noturna trouxe (ia/<ID>.json) e avisa o que falta. */
 function areaAnaliseIA(caso) {
-  if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) return null;
+  const servidor = typeof window !== 'undefined' && !!window.CCIH_SERVIDOR;
+  if (!servidor) {
+    const saidaLote = el('div', {});
+    analiseIAGuardada(caso.ID_IRAS).then(rel => {
+      if (rel) saidaLote.replaceChildren(relatorioIANaTela(rel));
+      else if (typeof iaLote !== 'undefined') iaLote.config().then(cfg => { if (iaLoteConfigurada(cfg)) saidaLote.replaceChildren(el('p', { class: 'texto-suave' }, '🤖 Sem análise de IA ainda: entra no próximo envio da análise noturna (Configurações).')); });
+    });
+    return saidaLote;
+  }
   const saida = el('div', {});
   const estado = el('span', { class: 'texto-suave', style: 'margin-left:8px' });
   const botao = el('button', { class: 'botao-secundario', onclick: async (e) => {

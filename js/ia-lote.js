@@ -13,7 +13,12 @@ const IA_LOTE_VERSAO = 1;
 
 const _subtle = () => (typeof crypto !== 'undefined' && crypto.subtle) ? crypto.subtle : require('crypto').webcrypto.subtle;
 const _randomBytes = n => { const b = new Uint8Array(n); (typeof crypto !== 'undefined' && crypto.getRandomValues ? crypto : require('crypto').webcrypto).getRandomValues(b); return b; };
-const _b64 = bytes => typeof Buffer !== 'undefined' ? Buffer.from(bytes).toString('base64') : btoa(String.fromCharCode(...bytes));
+/* no navegador, em pedaços: String.fromCharCode(...bytes) estoura a pilha com pacotes grandes */
+const _b64 = bytes => {
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+  let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(s);
+};
 const _deB64 = s => typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(s), 'base64')) : Uint8Array.from(atob(String(s)), c => c.charCodeAt(0));
 
 /* Chave nova (32 bytes, base64) — gerada uma vez, guardada em ia/chave.txt na pasta de dados do
@@ -54,7 +59,7 @@ async function codigoDoCaso(sal, id) {
 const CAMPOS_FATOS_PERMITIDOS = new Set(['faixa', 'faixaFonte', 'faixaTexto', 'cirurgiaNoPrazo', 'cirurgiaDescricao', 'diaCultura', 'diaEvento', 'diaDesdeChegada', 'chegadaOrigem', 'altaAnterior',
   'agenteNaHemocultura', 'agenteContaminante', 'agente', 'infeccaoAnterior', 'topografiaAtual', 'culturaMesmoSitioD1D2', 'hemoculturasMesmoGerme', 'outroSitioMesmoGerme', 'urocultura', 'cvc', 'svd', 'agravamento',
   'antibiotico', 'dias', 'diaInicio', 'origem', 'ehUTI', 'setor', 'ivSoAtual', 'ajusteRenal', 'culturas', 'concomitantes', 'atb90', 'mdr', 'internacao90', 'sexo', 'cirurgiaRecente', 'irasAberta',
-  'cirurgiaNoInicio', 'febre24h', 'gruposAdmissao', 'sitiosCulturas', 'gestante', 'idoso']);
+  'cirurgiaNoInicio', 'febre24h', 'gruposAdmissao', 'sitiosCulturas', 'gestante', 'idoso', 'vm', 'culturaRespiratoria', 'faixaFonte']);
 function fatosParaOLote(fatos) {
   const saida = {};
   for (const [k, v] of Object.entries(fatos || {})) {

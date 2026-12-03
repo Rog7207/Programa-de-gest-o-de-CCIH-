@@ -85,3 +85,21 @@ Importação completa (17 bancos, 55 tabelas, 196 MB): 9 s.
 2. Gravação por linha nas telas que mais travam (avaliação de cultura, pós-alta, antibióticos).
 3. Rodar num computador da CCIH; acesso pela rede interna (hoje só 127.0.0.1), com usuário.
 4. Exportação de volta para Excel (backup legível e plano B).
+
+## Análise noturna em lote pelo Drive (03/12/2026)
+
+Para o hospital usar a IA sem Tailscale: o aplicativo (Configurações → "🤖 Análise noturna por
+IA") envia ao fim do dia as suspeitas de IRAS a confirmar (IPCS, ITU) e os cursos de antibiótico da
+fila, SEM identificação e CIFRADOS (AES-256-GCM), por POST ao Apps Script
+`scripts/apps-script-ia-lote.gs` (caixa de correio numa pasta do Drive da CCIH — o script só guarda
+cifra, não tem a chave). Aqui no consultório:
+
+```bash
+cp servidor/ia-lote.env.exemplo servidor/dados/ia-lote.env   # preencher URL, segredo e chave
+node servidor/ia-lote.js            # roda uma vez: baixa, decifra em memória, analisa, devolve cifrado, apaga
+node servidor/ia-lote.js --vigiar   # fica no ar e roda todo dia na hora de IA_LOTE_HORA
+```
+
+Nada é gravado aqui (só o log com códigos opacos e tempos). De manhã, no hospital, "Buscar
+respostas" traz as análises para os cartões. Testado ponta a ponta com uma caixa de correio falsa
+local (44 casos: 24 IRAS, 20 antibióticos; pacote de 824 KB).

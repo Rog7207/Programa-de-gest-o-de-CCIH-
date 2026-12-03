@@ -10,7 +10,7 @@
 const _semAcentoD = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /* Partículas que não identificam ninguém: ficam fora da lista de tokens do nome. */
-const _PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della', 'van', 'von', 'la', 'le']);
+const _PARTICULAS_NOME = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della', 'van', 'von', 'la', 'le']);
 /* títulos sem distinguir maiúsculas (o resto da expressão distingue, para só apagar nomes
    capitalizados e não o texto clínico que vem depois do título) */
 const _ci = str => str.replace(/[a-z]/g, ch => `[${ch.toUpperCase()}${ch}]`);
@@ -25,7 +25,7 @@ function desidentificarTexto(texto, opcoes) {
   const op = opcoes || {};
   let t = String(texto || '');
   /* 1) nome do paciente, token a token (com e sem acento) */
-  const tokens = String(op.nomePaciente || '').split(/\s+/).map(x => x.trim()).filter(x => x.length >= 3 && !_PARTICULAS.has(x.toLowerCase()));
+  const tokens = String(op.nomePaciente || '').split(/\s+/).map(x => x.trim()).filter(x => x.length >= 3 && !_PARTICULAS_NOME.has(x.toLowerCase()));
   for (const tk of tokens) {
     const semAc = _semAcentoD(tk);
     const padrao = [...semAc].map(ch => /[a-z]/i.test(ch) ? `[${ch}${_acentos(ch)}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
@@ -34,6 +34,10 @@ function desidentificarTexto(texto, opcoes) {
   /* 2) nome depois de título profissional: até 5 palavras capitalizadas (ou em CAIXA ALTA) */
   t = t.replace(new RegExp(`(^|[^A-Za-zÀ-ú])(${TITULOS_RE})(\\.?)\\s*[:\\-]?\\s+((?:[A-ZÀ-Ú][a-zà-ú]+|[A-ZÀ-Ú]{2,})(?:\\s+(?:de|da|do|das|dos|e|[A-ZÀ-Ú][a-zà-ú]+|[A-ZÀ-Ú]{2,})){0,5})`, 'g'),
     (m, antes, titulo, ponto) => `${antes}${titulo}${ponto} [NOME]`);
+  /* nome ANTES do papel: "Gabriel Fischer Staff", "Fulana de Tal R2", "Beltrano Médico", "Sicrana CRM 12345" */
+  t = t.replace(/(^|[^A-Za-zÀ-ú\]])((?:[A-ZÀ-Ú][a-zà-ú]{2,})(?:\s+(?:de|da|do|das|dos|e|[A-ZÀ-Ú][a-zà-ú]{2,})){1,4})(?=\s*[,\-–]?\s*(?:Staff|STAFF|CRM|COREN|CREFITO|CRN|CRF|Residente|R[1-6]\b|M[eé]dic[oa]\b|Enfermeir[oa]\b|Preceptor|Acad[eê]mic|Fisioterapeuta|Nutricionista|Farmac[eê]utic|Psic[oó]log|Plantonista)\b)/g, '$1[NOME]');
+  /* número de registro profissional */
+  t = t.replace(/\b(CRM|COREN|CREFITO|CRN|CRF|CRP)(?:[\s\-\/]*[A-Z]{2})?\s*[:\-]?\s*\d{3,7}\b/g, '$1 [N]');
   /* "Médico responsável: Fulano de Tal", "Assinado por Fulano" */
   t = t.replace(/((?:m[eé]dic[oa]|respons[aá]vel|assinad[oa] por|evolu[cç][aã]o por|autor|avaliador)\s*[:\-]\s*)((?:[A-ZÀ-Ú][a-zà-ú]+|[A-ZÀ-Ú]{2,})(?:\s+(?:de|da|do|das|dos|e|[A-ZÀ-Ú][a-zà-ú]+|[A-ZÀ-Ú]{2,})){0,5})/g, '$1[NOME]');
   /* 3) identificadores */

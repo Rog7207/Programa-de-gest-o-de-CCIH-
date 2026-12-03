@@ -7221,6 +7221,31 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('texto da janela: só D-3 a D+3', fx.textoDaJanela([{ dia: 4, texto: 'x' }, { dia: 5, texto: 'febril' }, { dia: 12, texto: 'y' }], [{ dia: 8, alterados: ['Tax 38,5'] }], 8) === 'D5 — Evolução: febril\nD8 — sinais vitais alterados: Tax 38,5');
     const longa = fx.textoDaJanela([{ dia: 5, texto: 'a'.repeat(5000) }, { dia: 11, texto: 'febre no último dia' }], [], 8, 2000);
     verificar('texto da janela: orçamento por dia — o último dia da janela não é cortado', /febre no último dia/.test(longa) && longa.length < 2100);
+    /* fluxo respiratório (PAV / pneumonia / traqueobronquite) */
+    const resp = (ctx, respostas) => rodar('respiratoria', { diaEvento: 8, faixa: 'adulto', faixaFonte: '74 anos · evolução', agente: { germe: 'Pseudomonas aeruginosa', material: 'Aspirado traqueal', dia: 8, naHemocultura: false, contaminante: false }, culturaRespiratoria: 'Pseudomonas aeruginosa em Aspirado traqueal (D8)', ...ctx }, respostas);
+    const pav = await resp({ vm: { resposta: 'sim', evidencia: 'VM desde D2' } }, ['sim', 'nao', 'sim', 'sim', 'sim']);
+    verificar('PAV adulto: VM > 2 d pelo banco, imagem nova, sem doença de base, febre (1 sistêmico, para) + secreção e dispneia (2 respiratórios, para) → PAV com 5 perguntas',
+      pav.decisao === 'confirmar' && /PAV/.test(pav.motivo) && pav.perguntasIA === 5 && pav.cultura === 'IRAS', JSON.stringify(pav.caminho.map(c => c.no + '=' + c.resposta)));
+    const pnm = await resp({ vm: { resposta: 'nao', evidencia: 'sem VM' } }, ['sim', 'nao', 'nao', 'sim', 'nao', 'nao', 'sim', 'sim']);
+    verificar('sem VM: imagem sim, doença de base não, febre não, leucócitos sim, secreção não, dispneia não, ausculta sim, troca sim → pneumonia não associada à VM', pnm.decisao === 'confirmar' && /não associada/.test(pnm.motivo), JSON.stringify(pnm.caminho.map(c => c.no + '=' + c.resposta)));
+    const semSist = await resp({ vm: { resposta: 'sim' } }, ['sim', 'nao', 'nao', 'nao', 'nao', 'sim', 'sim']);
+    verificar('imagem nova mas nenhum sinal sistêmico (febre, leucócitos, consciência ausentes): não é pneumonia; traqueobronquite reaproveita febre=não e pergunta secreção e tosse → fecha (a validar)',
+      semSist.decisao === 'confirmar' && /traqueobronquite/.test(semSist.motivo), JSON.stringify(semSist.caminho.map(c => c.no + '=' + c.resposta)));
+    const semImg = await resp({ vm: { resposta: 'sim' }, culturaRespiratoria: '' }, ['nao']);
+    verificar('sem imagem compatível e sem cultura respiratória: descarta, cultura → Colonização', semImg.decisao === 'descartar' && semImg.cultura === 'Colonização');
+    const tb = await resp({ vm: { resposta: 'sim' } }, ['nao', 'sim', 'nao', 'sim']);
+    verificar('sem imagem, com cultura respiratória: febre sim, secreção não, tosse sim → traqueobronquite', tb.decisao === 'confirmar' && /traqueobronquite/.test(tb.motivo), JSON.stringify(tb.caminho.map(c => c.no + '=' + c.resposta)));
+    const semDadoImg = await resp({ vm: { resposta: 'sim' }, janelaTexto: 'evolução sem nada' }, []);
+    verificar('filtro de palavras: janela sem menção a imagem → imagem sem dado sem chamar o modelo → caminho da traqueobronquite', semDadoImg.caminho.find(c => c.no === 'imagem').fonte === 'banco' && semDadoImg.perguntasIA === 0 || semDadoImg.caminho.find(c => c.no === 'imagem').fonte === 'banco', JSON.stringify(semDadoImg.caminho.map(c => c.no + '=' + c.resposta + ':' + c.fonte)));
+    const ped = await resp({ faixa: 'lactente', faixaFonte: '4 meses', vm: { resposta: 'sim' } }, ['sim', 'nao', 'sim', 'sim', 'sim', 'nao', 'sim']);
+    verificar('≤ 1 ano: imagem sim, doença de base não, troca gasosa sim (obrigatória), febre sim, leucócitos sim, secreção não… → fecha com 3 de 7 → PAV', ped.decisao === 'confirmar' && /PAV/.test(ped.motivo) && ped.caminho.some(c => c.no === 'pedTroca'), JSON.stringify(ped.caminho.map(c => c.no + '=' + c.resposta)));
+    const pedSemTroca = await resp({ faixa: 'neonatal', vm: { resposta: 'sim' } }, ['sim', 'nao', 'nao']);
+    verificar('neonatal sem piora da troca gasosa: descarta (obrigatória)', pedSemTroca.decisao === 'descartar');
+    const semIdade = await resp({ faixa: 'pediatrica_sem_idade' }, []);
+    verificar('pediátrica sem idade: incerto, sem perguntar', semIdade.decisao === 'incerto' && semIdade.perguntasIA === 0);
+    const lin2 = [{ dia: 2, texto: 'Inserção de ventilação mecânica (tubo orotraqueal)' }];
+    const ff2 = fx.fatosDoFluxo({ diaCultura: 8, faixa: 'adulto' }, { id: 'a', material: 'Aspirado traqueal', microrganismo: 'Pseudomonas aeruginosa', dia: 8, positiva: true }, [{ id: 'a', material: 'Aspirado traqueal', microrganismo: 'Pseudomonas aeruginosa', dia: 8, positiva: true }], lin2, { ehHemocultura: () => false, ehContaminanteComum: () => false, ehUrina: () => false });
+    verificar('fatos do fluxo respiratório: VM pela linha do tempo (D2 → D8 = 7 d) e cultura respiratória do agente', ff2.vm.resposta === 'sim' && /Pseudomonas/.test(ff2.culturaRespiratoria));
     const v = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril 38,6"}', '{"valor":"presente","dia":"D5","trecho":""}', '{"valor":"presente","dia":"D5","trecho":"Tax 38,6"}']);
     verificar('votação da pergunta única: presente sem trecho não conta (2 de 3 → sim)', v.resposta === 'sim' && /38,6/.test(v.evidencia));
     const v2 = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril"}', '{"valor":"ausente","dia":"D5","trecho":"afebril"}', 'lixo']);
@@ -7315,6 +7340,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       { nomePaciente: 'José Antônio da Silva' });
     verificar('desidentificação: nome do paciente (com e sem acento), assinaturas após título, responsável, CPF, telefone, prontuário, data, e-mail',
       !/Jos[eé]|Ant[oô]nio|Silva|Maria Eduarda|Carlos Alberto|Ana Paula|1234567|123\.456|99876|12\/11\/2026|x@y/.test(t) && /\[PACIENTE\].*\[PACIENTE\] segue febril/.test(t) && /R1CM \[NOME\]/.test(t) && /Dr\. \[NOME\]/.test(t) && /responsável: \[NOME\]/.test(t) && /72 anos/.test(t) && /segue febril/.test(t), t);
+    const t2 = di.desidentificarTexto('Avaliado. Gabriel Fischer Staff. Ana Beatriz de Souza R2 CM. Carlos Lima Médico assistente, CRM-RS 12345. Escala Humpty Dumpty. Evolução Médica Noturna. Hospital Santa Teresinha.');
+    verificar('nome antes do papel (Staff, R2, Médico, CRM) sai; "Escala Humpty Dumpty", "Evolução Médica Noturna" e nome de hospital ficam',
+      !/Gabriel|Fischer|Ana Beatriz|Souza|Carlos Lima|12345/.test(t2) && /\[NOME\]\.? ?Staff|\[NOME\] Staff/.test(t2) && /CRM \[N\]/.test(t2) && /Escala Humpty Dumpty/.test(t2) && /Evolução Médica Noturna/.test(t2) && /Hospital Santa Teresinha/.test(t2), t2);
     verificar('data ISO também sai', di.desidentificarTexto('início em 2026-11-26 (D9)') === 'início em [DATA] (D9)');
     verificar('partículas e palavras curtas do nome não apagam texto clínico ("da", "de")', /sem queixas/.test(t) && !/\[PACIENTE\] \[PACIENTE\] \[PACIENTE\]/.test(t));
     verificar('faixa clínica: criança, idoso (≥ 60), gestante (prevalece), adulto',

@@ -311,3 +311,11 @@ em cirurgia cardíaca e ISC ortopédica = vancomicina + ceftazidima; mediastinit
 cirurgia urológica = amicacina (função renal normal), piperacilina-tazobactam ou meropenem — os três
 corretos como empírico inicial; com insuficiência renal ou alto risco, sem amicacina. Sempre descalonar
 pelas culturas. Demais infecções hospitalares fora da UTI: falta protocolo.
+
+**Avaliação de antibióticos da rotina não é padrão-ouro (03/12/2026, CCIH).** A análise diária dos
+infectologistas até aqui foi empírica — coibia só as condutas absurdas, por falta de pessoal. A meta é
+seguir um protocolo de verdade, com a IA assumindo parte do trabalho pesado. Por isso a validação do
+fluxograma de antibióticos NÃO mede concordância com as avaliações registradas: confere se o caminho
+seguiu o protocolo com os fatos certos (banco) e respostas certas (modelo). As avaliações antigas
+entram no relatório só como referência. Para IRAS a situação é diferente: as decisões da equipe seguem
+os critérios da Anvisa e servem de comparação.

@@ -240,6 +240,13 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
     cult.achados.forEach(a => achados.push(a));
     anotar('cultura', 'Antibiograma do episódio × antibiótico em uso', 'banco', { resposta: cult.resistentes.length ? 'nao' : cult.comAtual.length ? 'sim' : 'sem_dado', evidencia: cult.passos.join('; ') + (cult.achados.length ? ' · ' + cult.achados.map(a => a.texto).join(' · ') : '') });
   }
+  /* 6b) muitos antibióticos ao mesmo tempo: não é regra de conduta, é gatilho de revisão (ATB-02 da
+     revisão de 03/12/2026 tinha 4 antibacterianos simultâneos e passou sem achado) */
+  const antibacterianos = (fx.concomitantes || []).filter(c => !/fluconazol|anidulafungina|micafungina|anfotericina|voriconazol|aciclovir|oseltamivir|ganciclovir|metronidazol/i.test(c));
+  if (antibacterianos.length >= 2) {
+    anotar('concomitantes', 'Quantos antibacterianos simultâneos?', 'banco', { resposta: 'nao', evidencia: `${antibacterianos.length + 1} ao mesmo tempo: ${fx.antibiotico} + ${antibacterianos.join(' + ')}` });
+    achar('A CCIH decide', 'Manter', `${antibacterianos.length + 1} antibacterianos simultâneos (${fx.antibiotico} + ${antibacterianos.join(' + ')}) — conferir redundância de espectro`);
+  }
   /* 8) via oral */
   if (fx.ivSoAtual && fx.dias >= 3 && !fx.ehUTI) {
     const vo = await ia('viaOral', PERGUNTAS_FLUXO_ATB.viaOral());

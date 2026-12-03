@@ -191,7 +191,8 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
   if (MODO === 'fluxo') {
     const L = ['# Revisão de antibioticoterapia — FLUXOGRAMA do protocolo (modelo local)', '',
       `${casos.length} casos · modelo ${MODELO}, até ${REPETICOES} votos por pergunta · janela = evoluções de D(início−3) até a avaliação.`,
-      'O protocolo é o fluxograma: o banco responde o que é dado; o modelo, uma pergunta por vez. A avaliação da equipe vem no FIM de cada caso.', ''];
+      'O protocolo é o fluxograma: o banco responde o que é dado; o modelo, uma pergunta por vez.',
+      'A avaliação registrada pela equipe na época aparece no FIM de cada caso só como referência: ela NÃO é padrão-ouro (decisão da CCIH, 03/12/2026 — a análise de rotina coibia só o absurdo, por falta de pessoal). O que se confere aqui é se o CAMINHO seguiu o protocolo com os fatos certos.', ''];
     const resumo = [];
     for (const c of casos) {
       const janela = fs.readFileSync(path.join(saida, c.id + '.janela.md'), 'utf-8');
@@ -231,13 +232,13 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
         dec.esquemaEsperado && dec.esquemaEsperado.length ? `**Esquema esperado pelo protocolo:** ${dec.esquemaEsperado.join(' | ')}` : '**Esquema esperado:** sem protocolo — a CCIH decide', '',
         `**Achados:** ${dec.achados.length ? '' : 'nenhum'}`, ...dec.achados.map(x => `- [${x.avaliacao} → ${x.recomendacao}] ${x.texto}`), '',
         `**Sugestão do fluxograma: ${dec.avaliacao} — ${dec.recomendacao}**`, '',
-        '**Seu veredito:** ( ) concordo  ( ) o fluxograma foi complacente  ( ) o fluxograma foi rigoroso demais · observação: ______________________', '',
-        `<details><summary>Avaliação da equipe (abrir depois)</summary>\n\n${c.equipe.avaliacao} — ${c.equipe.recomendacao || ''} · ${c.equipe.topografia || ''} ${c.equipe.origem || ''} · ${c.equipe.avaliador || ''}\n\n${String(c.equipe.parecer).slice(0, 600)}\n\n</details>`, '');
+        '**Seu veredito:** ( ) o caminho segue o protocolo  ( ) fato do banco errado  ( ) resposta do modelo errada  ( ) o protocolo não cobre este caso  ( ) discordo do protocolo aqui · observação: ______________________', '',
+        `<details><summary>Avaliação registrada pela equipe na época (referência, não padrão-ouro)</summary>\n\n${c.equipe.avaliacao} — ${c.equipe.recomendacao || ''} · ${c.equipe.topografia || ''} ${c.equipe.origem || ''} · ${c.equipe.avaliador || ''}\n\n${String(c.equipe.parecer).slice(0, 600)}\n\n</details>`, '');
       fs.writeFileSync(path.join(saida, '_revisao-fluxo.md'), L.join('\n'));
     }
     const tab = {};
     for (const r of resumo) { const k = r.equipe + ' × ' + r.ia; tab[k] = (tab[k] || 0) + 1; }
-    L.splice(5, 0, '## Resumo (equipe × fluxograma)', '', ...Object.entries(tab).map(([k, n]) => `- ${k}: ${n}`), `- possível IRAS não notificada: ${resumo.filter(r => r.possivelIRAS).length}`, '');
+    L.splice(6, 0, '## Resumo (avaliação da época × fluxograma — descritivo, a época não é padrão-ouro)', '', ...Object.entries(tab).map(([k, n]) => `- ${k}: ${n}`), `- possível IRAS não notificada: ${resumo.filter(r => r.possivelIRAS).length}`, '');
     fs.writeFileSync(path.join(saida, '_revisao-fluxo.md'), L.join('\n'));
     console.log('\nRevisão: ' + path.join(saida, '_revisao-fluxo.md'));
     return;

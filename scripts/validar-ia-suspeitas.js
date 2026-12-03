@@ -34,7 +34,7 @@ global.normalizarTexto = leitura.normalizarTexto;
 global.linhaDeItens = leitura.linhaDeItens;
 const imp = require(path.join(raiz, 'js', 'importacao.js'));
 for (const k of ['normalizarProntuario', 'germeDaCultura', 'culturaDoPainel', 'cursosDeAntibiotico', 'sinaisDeInfeccaoNaEvolucao',
-  'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'temperaturaCritica', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva']) global[k] = imp[k];
+  'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'temperaturaCritica', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva', 'gravidadeTopografia', 'grupoTopografia']) global[k] = imp[k];
 const dossie = require(path.join(raiz, 'js', 'dossie.js'));
 const criterios = require(path.join(raiz, 'js', 'criterios-anvisa.js'));
 

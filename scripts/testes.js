@@ -7067,6 +7067,13 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: false }).motivo === 'não hospitalar'
       && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'seguir'
       && tri('ipcs', { diaCultura: 10 }).decisao === 'seguir');
+    global.gravidadeTopografia = imp.gravidadeTopografia;
+    global.grupoTopografia = imp.grupoTopografia;
+    const agr = tri('isc', { cirurgiaNoPrazo: true, topografiaAtual: 'ISC incisional profunda', infeccaoAnterior: { id: 'IRA-9', topografia: 'ISC incisional superficial', data: '2026-11-01', dias: 10 } });
+    const mesmo = tri('isc', { cirurgiaNoPrazo: true, topografiaAtual: 'ISC incisional superficial', infeccaoAnterior: { id: 'IRA-9', topografia: 'ISC incisional profunda', data: '2026-11-01', dias: 10 } });
+    const pav = tri('respiratoria', { diaCultura: 12, topografiaAtual: 'PAV', infeccaoAnterior: { id: 'IRA-7', topografia: 'Traqueobronquite', data: '2026-11-05', dias: 4 } });
+    verificar('mais grave no mesmo sítio → segue como agravamento de IRA existente; igual ou menos grave → mesma infecção (descartar)',
+      agr.decisao === 'seguir' && agr.agravamentoDe.id === 'IRA-9' && mesmo.motivo === 'mesma infecção' && pav.decisao === 'seguir' && pav.agravamentoDe.id === 'IRA-7');
     const votos = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     const empate = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     verificar('votação por elemento: maioria vence; empate presente×ausente vira sem_dado', votos.febre.valor === 'presente' && empate.febre.valor === 'sem_dado');

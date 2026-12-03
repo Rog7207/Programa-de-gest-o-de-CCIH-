@@ -57,11 +57,17 @@ function montarEntradaIA(bancos, caso, internacao) {
   const np = normalizarProntuario;
   const anteriores = ((((bancos.iras || {}).casos) || [])).filter(k => k.ID_IRAS !== caso.ID_IRAS && np(k.Prontuario) === np(caso.Prontuario)
     && ['confirmado', 'digitado'].includes(String(k.StatusInvestigacao)) && fichaDaTopografia(k.Topografia) === ficha)
-    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataSusp) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
+    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, cirurgia: k.ID_CirurgiaAssociada || '', data: String(k.DataInfeccao).slice(0, 10), dias: Math.round((Date.parse(dataSusp) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
     /* PIR (NT 03/2026): 14 dias a partir da data da infecção, SÓ na mesma internação — com alta e
        reinternação o prazo recomeça */
-    .filter(k => k.dias >= 0 && k.dias <= 13 && k.data >= adm).sort((x, y) => x.dias - y.dias);
+    /* ISC: o período é o de vigilância da cirurgia (30/90 d), não o PIR — vale a ISC já confirmada
+       da mesma cirurgia (ou, sem o vínculo, do mesmo paciente no período) */
+    .filter(k => ficha === 'isc'
+      ? k.dias >= 0 && k.dias <= 90 && (!caso.ID_CirurgiaAssociada || !k.cirurgia || k.cirurgia === caso.ID_CirurgiaAssociada)
+      : k.dias >= 0 && k.dias <= 13 && k.data >= adm)
+    .sort((x, y) => x.dias - y.dias);
   fatos.infeccaoAnterior = anteriores[0] || null;
+  fatos.topografiaAtual = caso.Topografia;
   const sitio = SITIO_DA_FICHA[ficha];
   const cultAdm = sitio ? culturas.filter(x => np(x.Prontuario) === np(caso.Prontuario) && String(x.Microrganismo || '').trim()
     && String(x.ID_Cultura) !== String(caso.ID_CulturaAgente || '') && grupoSindrome(sindromeDoMaterial(x.Material, x.Sitio)) === sitio
@@ -112,6 +118,11 @@ async function analisarSuspeitaComIA(caso, progresso, opcoes) {
   }
   const votada = votarFichas(fichas, entrada.ficha);
   const decisao = decidirPelaFicha(entrada.ficha, votada, entrada.fatos);
+  /* agravamento do mesmo sítio: o critério mais grave fechou → reclassificar o caso existente */
+  if (triagem.agravamentoDe) {
+    decisao.agravamentoDe = triagem.agravamentoDe;
+    if (decisao.decisao === 'confirmar') decisao.motivo = `agravamento — reclassificar ${triagem.agravamentoDe.id} para ${caso.Topografia} (não abrir IRAS nova)`;
+  }
   /* o caminho mostra também a triagem que passou (fase 1) antes da ficha (fase 2) */
   if (comTriagem) decisao.passos = triagem.passos.map(p => 'fase 1 · ' + p).concat(decisao.passos.map(p => 'fase 2 · ' + p));
   const relatorio = { ...base, fase: comTriagem ? 'ficha' : 'ficha (sem triagem)', votada, decisao, rodadas: IA_IRAS.rodadas,

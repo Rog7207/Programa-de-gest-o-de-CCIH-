@@ -184,6 +184,14 @@ function votarFichas(fichas, ficha) {
   return saida;
 }
 
+/* Gravidade dentro do mesmo sítio: usa gravidadeTopografia de importacao.js (a mesma da fusão de
+   duplicatas — ISC órgão/espaço > profunda > superficial; PAV > pneumonia > traqueobronquite; IPCS
+   laboratorial > clínica; ITU com sonda > sem). NT 03/2026: "sempre computar e notificar a infecção
+   do plano mais profundo"; a CCIH aplica o mesmo à traqueobronquite × pneumonia (03/12/2026). Uma
+   suspeita MAIS grave que a já confirmada no mesmo sítio não é IRAS nova nem se descarta: é
+   agravamento — reclassifica o caso existente. */
+const _gravidade = t => (typeof gravidadeTopografia === 'function' ? gravidadeTopografia(t) : 0);
+
 /* ---- Fase 1: triagem TEMPORAL (03/12/2026, ideia da CCIH) ----
    Para DESCARTAR bastam poucos dados, e todos estão no banco — o código responde na hora, sem o
    modelo. Só se nada aqui descartar a suspeita segue para a ficha completa (fase 2, com o modelo).
@@ -204,8 +212,18 @@ function triagemTemporal(ficha, fatos) {
     passos.push('admissão: nenhuma cultura positiva do mesmo sítio em D1–D2');
   }
   const a = fx.infeccaoAnterior;
-  if (a) { passos.push(`período de repetição: ${a.id} (${a.topografia}, ${String(a.data).split('-').reverse().join('/')}) confirmada ${a.dias} dia(s) antes — mesmo sítio em até 14 dias, na mesma internação, é a MESMA infecção (PIR)`); return fim('descartar', 'mesma infecção'); }
-  passos.push('período de repetição: nenhuma IRAS confirmada do mesmo sítio nos 14 dias anteriores');
+  const prazo = ficha === 'isc' ? 'no período de vigilância da cirurgia' : 'em até 14 dias, na mesma internação (PIR)';
+  if (a) {
+    const nAnt = _gravidade(a.topografia), nAtual = _gravidade(fx.topografiaAtual);
+    const quando = `${a.id} (${a.topografia}, ${String(a.data).split('-').reverse().join('/')}) confirmada ${a.dias} dia(s) antes`;
+    if (nAnt && nAtual && nAtual > nAnt) {
+      passos.push(`agravamento: ${quando}; a suspeita atual (${fx.topografiaAtual}) é MAIS grave no mesmo sítio — não é IRAS nova: se o critério fechar, reclassificar ${a.id}`);
+      return { decisao: 'seguir', motivo: '', passos, fase: 'triagem', agravamentoDe: a };
+    }
+    passos.push(`mesmo sítio ${prazo}: ${quando} — a suspeita atual não é mais grave → MESMA infecção`);
+    return fim('descartar', 'mesma infecção');
+  }
+  passos.push(`nenhuma IRAS confirmada do mesmo sítio ${prazo}`);
   if (ficha === 'isc') {
     if (fx.cirurgiaNoPrazo === false) { passos.push('cirurgia: nenhuma no cadastro nos 30 dias antes (90 com implante) → não é ISC desta instituição'); return fim('descartar', 'não hospitalar'); }
     passos.push(fx.cirurgiaNoPrazo ? `cirurgia no prazo: ${fx.cirurgiaDescricao || 'sim'}` : 'cirurgia: não verificável');

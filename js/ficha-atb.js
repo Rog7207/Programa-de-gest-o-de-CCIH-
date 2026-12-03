@@ -248,5 +248,5 @@ function decidirFichaATB(fatos, ficha, protocolos) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ESPECTRO_ATB, ANTI_MRSA, ORDEM_AVALIACAO, antibiogramaDaCultura, esquemasAdmitidos, achadosDeCultura, ELEMENTOS_FICHA_ATB, promptFichaATB, esquemaJsonFichaATB, lerFichaATB, votarFichasATB, decidirFichaATB };
+  module.exports = { _canon, ESPECTRO_ATB, ANTI_MRSA, ORDEM_AVALIACAO, antibiogramaDaCultura, esquemasAdmitidos, achadosDeCultura, ELEMENTOS_FICHA_ATB, promptFichaATB, esquemaJsonFichaATB, lerFichaATB, votarFichasATB, decidirFichaATB };
 }

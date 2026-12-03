@@ -6451,6 +6451,19 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const prob = r.secoes[2].linhas.map(l => l[4]);
     verificar('problemas: RM dispensada; cesárea sob vigilância com janela vencida; joelho pendente há > 7 dias',
       prob.some(p => /dispensada/.test(p)) && prob.some(p => /vencida sem contato/.test(p)) && prob.some(p => /pendente de triagem/.test(p)), JSON.stringify(prob));
+    {
+      /* NT 03/2026 (decisão da CCIH, 03/12/2026): ISC superficial de prótese aos 60 dias conta (90 d);
+         só ISC fora do período de vigilância do procedimento vira problema */
+      const b2 = { hoje: '2026-11-05', iras: { casos: [
+        { ID_IRAS: 'IRA-1', Prontuario: 'Q1', Topografia: 'ISC incisional superficial', DataInfeccao: '2026-10-01', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'X' },
+        { ID_IRAS: 'IRA-2', Prontuario: 'Q2', Topografia: 'ISC incisional superficial', DataInfeccao: '2026-09-20', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'X' }] },
+        cirurgias: { cirurgias: [
+          { ID_Cirurgia: 'A', Prontuario: 'Q1', DataCirurgia: '2026-08-02', Procedimento: 'Artroplastia Total Primária Do Joelho', ProcedimentoNHSN: 'Artroplastia de joelho', StatusVigilancia: 'infecção confirmada', ISC: 'S', TipoISC: 'superficial', ID_IRAS: 'IRA-1' },
+          { ID_Cirurgia: 'B', Prontuario: 'Q2', DataCirurgia: '2026-08-05', Procedimento: 'Cesariana', ProcedimentoNHSN: 'Cesariana', StatusVigilancia: 'infecção confirmada', ISC: 'S', TipoISC: 'superficial', ID_IRAS: 'IRA-2' }] } };
+      const p2 = rel.relatorioISCAnvisa(b2, null, '2026-08-01', '2026-10-31').secoes[2].linhas.map(l => l[4]).join(' | ');
+      verificar('ISC superficial de prótese aos 60 dias não é problema (90 d na NT 03/2026); cesárea aos 46 dias fica fora do período de 30 dias',
+        !/60 dias/.test(p2) && /46 dias após a cirurgia — fora do período de vigilância de 30 dias/.test(p2), p2);
+    }
     verificar('DVE aparece em "parecidas que ficam de fora" com o motivo', r.secoes[3].linhas.length === 1 && /EXTERNA/.test(r.secoes[3].linhas[0][5]));
     verificar('mensal: ago/2026 cesárea 3 cirurgias e 1 ISC', r.secoes[1].linhas.some(l => l[0] === '2026-08' && l[1] === 'Parto cesáreo' && l[2] === 3 && l[3] === 1));
   }

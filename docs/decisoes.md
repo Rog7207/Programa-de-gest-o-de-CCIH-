@@ -271,3 +271,12 @@ computadores em versões diferentes do app, uma versão antiga gravaria por cima
 arquivo novo. Fica para o servidor (fase 2: Python + SQLite num computador da CCIH).
 Pendência conhecida: reimportar um laudo antigo (anterior ao corte) duplicaria a cultura, porque
 a deduplicação olha só o ativo.
+
+**ISC e infecções de repetição pela NT 03/2026 (03/12/2026, decisão da CCIH).** (1) Prazo para
+Infecções de Repetição (PIR) de 14 dias para todas as topografias exceto ISC, contado da data da
+infecção e só dentro da mesma internação (reinternação reinicia). (2) Nos procedimentos de 90 dias
+(próteses de quadril, joelho e mama, revascularização do miocárdio, derivação interna, catarata), os
+TRÊS tipos de ISC — inclusive a incisional superficial — contam até 90 dias (a NT 03/2025 limitava a
+superficial a 30); cesariana 30 dias; reabordagem do mesmo sítio reinicia o período. (3) Sempre se
+notifica o plano mais profundo (NT); a CCIH aplica o mesmo à traqueobronquite × pneumonia.
+O relatório "ISC — notificação à Anvisa" deixou de apontar superficial após 30 dias como problema.

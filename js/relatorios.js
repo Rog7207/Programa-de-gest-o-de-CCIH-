@@ -651,7 +651,9 @@ function relatorioISCAnvisa(bancos, setoresEscopo, inicio, fim) {
     const t = normalizarTexto(c.TipoISC) + ' ' + normalizarTexto((casoDe(c) || {}).Topografia);
     return /orgao|espaco|cavidade/.test(t) ? 'órgão/espaço' : /profund/.test(t) ? 'profunda' : /superfic/.test(t) ? 'superficial' : 'tipo não informado';
   };
-  /* NT 03/2025: superficial conta só até 30 dias, mesmo nos procedimentos de 90. */
+  /* NT 03/2026 (tabela de procedimentos): nos procedimentos de 90 dias, os três tipos de ISC
+     (superficial, profunda, órgão/cavidade) contam até 90 dias — decisão da CCIH de 03/12/2026
+     (a NT 03/2025 limitava a superficial a 30 dias). */
   const diasAteDeteccao = c => { const k = casoDe(c); const d = k ? String(k.DataDeteccao || k.DataInfeccao || '').slice(0, 10) : ''; return /^\d{4}-/.test(d) ? Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(String(c.DataCirurgia).slice(0, 10) + 'T00:00:00Z')) / 864e5) : null; };
   const classificadas = todas.map(c => ({ c, a: procedimentoAnvisa(c) }));
   const dentro = classificadas.filter(x => x.a.codigo);
@@ -689,7 +691,7 @@ function relatorioISCAnvisa(bancos, setoresEscopo, inicio, fim) {
       else if (st(c) === 'sem infecção' && janelaDe(c) === ISC_JANELA_IMPLANTE_DIAS && addDias(c.DataCirurgia, janelaDe(c)) <= hoje && !(typeof contato90Respondido === 'function' && contato90Respondido(c)) && !/sem contato/i.test(String(c.Contato90Em || ''))) problemas.push([...base, 'sem infecção aos 30 dias, mas falta o contato de 90 dias (aba Pós-alta → Contato de 90 dias)']);
       if (janelaDe(c) !== janelaEsperada) problemas.push([...base, `janela de ${janelaDe(c)} dias — esperado ${janelaEsperada} (categoria de vigilância "${categoriaDeVigilancia(c)}")`]);
       if (codigo !== 'CSEC' && !String(c.ProcedimentoNHSN || '').trim()) problemas.push([...base, 'sem categoria NHSN — revisar vocabulário de procedimentos']);
-      if (c.ISC === 'S' && tipoIsc(c) === 'superficial' && (diasAteDeteccao(c) || 0) > 30) problemas.push([...base, `ISC superficial detectada ${diasAteDeteccao(c)} dias após a cirurgia — pela NT 03/2025 a superficial só conta até 30 dias`]);
+      if (c.ISC === 'S' && (diasAteDeteccao(c) || 0) > janelaEsperada) problemas.push([...base, `ISC detectada ${diasAteDeteccao(c)} dias após a cirurgia — fora do período de vigilância de ${janelaEsperada} dias (NT 03/2026)`]);
       if (c.ISC === 'S' && tipoIsc(c) === 'tipo não informado') problemas.push([...base, 'ISC sem tipo (superficial/profunda/órgão) — a notificação pede o tipo']);
     }
   }
@@ -708,7 +710,7 @@ function relatorioISCAnvisa(bancos, setoresEscopo, inicio, fim) {
       colunas: ['Data', 'Prontuário', 'Procedimento', 'Nome no relatório', 'Problema'], linhas: problemas.sort((a, b) => b[0].localeCompare(a[0])) },
     { titulo: `Parecidas que ficam de fora (${linhasFora.length}) — conferir`, tipo: 'tabela',
       colunas: ['Data', 'Prontuário', 'Procedimento Anvisa', 'Nome no relatório', 'Categoria NHSN', 'Motivo'], linhas: linhasFora },
-    { titulo: 'Critérios (NT GVIMS/GGTES/DIRE3/ANVISA nº 03/2025)', tipo: 'texto', corpo: 'Procedimentos de notificação nacional: cesariana; implante de prótese de quadril e de joelho PRIMÁRIA (revisões ficam de fora); implante de prótese mamária (só com menção a prótese/expansor/implante); derivação ventricular interna (DVE/subgaleal fica de fora); revascularização do miocárdio (ponte periférica fica de fora). Prazo: ISC incisional superficial conta até 30 dias em qualquer procedimento; ISC incisional profunda e de órgão/cavidade contam até 90 dias nos cinco procedimentos com implante e até 30 dias na cesariana (dia 1 = data da cirurgia). Efetividade = cirurgias com janela vencida que têm desfecho conhecido (sem infecção ou ISC). Taxa de ISC = ISC ÷ cirurgias com desfecho conhecido.' }
+    { titulo: 'Critérios (NT GVIMS/GGTES/DIRE3/ANVISA nº 03/2026)', tipo: 'texto', corpo: 'Procedimentos de notificação nacional: cesariana; implante de prótese de quadril e de joelho PRIMÁRIA (revisões ficam de fora); implante de prótese mamária (só com menção a prótese/expansor/implante); derivação ventricular interna (DVE/subgaleal fica de fora); revascularização do miocárdio (ponte periférica fica de fora). Prazo (período de vigilância): nos cinco procedimentos com implante, os três tipos de ISC (incisional superficial, incisional profunda e órgão/cavidade) contam até 90 dias; na cesariana, até 30 dias (dia 1 = data da cirurgia; reabordagem do mesmo sítio reinicia o período). Sempre se notifica o plano mais profundo. Efetividade = cirurgias com janela vencida que têm desfecho conhecido (sem infecção ou ISC). Taxa de ISC = ISC ÷ cirurgias com desfecho conhecido.' }
   ];
   const totalCir = dentro.length, totalIsc = dentro.filter(x => x.c.ISC === 'S').length;
   return { titulo: 'ISC — procedimentos de notificação à Anvisa', secoes,
@@ -875,7 +877,7 @@ function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
     { titulo: `ISC — vigilância de 90 dias vencida em ${rotMes(mesVig)} (cirurgias com prótese/implante de ${rotMes(m90)})`, tipo: 'tabela', colunas: colunasCir, linhas: linhas90 },
     ...blocoUTI('UTI adulto', _setorUTIAdulto),
     ...blocoUTI('UTI neonatal', s => /neonat/i.test(String(s || ''))),
-    { titulo: 'Notas', tipo: 'texto', corpo: 'Só números — os formulários da Anvisa não levam nome nem prontuário. ISC incisional = superficial + profunda (a Anvisa pede incisional e órgão/cavidade separadas; superficial só conta até 30 dias). % ISC = ISC ÷ cirurgias realizadas, como pedido pela CCIH; a Anvisa usa o mesmo denominador. Pacientes-dia e dispositivo-dia vêm do censo NISS do mês; a UTI neonatal só aparece com NISS próprio e a Anvisa a pede por faixa de peso ao nascer (não disponível no app). Resistência: antibiograma da cultura vinculada ao caso ou mecanismo registrado. Consumo de antimicrobianos (gramas) e de álcool/sabonete ainda não entram neste relatório.' }
+    { titulo: 'Notas', tipo: 'texto', corpo: 'Só números — os formulários da Anvisa não levam nome nem prontuário. ISC incisional = superficial + profunda (a Anvisa pede incisional e órgão/cavidade separadas; nos procedimentos com implante, os três tipos contam até 90 dias — NT 03/2026; sempre o plano mais profundo). % ISC = ISC ÷ cirurgias realizadas, como pedido pela CCIH; a Anvisa usa o mesmo denominador. Pacientes-dia e dispositivo-dia vêm do censo NISS do mês; a UTI neonatal só aparece com NISS próprio e a Anvisa a pede por faixa de peso ao nascer (não disponível no app). Resistência: antibiograma da cultura vinculada ao caso ou mecanismo registrado. Consumo de antimicrobianos (gramas) e de álcool/sabonete ainda não entram neste relatório.' }
   ];
   return { titulo: 'Relatório ANVISA — notificação mensal', secoes,
     resumo: [['Mês de vigilância', mesVig.mes], ['Cesarianas (30 d vencidos)', cesarianas.length], ['Cirurgias com prótese (90 d vencidos)', c90.filter(c => anvisaDe(c).codigo && anvisaDe(c).codigo !== 'CSEC').length]] };

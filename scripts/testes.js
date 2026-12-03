@@ -7015,10 +7015,39 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const F = (ficha, valores) => { const f = {}; for (const [k] of ca.elementosDaFicha(ficha)) f[k] = { valor: valores[k] || 'sem_dado', dia: '', trecho: '' }; return f; };
     const comEvo = { evolucoes_na_janela: 'presente', admissao_mesma_sindrome: 'ausente' };
     const d = (ficha, v, fatos) => ca.decidirPelaFicha(ficha, F(ficha, { ...comEvo, ...v }), fatos || { diaCultura: 8 });
-    verificar('ITU: afebril e sem queixa documentados → descartar (colonização); febre + contagem → confirmar; sem evolução na janela → incerto',
-      d('itu', { urocultura_criterio: 'presente', febre: 'ausente', sintoma_urinario: 'ausente' }).decisao === 'descartar'
-      && d('itu', { urocultura_criterio: 'presente', febre: 'presente', svd_mais_2_dias: 'presente' }).motivo === 'ITU associada a SVD'
-      && ca.decidirPelaFicha('itu', F('itu', { evolucoes_na_janela: 'ausente', febre: 'ausente', sintoma_urinario: 'ausente', urocultura_criterio: 'presente' }), { diaCultura: 8 }).decisao === 'incerto');
+    const UFC = { urocultura_criterio: 'presente' };
+    const Fu = v => { const f = F('itu', { ...comEvo, ...v }); f.urocultura_criterio.trecho = v.urocultura_criterio ? 'Urocultura: E. coli > 100.000 UFC/mL' : ''; return f; };
+    const du = (v, fatos) => ca.decidirPelaFicha('itu', Fu(v), { diaCultura: 8, ...(fatos || {}) });
+    verificar('ITU adulto: todos os sinais ausentes nas evoluções → descartar (colonização); febre + contagem → confirmar; sem evolução na janela → incerto',
+      du({ ...UFC, febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }).decisao === 'descartar'
+      && du({ ...UFC, febre: 'presente', svd_mais_2_dias: 'presente' }).motivo === 'ITU associada a SVD'
+      && ca.decidirPelaFicha('itu', (() => { const f = Fu({ ...UFC, febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }); f.evolucoes_na_janela.valor = 'ausente'; return f; })(), { diaCultura: 8 }).decisao === 'incerto');
+    verificar('ITU: contagem "presente" sem UFC no trecho não vale (vira sem dado → incerto)',
+      ca.decidirPelaFicha('itu', (() => { const f = Fu({ ...UFC, febre: 'presente' }); f.urocultura_criterio.trecho = 'Urocultura | Enterobacter spp'; return f; })(), { diaCultura: 8 }).motivo === 'falta a contagem da urocultura');
+    verificar('ITU com sonda: disúria não conta (só sem sonda); hematúria conta',
+      du({ ...UFC, svd_mais_2_dias: 'presente', sintoma_miccional: 'presente', febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente' }).decisao === 'descartar'
+      && du({ ...UFC, svd_mais_2_dias: 'presente', hematuria: 'presente' }).decisao === 'confirmar');
+    verificar('ITU ≤ 3 anos: apneia/bradicardia/letargia/vômitos e hipotermia contam; no adulto não; neonatal → a CCIH decide',
+      du({ ...UFC, sinais_lactente: 'presente' }, { faixa: 'crianca_ate3' }).decisao === 'confirmar'
+      && du({ ...UFC, sinais_lactente: 'presente', febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }, { faixa: 'adulto' }).decisao === 'descartar'
+      && du({ ...UFC, febre: 'presente' }, { faixa: 'neonatal' }).motivo === 'critério neonatal — a CCIH decide');
+    const dr = (v, fatos) => ca.decidirPelaFicha('respiratoria', F('respiratoria', { ...comEvo, ...v }), { diaCultura: 8, ...(fatos || {}) });
+    verificar('PAV adulto: imagem + febre + secreção + piora da troca gasosa + VM → PAV; sem laudo → incerto; imagem sem achado → descartar',
+      dr({ imagem_nova: 'presente', febre: 'presente', secrecao_purulenta_nova: 'presente', piora_troca_gasosa: 'presente', vm_mais_2_dias: 'presente' }).motivo === 'PAV'
+      && dr({ febre: 'presente' }).decisao === 'incerto' && dr({ imagem_nova: 'ausente' }).decisao === 'descartar');
+    verificar('PAV adulto: imagem nova mas febre, leucócitos e consciência ausentes → descartar (precisa de 1 sistêmico)',
+      dr({ imagem_nova: 'presente', febre: 'ausente', leucocitos_alterados: 'ausente', alteracao_consciencia: 'ausente', secrecao_purulenta_nova: 'presente', tosse: 'presente' }).decisao === 'descartar');
+    verificar('PAV lactente: troca gasosa obrigatória + 3 de 7 (hipotermia, FC, tosse) → PAV; com só 2 sinais → incerto',
+      dr({ imagem_nova: 'presente', piora_troca_gasosa: 'presente', hipotermia: 'presente', frequencia_cardiaca_alterada: 'presente', tosse: 'presente', vm_mais_2_dias: 'presente' }, { faixa: 'lactente' }).motivo === 'PAV'
+      && dr({ imagem_nova: 'presente', piora_troca_gasosa: 'presente', hipotermia: 'presente', tosse: 'presente' }, { faixa: 'lactente' }).decisao === 'incerto');
+    verificar('faixa pela evolução e pelo setor (UTI neonatal manda, mesmo com idade maior)',
+      ca.faixaEtaria(['[PACIENTE] , 69 anos, PO de...'], ['CTI']).faixa === 'adulto' && ca.faixaEtaria(['Idade: 2a, febril'], ['Pediatria']).faixa === 'crianca_ate3'
+      && ca.faixaEtaria(['lactente com 5 meses de vida'], ['Unidade 04 - Pediatria Menino Jesus']).faixa === 'lactente'
+      && ca.faixaEtaria(['[PACIENTE], 2 anos'], ['UTI Neonatal / Pediátrica']).faixa === 'crianca_ate3'
+      && ca.faixaEtaria(['prematuro, 2 meses de vida'], ['UTI Neonatal / Pediátrica']).faixa === 'neonatal'
+      && ca.faixaEtaria(['sem idade'], ['UTI Neonatal / Pediátrica']).faixa === 'neonatal'
+      && ca.faixaEtaria(['sem idade no texto'], ['Unidade 04 - Pediatria Menino Jesus']).faixa === 'pediatrica_sem_idade'
+      && ca.faixaEtaria([], ['Unidade 05']).fonte.startsWith('presumida'));
     verificar('tempo: cultura em D2 ou mesma infecção em D1–D2 → presente na admissão; ISC não',
       d('itu', { urocultura_criterio: 'presente', febre: 'presente' }, { diaCultura: 2 }).motivo === 'presente na admissão'
       && d('respiratoria', { admissao_mesma_sindrome: 'presente' }).motivo === 'presente na admissão'
@@ -7027,10 +7056,6 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       d('ipcs', { cvc_mais_2_dias: 'presente' }, { diaCultura: 10, agenteNaHemocultura: true }).motivo === 'IPCS associada a CVC'
       && d('ipcs', { outro_foco_mesmo_germe: 'presente' }, { diaCultura: 10, agenteNaHemocultura: true }).motivo === 'secundária a outro sítio'
       && d('ipcs', { hemoculturas_separadas_mesmo_germe: 'ausente' }, { diaCultura: 10, agenteNaHemocultura: true, agenteContaminante: true }).motivo === 'contaminante');
-    verificar('respiratória: sem laudo de imagem → incerto; imagem nova + febre + 2 respiratórios + VM → PAV; imagem sem infiltrado novo → descartar',
-      d('respiratoria', { febre: 'presente' }).decisao === 'incerto'
-      && d('respiratoria', { imagem_nova: 'presente', febre: 'presente', secrecao_purulenta_nova: 'presente', piora_respiratoria: 'presente', vm_mais_2_dias: 'presente' }).motivo === 'PAV'
-      && d('respiratoria', { imagem_nova: 'ausente' }).decisao === 'descartar');
     verificar('ISC: cirurgia no prazo pelo cadastro vence o modelo (modelo disse ausente, código sabe da artrodese)',
       d('isc', { cirurgia_no_prazo: 'ausente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'confirmar'
       && d('isc', { cirurgia_no_prazo: 'presente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: false }).motivo === 'não hospitalar');
@@ -7040,7 +7065,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const lida = ca.lerFicha('texto antes {"febre":{"valor":"presente","dia":"D7","trecho":"Tax 38,5"}} depois', 'itu');
     const semProva = ca.lerFicha('{"imagem_nova":{"valor":"ausente","dia":"","trecho":""},"febre":{"valor":"presente","dia":"D5","trecho":"Tax 38,4"}}', 'respiratoria');
     verificar('lerFicha: "ausente" sem trecho citado vira sem_dado; "presente" com trecho fica', semProva.imagem_nova.valor === 'sem_dado' && semProva.febre.valor === 'presente');
-    verificar('lerFicha: JSON no meio do texto; elemento ausente da resposta vira sem_dado', lida.febre.valor === 'presente' && lida.febre.dia === 'D7' && lida.sintoma_urinario.valor === 'sem_dado');
+    verificar('lerFicha: JSON no meio do texto; elemento ausente da resposta vira sem_dado', lida.febre.valor === 'presente' && lida.febre.dia === 'D7' && lida.sintoma_miccional.valor === 'sem_dado');
     const esq = ca.esquemaJsonDaFicha('ipcs');
     verificar('esquema JSON da ficha: um objeto por elemento com valor enumerado', esq.properties.cvc_mais_2_dias.properties.valor.enum.length === 3 && esq.required.includes('admissao_mesma_sindrome'));
   }

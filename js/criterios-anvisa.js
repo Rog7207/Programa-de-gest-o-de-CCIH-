@@ -25,23 +25,40 @@ const ELEMENTOS_ADMISSAO = [
   ['admissao_mesma_sindrome', 'Em D1–D2 o paciente JÁ tinha infecção do MESMO sítio da suspeita (diagnóstico médico, sinais do sítio, antibiótico terapêutico para esse sítio ou cultura do mesmo sítio)?'],
   ['evolucoes_na_janela', 'Há evoluções clínicas escritas nos dias da janela de infecção (3 dias antes a 3 dias depois da cultura/suspeita)?']
 ];
+/* Fichas pela NT GVIMS/GGTES/DIRE3/ANVISA nº 03/2026 (02/01/2026), critérios por idade:
+   ITU-AC: adulto e criança > 3 anos (Critério 1) × criança > 28 dias e ≤ 3 anos (Critério 2);
+   PAV: adulto e criança > 1 ano (Crit. 1) × > 28 dias e ≤ 1 ano (Crit. 2) × neonatal (Quadro 27);
+   IPCSL por contaminante: > 1 ano (Crit. 2) × > 28 dias e ≤ 1 ano (Crit. 3). Quem está na UTI
+   neonatal segue o critério NEONATAL mesmo com > 28 dias (nota da NT). As perguntas mudam o
+   limiar conforme a faixa (perguntasDaFicha); os elementos são os mesmos para o voto. */
 const FICHAS_ANVISA = {
   itu: { rotulo: 'Infecção do trato urinário', elementos: [
-    ['urocultura_criterio', 'A urocultura tem ≥ 10^5 UFC/mL e no máximo 2 espécies? (ausente se o laudo diz contagem menor ou > 2 espécies; sem_dado se o laudo não traz a contagem)'],
-    ['febre', 'Febre > 38 °C nos dias da janela (evolução ou sinais vitais)?'],
-    ['sintoma_urinario', 'Urgência, polaciúria, disúria, dor suprapúbica, dor lombar ou punho-percussão positiva nos dias da janela?'],
+    ['urocultura_criterio', 'A urocultura tem ≥ 10^5 UFC/mL e no máximo 2 espécies? Responda "presente" SÓ se o trecho citar a contagem (UFC); sem contagem no dossiê = sem_dado; > 2 espécies ou contagem menor = ausente'],
+    ['febre', 'Febre (temperatura > 38 °C) nos dias da janela?'],
+    ['hipotermia', 'Hipotermia (temperatura < 35 °C) nos dias da janela?'],
+    ['dor_suprapubica_lombar', 'Dor ou desconforto suprapúbico ou lombar (ou punho-percussão positiva) nos dias da janela?'],
+    ['hematuria', 'Hematúria nos dias da janela?'],
+    ['sintoma_miccional', 'Urgência miccional, aumento da frequência miccional ou disúria nos dias da janela?'],
+    ['sinais_lactente', 'Apneia, bradicardia, letargia ou vômitos nos dias da janela?'],
     ['svd_mais_2_dias', 'Sonda vesical de demora em uso há mais de 2 dias na data da cultura (ou retirada na véspera)?']] },
   ipcs: { rotulo: 'Infecção primária de corrente sanguínea', elementos: [
-    ['hemoculturas_separadas_mesmo_germe', 'Há DUAS ou mais hemoculturas de coletas separadas com o mesmo germe (mesmo dia ou dias seguidos)?'],
-    ['febre_calafrio_hipotensao', 'Febre > 38 °C, calafrios ou hipotensão nos dias da janela?'],
+    ['hemoculturas_separadas_mesmo_germe', 'Há DUAS ou mais hemoculturas de coletas separadas com o mesmo germe (mesmo dia ou dia seguinte)?'],
+    ['febre_calafrio_hipotensao', 'Febre (> 38 °C), calafrios ou hipotensão nos dias da janela?'],
+    ['hipotermia_apneia_bradicardia', 'Hipotermia (< 35 °C), apneia ou bradicardia nos dias da janela?'],
     ['outro_foco_mesmo_germe', 'O mesmo germe foi isolado em outro sítio com infecção comprovada (urina, pulmão, ferida, abdome, pele) — bacteremia secundária?'],
-    ['cvc_mais_2_dias', 'Cateter venoso central em uso há mais de 2 dias na data da hemocultura (ou retirado na véspera)?']] },
-  respiratoria: { rotulo: 'Pneumonia / PAV / traqueobronquite', elementos: [
-    ['imagem_nova', 'Laudo ou descrição de imagem (raio-X, tomografia) com infiltrado, consolidação ou cavitação NOVO ou PROGRESSIVO na janela? (ausente se a imagem descrita está inalterada ou sem infiltrado; sem_dado se não há descrição de imagem)'],
-    ['febre', 'Febre > 38 °C sem outra causa nos dias da janela?'],
-    ['leucocitose_leucopenia', 'Leucócitos > 12.000 ou < 4.000 nos dias da janela?'],
-    ['secrecao_purulenta_nova', 'Secreção traqueal/escarro purulento NOVO, mudança do aspecto ou aumento da quantidade/aspiração?'],
-    ['piora_respiratoria', 'Tosse, dispneia ou taquipneia novas ou piores, estertores/roncos novos, OU piora da troca gasosa (dessaturação, aumento de FiO2/PEEP/parâmetros)?'],
+    ['cvc_mais_2_dias', 'Cateter central em uso há mais de 2 dias na data da hemocultura (ou retirado na véspera)?']] },
+  respiratoria: { rotulo: 'Pneumonia / PAV', elementos: [
+    ['imagem_nova', 'Laudo ou descrição de imagem (raio-X, tomografia) com infiltrado, opacificação/consolidação, cavitação ou pneumatocele NOVO, persistente ou progressivo na janela? (ausente se a imagem descrita não tem esses achados; sem_dado se não há descrição de imagem)'],
+    ['febre', 'Febre (> 38 °C) nos dias da janela?'],
+    ['hipotermia', 'Hipotermia (< 36 °C) nos dias da janela?'],
+    ['leucocitos_alterados', 'Leucopenia (< 4.000) ou leucocitose (> 12.000; em criança ≤ 14 anos ≥ 15.000 com desvio à esquerda) nos dias da janela? Cite o valor.'],
+    ['alteracao_consciencia', 'Alteração do nível de consciência sem outra causa aparente, em paciente ≥ 70 anos?'],
+    ['secrecao_purulenta_nova', 'Surgimento de secreção purulenta, mudança das características da secreção (cor, consistência, odor, quantidade) ou aumento da secreção/da necessidade de aspiração?'],
+    ['dispneia_taquipneia_apneia', 'Apneia, taquipneia, dispneia, batimento de asa de nariz, tiragem ou gemência (episódio novo ou com agravamento)?'],
+    ['tosse', 'Tosse (episódio novo ou com agravamento)?'],
+    ['ausculta_alterada', 'Ausculta com sibilos, roncos ou estertores (episódio novo ou com agravamento)?'],
+    ['piora_troca_gasosa', 'Piora da troca gasosa: dessaturação, aumento da demanda de oxigênio ou dos parâmetros ventilatórios, por pelo menos 2 dias?'],
+    ['frequencia_cardiaca_alterada', 'Bradicardia (< 100 bpm) ou taquicardia (> 170 bpm; em recém-nascido > 160 bpm)?'],
     ['vm_mais_2_dias', 'Ventilação mecânica há mais de 2 dias na data do evento (ou retirada na véspera)?']] },
   isc: { rotulo: 'Infecção de sítio cirúrgico', elementos: [
     ['cirurgia_no_prazo', 'Houve cirurgia até 30 dias antes (90 dias se implante/prótese) da suspeita, no mesmo sítio?'],
@@ -54,8 +71,54 @@ const FICHAS_ANVISA = {
     ['exame_compativel', 'Cultura ou imagem compatível com infecção desse sítio?'],
     ['diagnostico_medico', 'O médico registrou infecção desse sítio?']] }
 };
+
+/* Na faixa NEONATAL, a PAV usa instabilidade térmica (> 37,5 °C ou < 36 °C) e hemograma com
+   ≥ 3 parâmetros alterados (Quadro 27) — a pergunta muda para o modelo procurar isso. */
+const PERGUNTAS_NEONATAIS = {
+  febre: 'Instabilidade térmica: temperatura > 37,5 °C sem outra causa conhecida, nos dias da janela?',
+  hipotermia: 'Instabilidade térmica: temperatura < 36 °C sem outra causa conhecida, nos dias da janela?',
+  leucocitos_alterados: 'Hemograma com 3 ou mais parâmetros alterados (escore hematológico neonatal) nos dias da janela?'
+};
+
+/* ---- Faixa etária (código, não modelo) ----
+   O cadastro não tem data de nascimento: a idade sai do texto das evoluções ("[PACIENTE], 69
+   anos", "Idade: 4a", "3 meses de vida", "12 dias de vida", "RN") e do setor. UTI neonatal =
+   critério neonatal, qualquer que seja a idade (nota da NT 03/2026). Devolve { faixa, idade, fonte }:
+   faixa = neonatal | lactente (> 28 d e ≤ 1 a) | crianca_ate3 (> 1 e ≤ 3 a) | crianca (> 3 e < 15 a) |
+   adulto | pediatrica_sem_idade. */
+function faixaEtaria(textos, setores) {
+  const setor = _semAcentoCriterio((setores || []).join(' | '));
+  const r = _faixaPeloTexto(textos, setor);
+  /* UTI neonatal (aqui é MISTA, "Neonatal / Pediátrica"): critério neonatal para quem tem até 1
+     ano ou idade não escrita (prematuro que continua na unidade); criança maior segue a idade */
+  if (/neonat/.test(setor) && (!r || ['neonatal', 'lactente'].includes(r.faixa))) return { faixa: 'neonatal', idade: r ? r.idade : '', fonte: 'UTI neonatal' + (r ? ' · ' + r.fonte : '') };
+  if (r) return r;
+  if (/pediatr|bercario|menino jesus/.test(setor)) return { faixa: 'pediatrica_sem_idade', idade: '', fonte: 'setor pediátrico, idade não informada' };
+  return { faixa: 'adulto', idade: '', fonte: 'presumida (setor adulto, idade não informada)' };
+}
+function _faixaPeloTexto(textos, setor) {
+  const junto = (textos || []).join('\n');
+  const t = _semAcentoCriterio(junto);
+  let m;
+  if ((m = /(\d{1,2})\s*dias de vida/.exec(t))) return { faixa: Number(m[1]) <= 28 ? 'neonatal' : 'lactente', idade: m[1] + ' dias', fonte: 'evolução' };
+  if ((m = /(\d{1,2})\s*(?:meses|m)\s*(?:de vida|de idade)/.exec(t)) || (m = /idade[:\s]*(\d{1,2})\s*m(?:eses)?\b/.exec(t))) {
+    const meses = Number(m[1]);
+    return { faixa: meses <= 12 ? 'lactente' : meses <= 36 ? 'crianca_ate3' : 'crianca', idade: meses + ' meses', fonte: 'evolução' };
+  }
+  if ((m = /\[paciente\]\s*,?\s*(\d{1,3})\s*anos/.exec(t)) || (m = /idade[:\s]*(\d{1,3})\s*a(?:nos)?\b/.exec(t)) || (m = /(\d{1,3})\s*anos de idade/.exec(t))) {
+    const anos = Number(m[1]);
+    if (anos > 0 && anos < 120) return { faixa: anos <= 1 ? 'lactente' : anos <= 3 ? 'crianca_ate3' : anos < 15 ? 'crianca' : 'adulto', idade: anos + ' anos', fonte: 'evolução' };
+  }
+  if (/\brn\b|recem.nascid/.test(t) && /pediatr|bercario|alojamento|neonat/.test(setor)) return { faixa: 'neonatal', idade: 'RN', fonte: 'evolução (RN)' };
+  return null;
+}
+const ROTULO_FAIXA = { neonatal: 'neonatal', lactente: '> 28 dias e ≤ 1 ano', crianca_ate3: '> 1 e ≤ 3 anos', crianca: '> 3 e < 15 anos', adulto: 'adulto', pediatrica_sem_idade: 'pediátrica, idade não informada' };
+
 const VALORES_ELEMENTO = ['presente', 'ausente', 'sem_dado'];
 
+function perguntasDaFicha(ficha, faixa) {
+  return elementosDaFicha(ficha).map(([k, p]) => [k, faixa === 'neonatal' && ficha === 'respiratoria' && PERGUNTAS_NEONATAIS[k] ? PERGUNTAS_NEONATAIS[k] : p]);
+}
 function elementosDaFicha(ficha) { return ELEMENTOS_ADMISSAO.concat((FICHAS_ANVISA[ficha] || FICHAS_ANVISA.outra).elementos); }
 
 /* Esquema JSON para o "format" do Ollama (saída estruturada). */
@@ -69,8 +132,8 @@ function esquemaJsonDaFicha(ficha) {
 }
 
 /* Instrução do modelo para a ficha: ele só PREENCHE — não decide. */
-function promptDaFicha(ficha) {
-  const linhas = elementosDaFicha(ficha).map(([k, p]) => `- ${k}: ${p}`).join('\n');
+function promptDaFicha(ficha, faixa) {
+  const linhas = perguntasDaFicha(ficha, faixa).map(([k, p]) => `- ${k}: ${p}`).join('\n');
   return `# Tarefa: preencher a ficha de verificação de uma suspeita de IRAS (${(FICHAS_ANVISA[ficha] || FICHAS_ANVISA.outra).rotulo})
 
 Você recebe a SUSPEITA (topografia, data, cultura que motivou) e o dossiê da internação. NÃO decida se é infecção: apenas verifique, um a um, os elementos abaixo, olhando os dias da JANELA DE INFECÇÃO (3 dias antes a 3 dias depois da cultura ou da data da suspeita) e, para o bloco da admissão, D1–D2. D1 = dia da internação.
@@ -131,7 +194,10 @@ function decidirPelaFicha(ficha, fichaVotada, fatos) {
   const passos = [];
   const v = k => (f[k] || {}).valor || 'sem_dado';
   const pres = k => v(k) === 'presente', aus = k => v(k) === 'ausente';
-  const fim = (decisao, motivo) => ({ decisao, motivo, passos });
+  /* critérios que valem para ESTE paciente (faixa etária, sonda): o relatório só lista como
+     "faltou" o que se aplica — apneia/letargia não faltam numa criança de 9 anos */
+  let aplicaveis = null;
+  const fim = (decisao, motivo) => ({ decisao, motivo, passos, aplicaveis });
 
   /* 1) TEMPO — presente na admissão (não vale para ISC: ela segue a data da cirurgia) */
   if (ficha !== 'isc') {
@@ -143,50 +209,88 @@ function decidirPelaFicha(ficha, fichaVotada, fatos) {
   /* "ausente" só vale como ausência se havia evolução na janela; senão é falta de dado */
   const ausReal = k => aus(k) && !semEvolucao;
 
-  if (ficha === 'itu') {
-    if (aus('urocultura_criterio')) { passos.push('laboratório: urocultura sem o critério (< 10^5 ou > 2 espécies)'); return fim('descartar', 'não preenche critério'); }
-    passos.push(`laboratório: urocultura ${pres('urocultura_criterio') ? 'com' : 'sem informação de'} contagem`);
-    if (pres('febre') || pres('sintoma_urinario')) {
-      if (!pres('urocultura_criterio')) { passos.push('sintomas presentes, mas falta a contagem da urocultura'); return fim('incerto', 'falta a contagem da urocultura'); }
-      passos.push(`sintomas: ${[pres('febre') ? 'febre' : '', pres('sintoma_urinario') ? 'sintoma urinário' : ''].filter(Boolean).join(' + ')}${pres('svd_mais_2_dias') ? ' · SVD > 2 dias (ITU-AC)' : ''}`);
-      return fim('confirmar', pres('svd_mais_2_dias') ? 'ITU associada a SVD' : 'ITU');
+  const faixa = fx.faixa || 'adulto';
+  const rotFaixa = (typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[faixa]) || faixa;
+  /* conta critérios de uma lista: quantos presentes e quantos ainda PODERIAM estar (sem dado ou
+     "ausente" sem evolução na janela) — só se descarta quando nem com eles o critério fecharia */
+  const contar = grupos => {
+    let pres_ = 0, possiveis = 0;
+    for (const g of grupos) {
+      const ks = Array.isArray(g) ? g : [g];
+      if (ks.some(pres)) pres_++;
+      else if (!ks.every(ausReal)) possiveis++;
     }
-    if (ausReal('febre') && ausReal('sintoma_urinario')) { passos.push('sintomas: febre e sintoma urinário AUSENTES nas evoluções da janela → bacteriúria sem sintoma'); return fim('descartar', 'colonização'); }
-    passos.push('sintomas: sem dado suficiente na janela'); return fim('incerto', 'faltam dados de sintomas/febre na janela');
+    return { pres: pres_, max: pres_ + possiveis };
+  };
+
+  if (ficha === 'itu') {
+    if (faixa === 'neonatal') { passos.push('faixa neonatal: ITU neonatal segue o manual de neonatologia da ANVISA (fora da NT 03/2026)'); return fim('incerto', 'critério neonatal — a CCIH decide'); }
+    /* "≥ 10^5" só vale com a contagem citada no trecho (o modelo marcava presente só com o germe) */
+    const tr = String((f.urocultura_criterio || {}).trecho || '');
+    if (pres('urocultura_criterio') && !/ufc|10\s*\^?\s*5|10⁵|100\.?000|10\s*e\s*5/i.test(tr)) f = { ...f, urocultura_criterio: { ...f.urocultura_criterio, valor: 'sem_dado' } };
+    if (aus('urocultura_criterio')) { passos.push('laboratório: urocultura sem o critério (< 10^5 UFC/mL ou > 2 espécies)'); return fim('descartar', 'não preenche critério'); }
+    passos.push(`laboratório: urocultura ${pres('urocultura_criterio') ? 'com ≥ 10^5 UFC/mL citado' : 'sem a contagem no dossiê'}`);
+    const ate3 = ['lactente', 'crianca_ate3', 'pediatrica_sem_idade'].includes(faixa);
+    const comSonda = pres('svd_mais_2_dias');
+    /* urgência/frequência/disúria só contam SEM sonda (nota 1 da NT: só se removida na véspera) */
+    const sinais = ['febre', 'dor_suprapubica_lombar', 'hematuria'].concat(comSonda ? [] : ['sintoma_miccional']).concat(ate3 ? ['hipotermia', 'sinais_lactente'] : []);
+    aplicaveis = ['urocultura_criterio', 'svd_mais_2_dias'].concat(sinais);
+    passos.push(`faixa: ${rotFaixa} (${fx.faixaFonte || '—'}) → sinais aceitos: ${sinais.join(', ')}${comSonda ? ' (sintoma miccional não conta com sonda em uso)' : ''}`);
+    const presentes = sinais.filter(pres);
+    if (presentes.length) {
+      if (!pres('urocultura_criterio')) { passos.push(`sinais: ${presentes.join(', ')}, mas falta a contagem da urocultura`); return fim('incerto', 'falta a contagem da urocultura'); }
+      passos.push(`sinais: ${presentes.join(', ')}${comSonda ? ' · SVD > 2 dias (ITU-AC)' : ''}`);
+      return fim('confirmar', comSonda ? 'ITU associada a SVD' : 'ITU');
+    }
+    if (sinais.every(ausReal)) { passos.push('sinais: todos AUSENTES nas evoluções da janela → bacteriúria sem sintoma'); return fim('descartar', 'colonização'); }
+    passos.push('sinais: sem dado suficiente na janela'); return fim('incerto', 'faltam dados de sinais/sintomas na janela');
   }
 
   if (ficha === 'ipcs') {
     if (pres('outro_foco_mesmo_germe')) { passos.push('foco: mesmo germe em infecção de outro sítio → bacteremia secundária'); return fim('descartar', 'secundária a outro sítio'); }
     if (fx.agenteContaminante) {
+      if (faixa === 'neonatal') { passos.push('faixa neonatal: IPCS por contaminante segue o critério neonatal (Quadro 19 e manual de neonatologia)'); return fim('incerto', 'critério neonatal — a CCIH decide'); }
+      const sinais = ['febre_calafrio_hipotensao'].concat(['lactente', 'pediatrica_sem_idade'].includes(faixa) ? ['hipotermia_apneia_bradicardia'] : []);
       if (aus('hemoculturas_separadas_mesmo_germe')) { passos.push('laboratório: contaminante comum de pele em hemocultura única'); return fim('descartar', 'contaminante'); }
-      if (pres('hemoculturas_separadas_mesmo_germe') && pres('febre_calafrio_hipotensao')) { passos.push('laboratório: contaminante em ≥ 2 hemoculturas + febre/calafrio/hipotensão'); return fim('confirmar', 'IPCS laboratorial (contaminante em 2 amostras)'); }
-      if (pres('hemoculturas_separadas_mesmo_germe') && ausReal('febre_calafrio_hipotensao')) { passos.push('laboratório: contaminante em 2 amostras, sem sinal clínico na janela'); return fim('descartar', 'não preenche critério'); }
+      if (pres('hemoculturas_separadas_mesmo_germe') && sinais.some(pres)) { passos.push(`laboratório: contaminante em ≥ 2 hemoculturas + ${sinais.filter(pres).join(', ')} (faixa ${rotFaixa})`); return fim('confirmar', 'IPCS laboratorial (contaminante em 2 amostras)'); }
+      if (pres('hemoculturas_separadas_mesmo_germe') && sinais.every(ausReal)) { passos.push('laboratório: contaminante em 2 amostras, sem sinal clínico na janela'); return fim('descartar', 'não preenche critério'); }
       passos.push('laboratório: contaminante, falta saber se houve 2ª amostra ou sinal clínico'); return fim('incerto', 'contaminante sem dados suficientes');
     }
     if (fx.agenteNaHemocultura) {
       if (v('outro_foco_mesmo_germe') === 'sem_dado') passos.push('foco: outro sítio com o mesmo germe não avaliável — conferir se é secundária');
-      passos.push(`laboratório: patógeno reconhecido em hemocultura fecha IPCS${pres('cvc_mais_2_dias') ? ' · CVC > 2 dias (IPCS-CVC)' : ''}`);
+      passos.push(`laboratório: patógeno reconhecido em hemocultura fecha IPCS${pres('cvc_mais_2_dias') ? ' · cateter central > 2 dias (IPCS-CVC)' : ''}`);
       return fim('confirmar', pres('cvc_mais_2_dias') ? 'IPCS associada a CVC' : 'IPCS laboratorial');
     }
     passos.push('laboratório: hemocultura não identificada no dossiê'); return fim('incerto', 'sem hemocultura identificada');
   }
 
   if (ficha === 'respiratoria') {
-    const sistemico = pres('febre') || pres('leucocitose_leucopenia');
-    const respiratorios = ['secrecao_purulenta_nova', 'piora_respiratoria'].filter(pres).length;
-    if (aus('imagem_nova')) {
-      /* sem pneumonia; traqueobronquite (a validar pela CCIH): secreção purulenta nova + sinal sistêmico */
-      if (pres('secrecao_purulenta_nova') && sistemico) { passos.push('imagem sem infiltrado novo; secreção purulenta nova + febre/leucocitose → traqueobronquite (regra a validar)'); return fim('incerto', 'possível traqueobronquite — a CCIH decide'); }
-      passos.push('imagem: sem infiltrado novo ou progressivo'); return fim('descartar', 'não preenche critério');
+    if (faixa === 'pediatrica_sem_idade') { passos.push('faixa: pediátrica sem idade — os critérios mudam com a idade (> 1 ano, ≤ 1 ano, neonatal)'); return fim('incerto', 'idade não informada — a CCIH decide'); }
+    if (aus('imagem_nova')) { passos.push('imagem: sem infiltrado/consolidação/cavitação novo ou progressivo'); return fim('descartar', 'não preenche critério'); }
+    const pav = pres('vm_mais_2_dias');
+    let resultado;
+    if (faixa === 'lactente' || faixa === 'neonatal') {
+      /* Crit. 2 (> 28 d e ≤ 1 a) e Quadro 27 (neonatal): troca gasosa obrigatória + ≥ 3 de 7 */
+      const grupos = [['febre', 'hipotermia'], 'leucocitos_alterados', 'secrecao_purulenta_nova', 'dispneia_taquipneia_apneia', 'ausculta_alterada', 'tosse', 'frequencia_cardiaca_alterada'];
+      aplicaveis = ['imagem_nova', 'piora_troca_gasosa', 'vm_mais_2_dias'].concat(grupos.flat());
+      const c = contar(grupos);
+      passos.push(`faixa ${rotFaixa} (${fx.faixaFonte || '—'}): piora da troca gasosa ${v('piora_troca_gasosa')} + ${c.pres} de 7 sinais (precisa de 3)`);
+      if (pres('imagem_nova') && pres('piora_troca_gasosa') && c.pres >= 3) resultado = 'confirmar';
+      else if (ausReal('piora_troca_gasosa') || c.max < 3) resultado = 'descartar';
+    } else {
+      /* Crit. 1 (adulto e criança > 1 ano): ≥ 1 sistêmico + ≥ 2 respiratórios */
+      aplicaveis = ['imagem_nova', 'vm_mais_2_dias', 'febre', 'leucocitos_alterados', 'secrecao_purulenta_nova', 'dispneia_taquipneia_apneia', 'tosse', 'ausculta_alterada', 'piora_troca_gasosa']
+        .concat(/(\d{2,3}) anos/.test(fx.faixaFonte || '') && Number((fx.faixaFonte.match(/(\d{2,3}) anos/) || [])[1]) >= 70 ? ['alteracao_consciencia'] : []);
+      const sist = contar(['febre', 'leucocitos_alterados', 'alteracao_consciencia']);
+      const resp = contar(['secrecao_purulenta_nova', ['dispneia_taquipneia_apneia', 'tosse'], 'ausculta_alterada', 'piora_troca_gasosa']);
+      passos.push(`faixa ${rotFaixa} (${fx.faixaFonte || '—'}): ${sist.pres} sinal(is) sistêmico(s) (precisa de 1) + ${resp.pres} respiratório(s) (precisa de 2)`);
+      if (pres('imagem_nova') && sist.pres >= 1 && resp.pres >= 2) resultado = 'confirmar';
+      else if (sist.max < 1 || resp.max < 2) resultado = 'descartar';
     }
-    if (pres('imagem_nova')) {
-      if (sistemico && respiratorios >= 2) { passos.push(`imagem nova + ${pres('febre') ? 'febre' : 'leucócitos alterados'} + 2 sinais respiratórios${pres('vm_mais_2_dias') ? ' · VM > 2 dias (PAV)' : ''}`); return fim('confirmar', pres('vm_mais_2_dias') ? 'PAV' : 'pneumonia'); }
-      if (ausReal('febre') && ausReal('leucocitose_leucopenia')) { passos.push('imagem nova, mas sem febre nem leucócitos alterados na janela'); return fim('descartar', 'não preenche critério'); }
-      passos.push('imagem nova, faltam sinais sistêmicos/respiratórios documentados'); return fim('incerto', 'critério incompleto');
-    }
-    /* sem laudo de imagem: só descarta se TUDO o mais estiver documentadamente ausente */
-    if (['febre', 'leucocitose_leucopenia', 'secrecao_purulenta_nova', 'piora_respiratoria'].every(ausReal)) { passos.push('sem laudo de imagem, e nenhum sinal sistêmico ou respiratório novo na janela'); return fim('descartar', 'não preenche critério'); }
-    passos.push('sem laudo de imagem no dossiê'); return fim('incerto', 'falta laudo de imagem');
+    if (resultado === 'confirmar') { passos.push(`imagem nova + critério clínico completo${pav ? ' · VM > 2 dias (PAV)' : ''}`); return fim('confirmar', pav ? 'PAV' : 'pneumonia'); }
+    if (resultado === 'descartar') { passos.push('os sinais clínicos exigidos estão AUSENTES nas evoluções da janela'); return fim('descartar', 'não preenche critério'); }
+    if (!pres('imagem_nova')) { passos.push('sem laudo/descrição de imagem no dossiê'); return fim('incerto', 'falta laudo de imagem'); }
+    passos.push('imagem nova, mas faltam sinais documentados para fechar'); return fim('incerto', 'critério incompleto');
   }
 
   if (ficha === 'isc') {
@@ -210,5 +314,5 @@ function decidirPelaFicha(ficha, fichaVotada, fatos) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { fichaDaTopografia, FICHAS_ANVISA, ELEMENTOS_ADMISSAO, elementosDaFicha, esquemaJsonDaFicha, promptDaFicha, lerFicha, votarFichas, decidirPelaFicha };
+  module.exports = { fichaDaTopografia, faixaEtaria, ROTULO_FAIXA, perguntasDaFicha, FICHAS_ANVISA, ELEMENTOS_ADMISSAO, elementosDaFicha, esquemaJsonDaFicha, promptDaFicha, lerFicha, votarFichas, decidirPelaFicha };
 }

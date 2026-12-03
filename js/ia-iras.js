@@ -42,7 +42,9 @@ function montarEntradaIA(bancos, caso, internacao) {
   const diaDe = data => (data && adm) ? Math.round((Date.parse(String(data).slice(0, 10)) - Date.parse(adm)) / 864e5) + 1 : null;
   const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
   const noPrazo = (cego.cirurgias || []).find(x => { const dd = (Date.parse(dataSusp) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
-  const fatos = { cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
+  /* faixa etária pela evolução e pelo setor — muda o critério (NT 03/2026) */
+  const fx = faixaEtaria((d.evolucoes || []).map(e => e.texto), [(d.setores || []).map(x => x.setor).join(' | '), d.setorAtual, internacao.SetorAtual].filter(Boolean));
+  const fatos = { faixa: fx.faixa, faixaFonte: [fx.idade, fx.fonte].filter(Boolean).join(' · '), cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
     diaCultura: diaDe(agente.DataColeta || dataSusp), agenteNaHemocultura: ehHemocultura(agente.Material),
     agenteContaminante: ehHemocultura(agente.Material) && ehContaminanteComum(agente.Microrganismo) };
   return { texto, fatos, ficha: fichaDaTopografia(caso.Topografia), referencia: hoje };
@@ -68,7 +70,7 @@ async function analisarSuspeitaComIA(caso, progresso) {
     avisar(`Rodada ${k} de ${IA_IRAS.rodadas} — o modelo está lendo o dossiê (≈ 1 min por rodada)…`);
     const r = await fetch('/api/ia/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       model: IA_IRAS.modelo, think: false, format: esquemaJsonDaFicha(entrada.ficha),
-      messages: [{ role: 'system', content: promptDaFicha(entrada.ficha) }, { role: 'user', content: entrada.texto }],
+      messages: [{ role: 'system', content: promptDaFicha(entrada.ficha, entrada.fatos.faixa) }, { role: 'user', content: entrada.texto }],
       options: { num_ctx: Math.min(65536, Math.max(8192, Math.ceil((entrada.texto.length + 4000) / 2.8 / 4096 + 2) * 4096)),
         temperature: IA_IRAS.temperatura, top_p: 0.8, top_k: 20, num_predict: 2500, seed: 2000 + k } }) });
     if (!r.ok) throw new Error((await r.text()).slice(0, 300));
@@ -100,11 +102,15 @@ async function analiseIAGuardada(idIras) {
 /* ---- O relatório na tela ---- */
 const ROTULO_ELEMENTO_IA = {
   admissao_mesma_sindrome: 'Mesma infecção já em D1–D2', evolucoes_na_janela: 'Evoluções nos dias da janela',
-  urocultura_criterio: 'Urocultura ≥ 10⁵ UFC/mL, até 2 espécies', febre: 'Febre > 38 °C', sintoma_urinario: 'Sintoma urinário',
-  svd_mais_2_dias: 'Sonda vesical > 2 dias', hemoculturas_separadas_mesmo_germe: '2+ hemoculturas com o mesmo germe',
-  febre_calafrio_hipotensao: 'Febre, calafrio ou hipotensão', outro_foco_mesmo_germe: 'Mesmo germe em outro sítio (secundária)',
-  cvc_mais_2_dias: 'CVC > 2 dias', imagem_nova: 'Imagem com infiltrado novo/progressivo', leucocitose_leucopenia: 'Leucócitos alterados',
-  secrecao_purulenta_nova: 'Secreção purulenta nova', piora_respiratoria: 'Piora respiratória / troca gasosa', vm_mais_2_dias: 'Ventilação mecânica > 2 dias',
+  urocultura_criterio: 'Urocultura ≥ 10⁵ UFC/mL, até 2 espécies', febre: 'Febre', hipotermia: 'Hipotermia',
+  dor_suprapubica_lombar: 'Dor suprapúbica ou lombar', hematuria: 'Hematúria', sintoma_miccional: 'Urgência / frequência / disúria',
+  sinais_lactente: 'Apneia, bradicardia, letargia ou vômitos', svd_mais_2_dias: 'Sonda vesical > 2 dias',
+  hemoculturas_separadas_mesmo_germe: '2+ hemoculturas com o mesmo germe', febre_calafrio_hipotensao: 'Febre, calafrio ou hipotensão',
+  hipotermia_apneia_bradicardia: 'Hipotermia, apneia ou bradicardia', outro_foco_mesmo_germe: 'Mesmo germe em outro sítio (secundária)',
+  cvc_mais_2_dias: 'Cateter central > 2 dias', imagem_nova: 'Imagem com infiltrado/consolidação nova ou progressiva', leucocitos_alterados: 'Leucócitos alterados',
+  alteracao_consciencia: 'Alteração de consciência (≥ 70 anos)', secrecao_purulenta_nova: 'Secreção purulenta nova / mudança / aumento',
+  dispneia_taquipneia_apneia: 'Apneia, taquipneia, dispneia, tiragem', tosse: 'Tosse', ausculta_alterada: 'Sibilos, roncos ou estertores',
+  piora_troca_gasosa: 'Piora da troca gasosa (≥ 2 dias)', frequencia_cardiaca_alterada: 'Bradicardia ou taquicardia', vm_mais_2_dias: 'Ventilação mecânica > 2 dias',
   cirurgia_no_prazo: 'Cirurgia no prazo (30/90 d)', drenagem_purulenta: 'Drenagem purulenta', cultura_assetica: 'Cultura asséptica do sítio',
   deiscencia_sinais: 'Deiscência com sinais flogísticos', diagnostico_medico: 'Diagnóstico médico', sinais_locais: 'Sinais locais', exame_compativel: 'Exame compatível'
 };
@@ -114,11 +120,12 @@ function relatorioIANaTela(rel) {
   const titulo = { descartar: 'Sugere DESCARTAR', confirmar: 'Sugere CONFIRMAR', incerto: 'INCERTO — a equipe decide' }[rel.decisao.decisao] || rel.decisao.decisao;
   const marca = v => ({ presente: '✔ presente', ausente: '✘ ausente', sem_dado: '— sem dado' }[v] || v);
   const elementos = Object.entries(rel.votada || {});
-  const faltou = elementos.filter(([k, e]) => e.valor === 'sem_dado' && k !== 'admissao_mesma_sindrome').map(([k]) => ROTULO_ELEMENTO_IA[k] || k);
+  const aplica = rel.decisao.aplicaveis ? new Set(rel.decisao.aplicaveis) : null;
+  const faltou = elementos.filter(([k, e]) => e.valor === 'sem_dado' && k !== 'admissao_mesma_sindrome' && (!aplica || aplica.has(k))).map(([k]) => ROTULO_ELEMENTO_IA[k] || k);
   return el('div', { class: 'cartao', style: `border-left:4px solid ${cor};margin-top:8px` },
     el('h3', { style: `color:${cor};margin:0 0 4px` }, `🤖 ${titulo}${rel.decisao.motivo ? ' — ' + rel.decisao.motivo : ''}`),
     el('p', { class: 'texto-suave', style: 'margin:0 0 6px' },
-      `Ficha: ${rel.rotuloFicha} · modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério) · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
+      `Ficha: ${rel.rotuloFicha} · faixa etária: ${(typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[(rel.fatos || {}).faixa]) || (rel.fatos || {}).faixa || '—'}${(rel.fatos || {}).faixaFonte ? ' (' + rel.fatos.faixaFonte + ')' : ''} · critérios da NT ANVISA 03/2026 · modelo local ${rel.modelo}, ${rel.rodadas} rodadas (voto por critério) · dossiê até ${String(rel.referencia).split('-').reverse().join('/')} · `
       + `analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s`),
     el('p', { style: 'margin:6px 0 2px' }, el('strong', {}, 'Caminho na árvore da ANVISA')),
     el('ol', { style: 'margin:0 0 6px' }, (rel.decisao.passos || []).map(p => el('li', {}, p))),

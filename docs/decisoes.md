@@ -284,3 +284,61 @@ O período de vigilância é julgado pela DATA DA INFECÇÃO (início), nunca pe
 pós-alta o contato é a partir do 30º dia e o início quase nunca é informado; o app grava a data da
 infecção = data da cirurgia e o dia do contato em DataDeteccao (regra de nov/2026), e o relatório não
 aponta mais "fora do período" pela data do telefonema.
+
+**Germe novo no PIR e classificação da cultura descartada (03/12/2026, decisão da CCIH).** Uma IRAS
+pode ter mais de um germe: bactéria nova isolada no mesmo sítio dentro do PIR é a MESMA infecção
+(NT 03/2026, Quadro 14) — a cultura nova é classificada como IRAS e vinculada à IRAS existente, sem
+abrir outra. Cultura de suspeita descartada por não preencher critério é classificada como
+Colonização (D3 em diante) ou Presente na admissão (D1–D2), conforme o caso; contaminante em amostra
+única, Contaminação; urocultura com mais de 2 espécies, Contaminação (amostra contaminada). O
+fluxograma de decisão da IA (ramo de teste do servidor, `js/fluxos-anvisa.js`) sugere essa
+classificação em cada desfecho. Urocultura "positiva" sem contagem vale como ≥ 10⁵ UFC/mL (o banco não
+traz a contagem), com ressalva no relatório. D1 é a CHEGADA ao hospital, emergência incluída (mesmo em
+atendimento separado); reinternação precoce (alta no dia da chegada ou na véspera) não é "presente na
+admissão" — atribui-se à internação anterior; na transferência, evento no dia dela ou no seguinte vai
+para o setor de origem (NT 03/2026). Sinal com "outra causa reconhecida" descarta, mas no fluxograma
+só com os 3 votos do modelo e o trecho nomeando a causa.
+
+**Análise de antibióticos pelo fluxograma do protocolo (03/12/2026, decisão da CCIH).** O protocolo
+validado (`protocolo-atb.js`) é o próprio fluxograma: a análise responde as perguntas de cada síndrome
+— o banco responde o que é dado, o modelo local responde uma pergunta curta por vez sobre o texto — e o
+`decidir` do protocolo dá o esquema esperado para comparar com a prescrição (`js/fluxo-atb.js`, ramo de
+teste). Quando o banco diz "não" para risco de ESBL/MDR/MRSA, o modelo confirma no texto (o banco não vê
+procedimento urológico nem comorbidade). Infecção hospitalar tratada sem suspeita de IRAS registrada vira
+alerta de "possível IRAS não notificada". Fora dos protocolos o esquema é "a CCIH decide".
+Conduta empírica de ISC pós-operatória ditada pela CCIH (infectologista), A HOMOLOGAR em documento: parede
+em cirurgia cardíaca e ISC ortopédica = vancomicina + ceftazidima; mediastinite = meropenem + vancomicina;
+cirurgia urológica = amicacina (função renal normal), piperacilina-tazobactam ou meropenem — os três
+corretos como empírico inicial; com insuficiência renal ou alto risco, sem amicacina. Sempre descalonar
+pelas culturas. Demais infecções hospitalares fora da UTI: falta protocolo.
+
+**Avaliação de antibióticos da rotina não é padrão-ouro (03/12/2026, CCIH).** A análise diária dos
+infectologistas até aqui foi empírica — coibia só as condutas absurdas, por falta de pessoal. A meta é
+seguir um protocolo de verdade, com a IA assumindo parte do trabalho pesado. Por isso a validação do
+fluxograma de antibióticos NÃO mede concordância com as avaliações registradas: confere se o caminho
+seguiu o protocolo com os fatos certos (banco) e respostas certas (modelo). As avaliações antigas
+entram no relatório só como referência. Para IRAS a situação é diferente: as decisões da equipe seguem
+os critérios da Anvisa e servem de comparação.
+
+**Fluxograma de antibióticos mais rápido (03/12/2026).** Medido nos 50 casos da revisão: 43 s → 22 s por
+caso (perguntas ao modelo de 5 para 3,5). O que saiu do modelo: profilaxia (cirurgia entre D−1 e D+1 +
+droga de profilaxia + 1 dia), foco quando IRAS aberta e culturas apontam um sítio só, "já estava na
+admissão" pelo dossiê, febre nas 24 h pelos sinais vitais, e um filtro de palavras (alergia, função
+renal, via oral, gravidade, justificativa só são perguntadas se a janela menciona o assunto). Ordem das
+mensagens ao modelo: instrução genérica no sistema → texto → pergunta no fim (cache de prefixo do
+Ollama: perguntas seguintes do mesmo caso custam ~1,5 s); com a janela no sistema o modelo parava de
+copiar o trecho. Troca IV→VO e "fora do protocolo sem motivo visível" são dúvidas (a CCIH decide), não
+erros; a manchete é sempre o achado concreto. Foco e origem do fluxograma vão para a avaliação salva
+(Topografia/OrigemInfeccao): base para rever os protocolos e medir resposta às recomendações.
+
+**Análise noturna em lote pelo Drive (03/12/2026, desenho da CCIH).** O hospital não tem Tailscale;
+o consultório tem a GPU. O aplicativo manda ao fim do dia as pendências (IRAS a confirmar com
+fluxograma pronto; cursos de antibiótico da fila) SEM identificação — código opaco por caso, faixa
+clínica (adulto/criança/idoso/gestante) como único dado demográfico, fatos em dias relativos, janela
+de evoluções desidentificada (nome do paciente, assinaturas e nomes antes/depois de títulos, CPF,
+telefone, prontuário, registros profissionais, datas) — e CIFRADAS (AES-256-GCM, chave em ia/chave.txt
+da pasta de dados, copiada à mão para o consultório; nunca no Drive). Transporte: Apps Script da conta
+da CCIH como caixa de correio no Drive (POST envia, GET busca; o script só vê cifra). O consultório
+decifra em memória, roda os fluxogramas e devolve cifrado; nada fica lá. De manhã o aplicativo busca e
+guarda em ia/<ID>.json; os cartões mostram. Conferência automática antes de cifrar recusa pacote com
+identificação. Mesmo assim é dado clínico saindo do hospital: só com o de acordo da direção/TI.

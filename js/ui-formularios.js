@@ -210,6 +210,12 @@ async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parece
       Avaliacao: avaliacao, Recomendacao: recomendacao, ParecerTexto: parecer || '',
       Avaliador: app.usuario, DataDados: hoje, CriadoEm: agoraCurto()
     };
+    /* Foco e origem sugeridos pelo fluxograma da IA (modo servidor), quando houve análise: viram a
+       classificação da síndrome tratada pelo protocolo — base para rever os protocolos (03/12/2026). */
+    if (curso._ia && curso._ia.decisao) {
+      if (curso._ia.decisao.rotuloFoco) linha.Topografia = curso._ia.decisao.rotuloFoco;
+      if (curso._ia.decisao.origem) linha.OrigemInfeccao = curso._ia.decisao.origem;
+    }
     if (mesma) { Object.assign(mesma, linha); resultado = { atualizada: true, avaliacao: mesma }; }
     else { atual.avaliacoes.push(linha); resultado = { atualizada: false, avaliacao: linha }; }
     await gravarBanco('antibioticos', atual);

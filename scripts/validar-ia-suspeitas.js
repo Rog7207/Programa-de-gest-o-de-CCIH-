@@ -34,7 +34,7 @@ global.normalizarTexto = leitura.normalizarTexto;
 global.linhaDeItens = leitura.linhaDeItens;
 const imp = require(path.join(raiz, 'js', 'importacao.js'));
 for (const k of ['normalizarProntuario', 'germeDaCultura', 'culturaDoPainel', 'cursosDeAntibiotico', 'sinaisDeInfeccaoNaEvolucao',
-  'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'temperaturaCritica', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva']) global[k] = imp[k];
+  'sinaisVitaisNaEvolucao', 'extrairTemplateEvolucao', 'alteracoesDaMedida', 'temperaturaCritica', 'internadosAgora', 'textoEvolucaoNormalizado', 'prescricaoAtiva', 'gravidadeTopografia', 'grupoTopografia']) global[k] = imp[k];
 const dossie = require(path.join(raiz, 'js', 'dossie.js'));
 const criterios = require(path.join(raiz, 'js', 'criterios-anvisa.js'));
 
@@ -151,7 +151,8 @@ async function chamarModelo(prompt, dossieTexto, semente, formato) {
         origem: e.caso.CriterioDiagnostico, observacaoCCIH: String(e.caso.Observacoes || '').slice(0, 300), caracteres: texto.length,
         cirurgias: (cego.cirurgias || []).map(x => ({ data: x.data, procedimento: x.procedimento, procedimentoOriginal: x.procedimentoOriginal })),
         agente: (() => { const a = bancos.culturas.culturas.find(x => String(x.ID_Cultura) === String(e.caso.ID_CulturaAgente || '')); return a ? { Material: a.Material, Microrganismo: a.Microrganismo, DataColeta: String(a.DataColeta).slice(0, 10) } : null; })(),
-        admissao: cego.admissao || '' });
+        admissao: cego.admissao || '',
+        ...(() => { const fx = criterios.faixaEtaria((e.d.evolucoes || []).map(x => x.texto), [(e.d.setores || []).map(x => x.setor).join(' | '), e.d.setorAtual].filter(Boolean)); return { faixa: fx.faixa, faixaFonte: [fx.idade, fx.fonte].filter(Boolean).join(' · ') }; })() });
     }
     fs.writeFileSync(arqGabarito, JSON.stringify(casos, null, 1));
     console.log(`${casos.length} dossiês em ${saida}`);
@@ -174,7 +175,7 @@ async function chamarModelo(prompt, dossieTexto, semente, formato) {
         let resp;
         if (fs.existsSync(arq)) resp = { texto: fs.readFileSync(arq, 'utf-8'), segundos: 0 };
         for (let t = 1; t <= 4 && !resp; t++) {
-          try { resp = await chamarModelo(criterios.promptDaFicha(ficha), fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 2000 + k, criterios.esquemaJsonDaFicha(ficha)); fs.writeFileSync(arq, resp.texto); }
+          try { resp = await chamarModelo(criterios.promptDaFicha(ficha, c.faixa || 'adulto'), fs.readFileSync(path.join(saida, c.id + '.md'), 'utf-8'), 2000 + k, criterios.esquemaJsonDaFicha(ficha)); fs.writeFileSync(arq, resp.texto); }
           catch (e) { console.log(c.id, `tentativa ${t}:`, e.message); await new Promise(r => setTimeout(r, 15000 * t)); }
         }
         if (!resp) { falhou = true; break; }
@@ -187,7 +188,7 @@ async function chamarModelo(prompt, dossieTexto, semente, formato) {
       /* cirurgia no prazo (ISC): pelo cadastro — 30 dias, 90 com implante */
       const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
       const noPrazo = (c.cirurgias || []).find(x => { const d = (Date.parse(c.data) - Date.parse(x.data)) / 864e5; return d >= 0 && d <= (implante(x) ? 90 : 30); });
-      const fatos = { cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data}` : '',
+      const fatos = { faixa: c.faixa || 'adulto', faixaFonte: c.faixaFonte || '', cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data}` : '',
         diaCultura: diaDe(ag.DataColeta || c.data, c.admissao), agenteNaHemocultura: dossie.ehHemocultura(ag.Material),
         agenteContaminante: dossie.ehHemocultura(ag.Material) && dossie.ehContaminanteComum(ag.Microrganismo) };
       const dec = criterios.decidirPelaFicha(ficha, votada, fatos);

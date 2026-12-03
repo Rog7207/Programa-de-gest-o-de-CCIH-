@@ -1051,6 +1051,7 @@ async function montarConfiguracoes(conteudo) {
   /* Os cartões de miniapp (QR) agora ficam em CADA ABA (higiene na aba Higiene, decisão de
      ATB na aba Decisão ATB, etc.). Em Configurações ficam só as configurações deles. */
   conteudo.append(montarArquivoMorto());
+  if (typeof montarAnaliseNoturna === 'function') conteudo.append(await montarAnaliseNoturna());
   conteudo.append(await montarPlanilhaGoogle());
   conteudo.append(montarMiniappsNaPasta());
   /* GitHub Pages é o plano B para o iPhone: com a planilha do Google configurada, o

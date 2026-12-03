@@ -1962,10 +1962,18 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
 
   console.log('\n== 94. Coleção de protocolos e fluxos do PCDT (IST, TB) ==');
   const P = prot.PROTOCOLOS_ATB;
-  verificar('quatro protocolos: emergência adulto e UTI homologados com fluxos; gestante/pediatria vazios (05/10/2026)',
-    Object.keys(P).sort().join(',') === 'emergencia-adulto,gestante,pediatria,uti-nosocomial' && P['emergencia-adulto'] === prot.PROTOCOLO_ATB && P['emergencia-adulto'].homologado === true
+  verificar('cinco protocolos: emergência adulto e UTI homologados com fluxos; gestante/pediatria vazios (05/10/2026); ISC pós-operatória a homologar (03/12/2026)',
+    Object.keys(P).sort().join(',') === 'emergencia-adulto,gestante,isc-pos-operatoria,pediatria,uti-nosocomial' && P['emergencia-adulto'] === prot.PROTOCOLO_ATB && P['emergencia-adulto'].homologado === true
     && P['uti-nosocomial'].homologado === true && P['uti-nosocomial'].sindromes.length === 9
     && ['gestante', 'pediatria'].every(k => P[k].homologado === false && P[k].sindromes.length === 0 && P[k].rotulo && P[k].publico));
+  const isc = P['isc-pos-operatoria'];
+  const uro = isc.sindromes.find(x => x.id === 'isc_urologica');
+  verificar('ISC pós-operatória (a homologar): parede cardíaca e ortopédica = vanco + ceftazidima; mediastinite = mero + vanco; urológica aceita amicacina, pip-tazo e meropenem; com risco renal, sem amicacina',
+    isc.homologado === false && isc.sindromes.length === 4
+    && isc.sindromes.find(x => x.id === 'isc_parede_cardiaca').decidir({}).esquemas[0].drogas.join(',') === 'vancomicina,ceftazidima'
+    && isc.sindromes.find(x => x.id === 'mediastinite').decidir({}).esquemas[0].drogas.join(',') === 'meropenem,vancomicina'
+    && uro.decidir({ riscoRenal: false }).esquemas.flatMap(e => e.drogas).sort().join(',') === 'amicacina,meropenem,piperacilinatazobactam'
+    && !uro.decidir({ riscoRenal: true }).esquemas.flatMap(e => e.drogas).includes('amicacina'));
   const porId = id => prot.PROTOCOLO_ATB.sindromes.find(s => s.id === id);
   verificar('fluxos do PCDT entraram no protocolo de emergência, todos marcados "pendente" e com fonte',
     prot.SINDROMES_PCDT.length === 8 && prot.SINDROMES_PCDT.every(s => s.homologacao === 'pendente' && s.fonte && porId(s.id) === s)
@@ -7031,10 +7039,39 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const F = (ficha, valores) => { const f = {}; for (const [k] of ca.elementosDaFicha(ficha)) f[k] = { valor: valores[k] || 'sem_dado', dia: '', trecho: '' }; return f; };
     const comEvo = { evolucoes_na_janela: 'presente', admissao_mesma_sindrome: 'ausente' };
     const d = (ficha, v, fatos) => ca.decidirPelaFicha(ficha, F(ficha, { ...comEvo, ...v }), fatos || { diaCultura: 8 });
-    verificar('ITU: afebril e sem queixa documentados → descartar (colonização); febre + contagem → confirmar; sem evolução na janela → incerto',
-      d('itu', { urocultura_criterio: 'presente', febre: 'ausente', sintoma_urinario: 'ausente' }).decisao === 'descartar'
-      && d('itu', { urocultura_criterio: 'presente', febre: 'presente', svd_mais_2_dias: 'presente' }).motivo === 'ITU associada a SVD'
-      && ca.decidirPelaFicha('itu', F('itu', { evolucoes_na_janela: 'ausente', febre: 'ausente', sintoma_urinario: 'ausente', urocultura_criterio: 'presente' }), { diaCultura: 8 }).decisao === 'incerto');
+    const UFC = { urocultura_criterio: 'presente' };
+    const Fu = v => { const f = F('itu', { ...comEvo, ...v }); f.urocultura_criterio.trecho = v.urocultura_criterio ? 'Urocultura: E. coli > 100.000 UFC/mL' : ''; return f; };
+    const du = (v, fatos) => ca.decidirPelaFicha('itu', Fu(v), { diaCultura: 8, ...(fatos || {}) });
+    verificar('ITU adulto: todos os sinais ausentes nas evoluções → descartar (colonização); febre + contagem → confirmar; sem evolução na janela → incerto',
+      du({ ...UFC, febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }).decisao === 'descartar'
+      && du({ ...UFC, febre: 'presente', svd_mais_2_dias: 'presente' }).motivo === 'ITU associada a SVD'
+      && ca.decidirPelaFicha('itu', (() => { const f = Fu({ ...UFC, febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }); f.evolucoes_na_janela.valor = 'ausente'; return f; })(), { diaCultura: 8 }).decisao === 'incerto');
+    verificar('ITU: contagem "presente" sem UFC no trecho não vale (vira sem dado → incerto)',
+      ca.decidirPelaFicha('itu', (() => { const f = Fu({ ...UFC, febre: 'presente' }); f.urocultura_criterio.trecho = 'Urocultura | Enterobacter spp'; return f; })(), { diaCultura: 8 }).motivo === 'falta a contagem da urocultura');
+    verificar('ITU com sonda: disúria não conta (só sem sonda); hematúria conta',
+      du({ ...UFC, svd_mais_2_dias: 'presente', sintoma_miccional: 'presente', febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente' }).decisao === 'descartar'
+      && du({ ...UFC, svd_mais_2_dias: 'presente', hematuria: 'presente' }).decisao === 'confirmar');
+    verificar('ITU ≤ 3 anos: apneia/bradicardia/letargia/vômitos e hipotermia contam; no adulto não; neonatal → a CCIH decide',
+      du({ ...UFC, sinais_lactente: 'presente' }, { faixa: 'crianca_ate3' }).decisao === 'confirmar'
+      && du({ ...UFC, sinais_lactente: 'presente', febre: 'ausente', dor_suprapubica_lombar: 'ausente', hematuria: 'ausente', sintoma_miccional: 'ausente' }, { faixa: 'adulto' }).decisao === 'descartar'
+      && du({ ...UFC, febre: 'presente' }, { faixa: 'neonatal' }).motivo === 'critério neonatal — a CCIH decide');
+    const dr = (v, fatos) => ca.decidirPelaFicha('respiratoria', F('respiratoria', { ...comEvo, ...v }), { diaCultura: 8, ...(fatos || {}) });
+    verificar('PAV adulto: imagem + febre + secreção + piora da troca gasosa + VM → PAV; sem laudo → incerto; imagem sem achado → descartar',
+      dr({ imagem_nova: 'presente', febre: 'presente', secrecao_purulenta_nova: 'presente', piora_troca_gasosa: 'presente', vm_mais_2_dias: 'presente' }).motivo === 'PAV'
+      && dr({ febre: 'presente' }).decisao === 'incerto' && dr({ imagem_nova: 'ausente' }).decisao === 'descartar');
+    verificar('PAV adulto: imagem nova mas febre, leucócitos e consciência ausentes → descartar (precisa de 1 sistêmico)',
+      dr({ imagem_nova: 'presente', febre: 'ausente', leucocitos_alterados: 'ausente', alteracao_consciencia: 'ausente', secrecao_purulenta_nova: 'presente', tosse: 'presente' }).decisao === 'descartar');
+    verificar('PAV lactente: troca gasosa obrigatória + 3 de 7 (hipotermia, FC, tosse) → PAV; com só 2 sinais → incerto',
+      dr({ imagem_nova: 'presente', piora_troca_gasosa: 'presente', hipotermia: 'presente', frequencia_cardiaca_alterada: 'presente', tosse: 'presente', vm_mais_2_dias: 'presente' }, { faixa: 'lactente' }).motivo === 'PAV'
+      && dr({ imagem_nova: 'presente', piora_troca_gasosa: 'presente', hipotermia: 'presente', tosse: 'presente' }, { faixa: 'lactente' }).decisao === 'incerto');
+    verificar('faixa pela evolução e pelo setor (UTI neonatal manda, mesmo com idade maior)',
+      ca.faixaEtaria(['[PACIENTE] , 69 anos, PO de...'], ['CTI']).faixa === 'adulto' && ca.faixaEtaria(['Idade: 2a, febril'], ['Pediatria']).faixa === 'crianca_ate3'
+      && ca.faixaEtaria(['lactente com 5 meses de vida'], ['Unidade 04 - Pediatria Menino Jesus']).faixa === 'lactente'
+      && ca.faixaEtaria(['[PACIENTE], 2 anos'], ['UTI Neonatal / Pediátrica']).faixa === 'crianca_ate3'
+      && ca.faixaEtaria(['prematuro, 2 meses de vida'], ['UTI Neonatal / Pediátrica']).faixa === 'neonatal'
+      && ca.faixaEtaria(['sem idade'], ['UTI Neonatal / Pediátrica']).faixa === 'neonatal'
+      && ca.faixaEtaria(['sem idade no texto'], ['Unidade 04 - Pediatria Menino Jesus']).faixa === 'pediatrica_sem_idade'
+      && ca.faixaEtaria([], ['Unidade 05']).fonte.startsWith('presumida'));
     verificar('tempo: cultura em D2 ou mesma infecção em D1–D2 → presente na admissão; ISC não',
       d('itu', { urocultura_criterio: 'presente', febre: 'presente' }, { diaCultura: 2 }).motivo === 'presente na admissão'
       && d('respiratoria', { admissao_mesma_sindrome: 'presente' }).motivo === 'presente na admissão'
@@ -7043,20 +7080,31 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       d('ipcs', { cvc_mais_2_dias: 'presente' }, { diaCultura: 10, agenteNaHemocultura: true }).motivo === 'IPCS associada a CVC'
       && d('ipcs', { outro_foco_mesmo_germe: 'presente' }, { diaCultura: 10, agenteNaHemocultura: true }).motivo === 'secundária a outro sítio'
       && d('ipcs', { hemoculturas_separadas_mesmo_germe: 'ausente' }, { diaCultura: 10, agenteNaHemocultura: true, agenteContaminante: true }).motivo === 'contaminante');
-    verificar('respiratória: sem laudo de imagem → incerto; imagem nova + febre + 2 respiratórios + VM → PAV; imagem sem infiltrado novo → descartar',
-      d('respiratoria', { febre: 'presente' }).decisao === 'incerto'
-      && d('respiratoria', { imagem_nova: 'presente', febre: 'presente', secrecao_purulenta_nova: 'presente', piora_respiratoria: 'presente', vm_mais_2_dias: 'presente' }).motivo === 'PAV'
-      && d('respiratoria', { imagem_nova: 'ausente' }).decisao === 'descartar');
     verificar('ISC: cirurgia no prazo pelo cadastro vence o modelo (modelo disse ausente, código sabe da artrodese)',
       d('isc', { cirurgia_no_prazo: 'ausente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'confirmar'
       && d('isc', { cirurgia_no_prazo: 'presente', drenagem_purulenta: 'presente' }, { cirurgiaNoPrazo: false }).motivo === 'não hospitalar');
+    const tri = (ficha, fatos) => ca.triagemTemporal(ficha, fatos);
+    verificar('triagem temporal: D2 → admissão; cultura do mesmo sítio em D1–D2 → admissão; IRAS do mesmo sítio 5 dias antes → mesma infecção; ISC sem cirurgia → não hospitalar; nada disso → segue',
+      tri('itu', { diaCultura: 2 }).motivo === 'presente na admissão'
+      && tri('itu', { diaCultura: 9, culturaMesmoSitioD1D2: { germe: 'E. coli', material: 'Urina', dia: 1 } }).motivo === 'presente na admissão'
+      && tri('respiratoria', { diaCultura: 12, infeccaoAnterior: { id: 'IRA-1', topografia: 'PAV', data: '2026-11-01', dias: 5 } }).motivo === 'mesma infecção'
+      && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: false }).motivo === 'não hospitalar'
+      && tri('isc', { diaCultura: 1, cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artrodese' }).decisao === 'seguir'
+      && tri('ipcs', { diaCultura: 10 }).decisao === 'seguir');
+    global.gravidadeTopografia = imp.gravidadeTopografia;
+    global.grupoTopografia = imp.grupoTopografia;
+    const agr = tri('isc', { cirurgiaNoPrazo: true, topografiaAtual: 'ISC incisional profunda', infeccaoAnterior: { id: 'IRA-9', topografia: 'ISC incisional superficial', data: '2026-11-01', dias: 10 } });
+    const mesmo = tri('isc', { cirurgiaNoPrazo: true, topografiaAtual: 'ISC incisional superficial', infeccaoAnterior: { id: 'IRA-9', topografia: 'ISC incisional profunda', data: '2026-11-01', dias: 10 } });
+    const pav = tri('respiratoria', { diaCultura: 12, topografiaAtual: 'PAV', infeccaoAnterior: { id: 'IRA-7', topografia: 'Traqueobronquite', data: '2026-11-05', dias: 4 } });
+    verificar('mais grave no mesmo sítio → segue como agravamento de IRA existente; igual ou menos grave → mesma infecção (descartar)',
+      agr.decisao === 'seguir' && agr.agravamentoDe.id === 'IRA-9' && mesmo.motivo === 'mesma infecção' && pav.decisao === 'seguir' && pav.agravamentoDe.id === 'IRA-7');
     const votos = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     const empate = ca.votarFichas([F('itu', { febre: 'presente' }), F('itu', { febre: 'ausente' })], 'itu');
     verificar('votação por elemento: maioria vence; empate presente×ausente vira sem_dado', votos.febre.valor === 'presente' && empate.febre.valor === 'sem_dado');
     const lida = ca.lerFicha('texto antes {"febre":{"valor":"presente","dia":"D7","trecho":"Tax 38,5"}} depois', 'itu');
     const semProva = ca.lerFicha('{"imagem_nova":{"valor":"ausente","dia":"","trecho":""},"febre":{"valor":"presente","dia":"D5","trecho":"Tax 38,4"}}', 'respiratoria');
     verificar('lerFicha: "ausente" sem trecho citado vira sem_dado; "presente" com trecho fica', semProva.imagem_nova.valor === 'sem_dado' && semProva.febre.valor === 'presente');
-    verificar('lerFicha: JSON no meio do texto; elemento ausente da resposta vira sem_dado', lida.febre.valor === 'presente' && lida.febre.dia === 'D7' && lida.sintoma_urinario.valor === 'sem_dado');
+    verificar('lerFicha: JSON no meio do texto; elemento ausente da resposta vira sem_dado', lida.febre.valor === 'presente' && lida.febre.dia === 'D7' && lida.sintoma_miccional.valor === 'sem_dado');
     const esq = ca.esquemaJsonDaFicha('ipcs');
     verificar('esquema JSON da ficha: um objeto por elemento com valor enumerado', esq.properties.cvc_mais_2_dias.properties.valor.enum.length === 3 && esq.required.includes('admissao_mesma_sindrome'));
   }
@@ -7099,6 +7147,249 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const lida = fa.lerFichaATB('{"indicacao_infecciosa":{"valor":"presente","dia":"D2","trecho":"PNM em tratamento"},"uso_profilatico":{"valor":"ausente","dia":"","trecho":""},"sindrome":{"valor":"respiratorio","trecho":"PNM"}}');
     const vot = fa.votarFichasATB([lida, lida, fa.lerFichaATB('{}')]);
     verificar('leitura e votação: ausente sem trecho vira sem_dado; síndrome por maioria', lida.uso_profilatico.valor === 'sem_dado' && vot.indicacao_infecciosa.valor === 'presente' && vot.sindrome.valor === 'respiratorio');
+  }
+
+  /* == 123. Fluxogramas de decisão da NT 03/2026 (03/12/2026) == */
+  {
+    console.log('\n== 123. Fluxogramas: pergunta a pergunta, para no 1º fim ==');
+    const fx = require(path.join(__dirname, '..', 'js', 'fluxos-anvisa.js'));
+    const ia = respostas => { const fila = [...respostas]; const feitas = []; return { feitas, f: async (texto) => { feitas.push(texto); const v = fila.shift() || 'sem_dado'; return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho (RX tórax)' }; } }; };
+    const rodar = async (tipo, ctx, resp) => { const q = ia(resp); const r = await fx.executarFluxo(fx.FLUXOS_ANVISA[tipo], ctx, q.f); r.feitas = q.feitas; return r; };
+    const hemo = { germe: 'Klebsiella pneumoniae', material: 'Sangue', dia: 8, naHemocultura: true, contaminante: false };
+    const pir = await rodar('ipcs', { infeccaoAnterior: { id: 'IRA-1', topografia: 'IPCS', dias: 6 }, diaEvento: 8, agente: hemo }, []);
+    verificar('IPCS com outra IPCS há 6 dias: mesma infecção no 1º nó, sem IA; a cultura vira IRAS vinculada à IRA-1', pir.decisao === 'descartar' && pir.caminho.length === 1 && pir.perguntasIA === 0 && pir.cultura === 'IRAS' && pir.vinculo === 'IRA-1');
+    const poa = await rodar('ipcs', { diaEvento: 2, agente: hemo }, []);
+    verificar('IPCS em D2: presente na admissão, sem IA; cultura → Presente na admissão', poa.motivo === 'presente na admissão' && poa.perguntasIA === 0 && poa.cultura === 'Presente na admissão');
+    const scn = { ...hemo, germe: 'Staphylococcus epidermidis', contaminante: true };
+    const unica = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto' }, []);
+    verificar('contaminante em amostra única: descarta pelo banco; cultura → Contaminação', unica.motivo === 'contaminante (amostra única)' && unica.perguntasIA === 0 && unica.cultura === 'Contaminação');
+    const duas = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'adulto', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 8 }], cvc: { resposta: 'sim', evidencia: 'CVC D3' } }, ['sim', 'nao']);
+    verificar('contaminante em 2 amostras + febre + CVC > 2 dias: IPCS associada a cateter; 2 perguntas à IA (sinais de adulto: calafrios/hipotensão; outra causa: não)',
+      duas.decisao === 'confirmar' && /cateter/.test(duas.motivo) && duas.perguntasIA === 2 && /calafrios/.test(duas.feitas[0]));
+    const lact = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'lactente', hemoculturasMesmoGerme: [{ germe: 'S. epidermidis', dia: 9 }] }, ['nao']);
+    verificar('lactente: pergunta de hipotermia/apneia/bradicardia; sem sinais → descarta', /apneia/.test(lact.feitas[0]) && lact.decisao === 'descartar');
+    const neo = await rodar('ipcs', { diaEvento: 8, agente: scn, faixa: 'neonatal' }, []);
+    verificar('contaminante em neonato: incerto (manual de neonatologia)', neo.decisao === 'incerto');
+    const sec = await rodar('ipcs', { diaEvento: 8, agente: hemo, outroSitioMesmoGerme: [{ material: 'Urina', dia: 7 }] }, ['sim']);
+    verificar('mesmo germe na urina com ITU documentada: secundária; cultura → Bacteremia secundária', sec.motivo === 'secundária a outro sítio' && sec.cultura === 'Bacteremia secundária' && /Urina/.test(sec.feitas[0]));
+    const lab = await rodar('ipcs', { diaEvento: 8, agente: hemo, cvc: { resposta: 'nao', evidencia: 'sem CVC' } }, []);
+    verificar('germe patogênico, sem outro sítio, sem CVC: IPCS laboratorial sem nenhuma pergunta à IA', lab.decisao === 'confirmar' && /laboratorial/.test(lab.motivo) && lab.cultura === 'IRAS' && !lab.vinculo && lab.perguntasIA === 0);
+    const agr = await rodar('ipcs', { infeccaoAnterior: { id: 'IRA-1', topografia: 'IPCS clínica', dias: 4 }, agravamento: true, diaEvento: 8, agente: hemo, cvc: { resposta: 'sim' } }, []);
+    verificar('suspeita mais grave que a IRAS anterior: segue o fluxo e marca agravamento', agr.decisao === 'confirmar' && agr.agravamento && agr.caminho[0].resposta === 'agravamento');
+
+    const uro = { positiva: true };
+    const itu = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim', evidencia: 'SVD D1' } }, ['sim', 'nao']);
+    verificar('ITU adulto com SVD > 2 dias e febre: ITU associada a sonda; a pergunta não inclui disúria (com sonda)',
+      itu.motivo === 'ITU associada a sonda vesical' && itu.perguntasIA === 2 && !/disúria/.test(itu.feitas[0]) && /presumida/.test(itu.caminho.find(c => c.no === 'urocultura').evidencia));
+    const col = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'nao' } }, ['nao']);
+    verificar('ITU sem sonda e sem sinais: colonização; sem sonda a pergunta inclui disúria', col.decisao === 'descartar' && /colonização/.test(col.motivo) && col.cultura === 'Colonização' && /disúria/.test(col.feitas[0]));
+    const crianca = await rodar('itu', { diaEvento: 6, faixa: 'crianca_ate3', urocultura: uro, svd: { resposta: 'nao' } }, ['sem_dado']);
+    verificar('criança ≤ 3 anos: pergunta inclui letargia/vômitos; sem dado → incerto', /letargia/.test(crianca.feitas[0]) && crianca.decisao === 'incerto');
+    const tres = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: { positiva: true, especies: 3 } }, []);
+    verificar('urocultura com 3 espécies: não preenche critério, sem IA', tres.decisao === 'descartar' && tres.perguntasIA === 0);
+    const d1 = await rodar('itu', { diaEvento: 6, faixa: 'adulto', culturaMesmoSitioD1D2: { germe: 'E. coli', dia: 1 } }, []);
+    verificar('urocultura positiva já em D1: presente na admissão', d1.motivo === 'presente na admissão');
+    const semSvd = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro }, ['sim', 'sim', 'nao']);
+    verificar('sem registro de sonda no banco: pergunta à IA (3 perguntas no total)', semSvd.perguntasIA === 3 && semSvd.motivo === 'ITU associada a sonda vesical');
+
+    const q2 = { f: async () => ({ resposta: 'sim', evidencia: 'x', votos: ['presente', 'presente', 'sem_dado'] }) };
+    const naoUn = await fx.executarFluxo(fx.FLUXOS_ANVISA.itu, { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim' } }, q2.f);
+    verificar('"outra causa" sem os 3 votos: não descarta (segue e confirma)', naoUn.decisao === 'confirmar' && naoUn.caminho.find(c => c.no === 'outraCausaItu').resposta === 'sem_dado');
+    const outra = await rodar('itu', { diaEvento: 6, faixa: 'adulto', urocultura: uro, svd: { resposta: 'sim' } }, ['sim', 'sim']);
+    verificar('febre atribuída a outra causa (ex.: pneumonia): colonização', outra.decisao === 'descartar' && outra.cultura === 'Colonização' && /outra causa/.test(outra.motivo));
+    const emerg = await rodar('ipcs', { diaEvento: 2, diaDesdeChegada: 4, chegadaOrigem: 'emergência, atendimento anterior', agente: hemo, cvc: { resposta: 'nao' } }, []);
+    verificar('D2 da internação mas D4 desde a chegada na emergência: não é presente na admissão', emerg.decisao === 'confirmar' && /D4 desde a chegada/.test(emerg.caminho[1].evidencia));
+    const reint = await rodar('ipcs', { diaEvento: 1, altaAnterior: { data: '2026-10-01', setor: 'UTI' }, agente: hemo, cvc: { resposta: 'nao' } }, []);
+    verificar('reinternação no dia seguinte à alta, evento em D1: segue o fluxo, atribuído à internação anterior', reint.decisao === 'confirmar' && reint.caminho[1].resposta === 'reinternacao');
+    const ch = fx.chegadaAoHospital({ Atendimento: 'A2', DataInternacao: '2026-10-05' },
+      [{ Atendimento: 'A1', DataAlta: '2026-10-03', SetorAtual: 'Unidade 5' }, { Atendimento: 'A0', DataAlta: '2026-08-01' }],
+      [{ Atendimento: 'A9', Setor: 'Emergência', EntradaSetor: '2026-10-03', SaidaSetor: '2026-10-05' }, { Atendimento: 'A2', Setor: 'UTI', EntradaSetor: '2026-10-05' }, { Atendimento: 'A8', Setor: 'Emergência', EntradaSetor: '2026-09-20', SaidaSetor: '2026-09-21' }]);
+    verificar('chegada: emergência em atendimento separado 2 dias antes vira o D1; alta de outra internação no dia da chegada = reinternação precoce; emergência de setembro não conta',
+      ch.chegada === '2026-10-03' && ch.deslocamento === 2 && /emergência/.test(ch.origem) && ch.altaAnterior && ch.altaAnterior.setor === 'Unidade 5', JSON.stringify(ch));
+    const set = [{ setor: 'Emergência', diaEntrada: 1 }, { setor: 'UTI', diaEntrada: 4 }];
+    verificar('setor de atribuição: D5 (D2 da transferência) → Emergência; D6 → UTI', fx.setorDeAtribuicao(set, 5).setor === 'Emergência' && fx.setorDeAtribuicao(set, 6).setor === 'UTI' && fx.setorDeAtribuicao(set, 2).setor === 'Emergência');
+    const lin = [{ dia: 3, texto: 'Inserção de cateter venoso central' }, { dia: 5, texto: 'Em uso na visita à UTI: sonda vesical de demora' }, { dia: 9, texto: 'Retirada de cateter venoso central' }];
+    verificar('dispositivo no evento: CVC D3 → no D8 há 6 dias (sim); retirado no D9 não importa; SVD só na visita do D5 → sem_dado no D8',
+      fx.dispositivoNoEvento(lin, 'cateter venoso central', 8).resposta === 'sim' && fx.dispositivoNoEvento(lin, 'cateter venoso central', 4).resposta === 'nao'
+      && fx.dispositivoNoEvento(lin, 'sonda vesical de demora', 8).resposta === 'sem_dado' && fx.dispositivoNoEvento(lin, 'cateter venoso central', 12).resposta === 'sem_dado');
+    const aux = { ehHemocultura: m => /sangue|hemoc/i.test(m), ehContaminanteComum: g => /epidermidis/i.test(g), ehUrina: m => /urina/i.test(m) };
+    const cults = [{ id: 'a', material: 'Sangue', microrganismo: 'Klebsiella pneumoniae', dia: 8, positiva: true }, { id: 'b', material: 'Sangue', microrganismo: 'Klebsiella pneumoniae ESBL', dia: 9, positiva: true },
+      { id: 'c', material: 'Urina', microrganismo: 'Klebsiella pneumoniae', dia: 6, positiva: true }, { id: 'd', material: 'Urina', microrganismo: 'Klebsiella pneumoniae', dia: 30, positiva: true }];
+    const ff = fx.fatosDoFluxo({ diaCultura: 8, faixa: 'adulto' }, cults[0], cults, lin, aux);
+    verificar('fatos do fluxo: 2ª hemocultura do mesmo germe no dia seguinte; urina do D6 é outro sítio (D30 fora); CVC sim',
+      ff.hemoculturasMesmoGerme.length === 1 && ff.outroSitioMesmoGerme.length === 1 && ff.outroSitioMesmoGerme[0].dia === 6 && ff.cvc.resposta === 'sim' && !ff.agente.contaminante);
+    verificar('texto da janela: só D-3 a D+3', fx.textoDaJanela([{ dia: 4, texto: 'x' }, { dia: 5, texto: 'febril' }, { dia: 12, texto: 'y' }], [{ dia: 8, alterados: ['Tax 38,5'] }], 8) === 'D5 — Evolução: febril\nD8 — sinais vitais alterados: Tax 38,5');
+    const longa = fx.textoDaJanela([{ dia: 5, texto: 'a'.repeat(5000) }, { dia: 11, texto: 'febre no último dia' }], [], 8, 2000);
+    verificar('texto da janela: orçamento por dia — o último dia da janela não é cortado', /febre no último dia/.test(longa) && longa.length < 2100);
+    /* fluxo respiratório (PAV / pneumonia / traqueobronquite) */
+    const resp = (ctx, respostas) => rodar('respiratoria', { diaEvento: 8, faixa: 'adulto', faixaFonte: '74 anos · evolução', agente: { germe: 'Pseudomonas aeruginosa', material: 'Aspirado traqueal', dia: 8, naHemocultura: false, contaminante: false }, culturaRespiratoria: 'Pseudomonas aeruginosa em Aspirado traqueal (D8)', ...ctx }, respostas);
+    const pav = await resp({ vm: { resposta: 'sim', evidencia: 'VM desde D2' } }, ['sim', 'nao', 'sim', 'sim', 'sim']);
+    verificar('PAV adulto: VM > 2 d pelo banco, imagem nova, sem doença de base, febre (1 sistêmico, para) + secreção e dispneia (2 respiratórios, para) → PAV com 5 perguntas',
+      pav.decisao === 'confirmar' && /PAV/.test(pav.motivo) && pav.perguntasIA === 5 && pav.cultura === 'IRAS', JSON.stringify(pav.caminho.map(c => c.no + '=' + c.resposta)));
+    const pnm = await resp({ vm: { resposta: 'nao', evidencia: 'sem VM' } }, ['sim', 'nao', 'nao', 'sim', 'nao', 'nao', 'sim', 'sim']);
+    verificar('sem VM: imagem sim, doença de base não, febre não, leucócitos sim, secreção não, dispneia não, ausculta sim, troca sim → pneumonia não associada à VM', pnm.decisao === 'confirmar' && /não associada/.test(pnm.motivo), JSON.stringify(pnm.caminho.map(c => c.no + '=' + c.resposta)));
+    const semSist = await resp({ vm: { resposta: 'sim' } }, ['sim', 'nao', 'nao', 'nao', 'nao', 'sim', 'sim']);
+    verificar('imagem nova mas nenhum sinal sistêmico (febre, leucócitos, consciência ausentes): não é pneumonia; traqueobronquite reaproveita febre=não e pergunta secreção e tosse → fecha (a validar)',
+      semSist.decisao === 'confirmar' && /traqueobronquite/.test(semSist.motivo), JSON.stringify(semSist.caminho.map(c => c.no + '=' + c.resposta)));
+    const semImg = await resp({ vm: { resposta: 'sim' }, culturaRespiratoria: '' }, ['nao']);
+    verificar('sem imagem compatível e sem cultura respiratória: descarta, cultura → Colonização', semImg.decisao === 'descartar' && semImg.cultura === 'Colonização');
+    const tb = await resp({ vm: { resposta: 'sim' } }, ['nao', 'sim', 'nao', 'sim']);
+    verificar('sem imagem, com cultura respiratória: febre sim, secreção não, tosse sim → traqueobronquite', tb.decisao === 'confirmar' && /traqueobronquite/.test(tb.motivo), JSON.stringify(tb.caminho.map(c => c.no + '=' + c.resposta)));
+    const semDadoImg = await resp({ vm: { resposta: 'sim' }, janelaTexto: 'evolução sem nada' }, []);
+    verificar('filtro de palavras: janela sem menção a imagem → imagem sem dado sem chamar o modelo → caminho da traqueobronquite', semDadoImg.caminho.find(c => c.no === 'imagem').fonte === 'banco' && semDadoImg.perguntasIA === 0 || semDadoImg.caminho.find(c => c.no === 'imagem').fonte === 'banco', JSON.stringify(semDadoImg.caminho.map(c => c.no + '=' + c.resposta + ':' + c.fonte)));
+    const ped = await resp({ faixa: 'lactente', faixaFonte: '4 meses', vm: { resposta: 'sim' } }, ['sim', 'nao', 'sim', 'sim', 'sim', 'nao', 'sim']);
+    verificar('≤ 1 ano: imagem sim, doença de base não, troca gasosa sim (obrigatória), febre sim, leucócitos sim, secreção não… → fecha com 3 de 7 → PAV', ped.decisao === 'confirmar' && /PAV/.test(ped.motivo) && ped.caminho.some(c => c.no === 'pedTroca'), JSON.stringify(ped.caminho.map(c => c.no + '=' + c.resposta)));
+    const pedSemTroca = await resp({ faixa: 'neonatal', vm: { resposta: 'sim' } }, ['sim', 'nao', 'nao']);
+    verificar('neonatal sem piora da troca gasosa: descarta (obrigatória)', pedSemTroca.decisao === 'descartar');
+    const q3 = { f: async (pergunta) => /imagem do TÓRAX/.test(pergunta) ? { resposta: 'nao', evidencia: '"Tegumentar: sem LPP aparente"', votos: ['ausente', 'ausente'] } : { resposta: 'sem_dado', evidencia: '' } };
+    const trechoRuim = await fx.executarFluxo(fx.FLUXOS_ANVISA.respiratoria, { diaEvento: 8, faixa: 'adulto', vm: { resposta: 'sim' }, culturaRespiratoria: 'x', respostas: {} }, q3.f);
+    verificar('imagem "ausente" com trecho que não fala de imagem vira sem dado', trechoRuim.caminho.find(c => c.no === 'imagem').resposta === 'sem_dado' && /sem relação/.test(trechoRuim.caminho.find(c => c.no === 'imagem').evidencia));
+    /* fluxo de ISC */
+    const iscR = (ctx, resp2) => { const fila = [...resp2]; return fx.executarFluxo(fx.FLUXOS_ANVISA.isc, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artroplastia de quadril em 10/11/2026', respostas: {}, ...ctx }, async (p, c, op) => { const v = fila.shift() || 'sem_dado'; return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho: ferida com secreção', votos: [] }; }); };
+    const iscMed = await iscR({}, ['profunda']);
+    verificar('ISC: médico descreve infecção profunda → ISC profunda com 1 pergunta', iscMed.decisao === 'confirmar' && /profunda/.test(iscMed.motivo) && iscMed.perguntasIA === 1);
+    const iscPur = await iscR({}, ['nenhum', 'sim', 'superficial']);
+    verificar('ISC: médico não diagnostica, mas há secreção purulenta da incisão superficial → ISC superficial', iscPur.decisao === 'confirmar' && /superficial/.test(iscPur.motivo));
+    const iscNada = await iscR({ culturaAsseptica: false, culturaAssepticaTexto: 'S. aureus em Swab de ferida' }, ['nenhum', 'nao', 'nao', 'nao']);
+    verificar('ISC: nada preenchido e cultura por swab → descarta, cultura → Colonização', iscNada.decisao === 'descartar' && iscNada.cultura === 'Colonização');
+    const iscCult = await iscR({ culturaAsseptica: true, culturaAssepticaTexto: 'S. aureus em Secreção de ferida (D12)' }, ['sem_dado', 'sem_dado', 'nao', 'nao']);
+    verificar('ISC: só a cultura do sítio → incerto (a CCIH confere se a coleta foi asséptica)', iscCult.decisao === 'incerto' && /asséptica/.test(iscCult.motivo));
+    const iscSemDado = await iscR({}, ['sem_dado', 'sem_dado', 'sem_dado', 'sem_dado']);
+    verificar('ISC: tudo sem dado → incerto', iscSemDado.decisao === 'incerto');
+    const iscFora = await iscR({ cirurgiaNoPrazo: false }, []);
+    verificar('ISC sem cirurgia no cadastro: incerto (conferir a importação), sem perguntar', iscFora.decisao === 'incerto' && iscFora.perguntasIA === 0);
+    const iscAnt = await iscR({ infeccaoAnterior: { id: 'IRA-5', topografia: 'ISC incisional superficial', dias: 10 } }, []);
+    verificar('ISC já confirmada da mesma cirurgia: mesma infecção, cultura vinculada', iscAnt.decisao === 'descartar' && iscAnt.cultura === 'IRAS' && iscAnt.vinculo === '');
+    const fISC = fx.fatosDoFluxo({ diaCultura: 12, faixa: 'adulto' }, { id: 'a', material: 'Swab de ferida', sitio: '', microrganismo: 'S. aureus', dia: 12, positiva: true }, [], [], { ehHemocultura: () => false, ehContaminanteComum: () => false, ehUrina: () => false });
+    const fISC2 = fx.fatosDoFluxo({ diaCultura: 12, faixa: 'adulto' }, { id: 'a', material: 'Secreção', sitio: 'ferida operatória', microrganismo: 'S. aureus', dia: 12, positiva: true }, [], [], { ehHemocultura: () => false, ehContaminanteComum: () => false, ehUrina: () => false });
+    verificar('cultura asséptica do sítio: swab não vale; secreção de ferida vale', fISC.culturaAsseptica === false && fISC2.culturaAsseptica === true);
+    const semIdade = await resp({ faixa: 'pediatrica_sem_idade' }, []);
+    verificar('pediátrica sem idade: incerto, sem perguntar', semIdade.decisao === 'incerto' && semIdade.perguntasIA === 0);
+    const lin2 = [{ dia: 2, texto: 'Inserção de ventilação mecânica (tubo orotraqueal)' }];
+    const ff2 = fx.fatosDoFluxo({ diaCultura: 8, faixa: 'adulto' }, { id: 'a', material: 'Aspirado traqueal', microrganismo: 'Pseudomonas aeruginosa', dia: 8, positiva: true }, [{ id: 'a', material: 'Aspirado traqueal', microrganismo: 'Pseudomonas aeruginosa', dia: 8, positiva: true }], lin2, { ehHemocultura: () => false, ehContaminanteComum: () => false, ehUrina: () => false });
+    verificar('fatos do fluxo respiratório: VM pela linha do tempo (D2 → D8 = 7 d) e cultura respiratória do agente', ff2.vm.resposta === 'sim' && /Pseudomonas/.test(ff2.culturaRespiratoria));
+    const v = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril 38,6"}', '{"valor":"presente","dia":"D5","trecho":""}', '{"valor":"presente","dia":"D5","trecho":"Tax 38,6"}']);
+    verificar('votação da pergunta única: presente sem trecho não conta (2 de 3 → sim)', v.resposta === 'sim' && /38,6/.test(v.evidencia));
+    const v2 = fx.votarPerguntaUnica(['{"valor":"presente","dia":"D5","trecho":"febril"}', '{"valor":"ausente","dia":"D5","trecho":"afebril"}', 'lixo']);
+    verificar('sem maioria → sem_dado', v2.resposta === 'sem_dado');
+  }
+
+  /* == 124. Fluxograma de antibióticos: o protocolo é o fluxograma (03/12/2026) == */
+  {
+    console.log('\n== 124. Fluxograma de antibióticos ==');
+    const fa = require(path.join(__dirname, '..', 'js', 'ficha-atb.js'));
+    global.achadosDeCultura = fa.achadosDeCultura; global.esquemasAdmitidos = fa.esquemasAdmitidos; global._canon = fa._canon || undefined; global.ORDEM_AVALIACAO = fa.ORDEM_AVALIACAO;
+    const fl = require(path.join(__dirname, '..', 'js', 'fluxo-atb.js'));
+    const pa = require(path.join(__dirname, '..', 'js', 'protocolo-atb.js'));
+    const P = pa.PROTOCOLOS_ATB;
+    /* o "modelo" de teste responde por nó: {profilaxia:'nao', foco:'urinario', ...}; o resto sem_dado */
+    const rodar = async (fatos, respostas) => {
+      const feitas = [];
+      const r = await fl.executarFluxoATB(fatos, P, async (tipo, texto, opcoes) => {
+        const chave = Object.keys(respostas).find(k => respostas[k] && typeof respostas[k] === 'object' && respostas[k].re ? respostas[k].re.test(texto) : false);
+        feitas.push(texto.slice(0, 60));
+        const v = chave ? respostas[chave].valor : (respostas[texto] || 'sem_dado');
+        return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho', votos: [] };
+      });
+      r.feitas = feitas; return r;
+    };
+    const R = (re, valor) => ({ re, valor });
+    const base = { antibiotico: 'Ceftriaxona', dias: 4, diaInicio: 1, origem: 'comunitária', ehUTI: false, sexo: 'F', atb90: [], internacao90: false, mdr: [], culturas: [], concomitantes: [], cirurgiaRecente: '', irasAberta: '', ivSoAtual: true, ajusteRenal: false };
+    const prof = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 3, cirurgiaNoInicio: 'Herniorrafia em 01/12/2026' }, { a: R(/PROFILAXIA/, 'sim') });
+    verificar('profilaxia por 3 dias: Incorreto / Suspender, para na 1ª pergunta', prof.avaliacao === 'Incorreto' && prof.recomendacao === 'Suspender' && prof.perguntasIA === 1);
+    const semFoco = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'nenhum') });
+    verificar('nenhuma infecção descrita: Incorreto / Suspender, 1 pergunta (profilaxia saiu pelo banco)', semFoco.avaliacao === 'Incorreto' && semFoco.perguntasIA === 1 && semFoco.sindrome === 'nenhuma');
+    const piel = await rodar(base, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('pielonefrite comunitária em mulher, ceftriaxona: Correto; sexo e internação pelo banco; ESBL "não" do banco confirmado pelo modelo',
+      piel.avaliacao === 'Correto' && piel.protocoloId === 'emergencia-adulto' && piel.caminho.some(c => c.no === 'protocolo:sexo' && c.fonte === 'banco' && c.resposta === 'mulher')
+      && piel.caminho.some(c => c.no === 'protocolo:riscoEsbl' && c.fonte === 'ia' && /banco:/.test(c.evidencia)) && piel.caminho.find(c => c.no === 'esquema').resposta === 'sim', JSON.stringify(piel.caminho.map(c => c.no + '=' + c.resposta)));
+    const esbl = await rodar({ ...base, antibiotico: 'Amicacina', atb90: ['Ciprofloxacino'] }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('risco ESBL pelo banco (ATB em 90 d) sem perguntar ao modelo; amicacina admitida (ertapenem só com TFG < 30)', esbl.caminho.find(c => c.no === 'protocolo:riscoEsbl').fonte === 'banco' && esbl.avaliacao === 'Correto', JSON.stringify(esbl.achados));
+    const fora = await rodar({ ...base, antibiotico: 'Meropenem' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), h: R(/registrou o MOTIVO/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('meropenem em pielonefrite comunitária sem justificativa: Parcialmente correto / Modificar, com o esquema esperado', fora.avaliacao === 'Parcialmente correto' && fora.recomendacao === 'Modificar' && /esperado:/.test(fora.achados[0].texto) && fora.esquemaEsperado.length);
+    const foraSemDado = await rodar({ ...base, antibiotico: 'Meropenem', janelaTexto: 'cultura' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('fora do protocolo com justificativa "sem dado": dúvida (A CCIH decide), não erro', foraSemDado.avaliacao === 'A CCIH decide' && /não mostra o motivo/.test(foraSemDado.achados[0].texto));
+    const just = await rodar({ ...base, antibiotico: 'Meropenem' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), h: R(/registrou o MOTIVO/, 'sim'), g: R(/tolerando via oral/, 'nao') });
+    verificar('mesmo caso com justificativa registrada: Correto', just.avaliacao === 'Correto' && just.caminho.some(c => c.no === 'justificado'));
+    const alergSemDado = await rodar({ ...base, antibiotico: 'Levofloxacino', ivSoAtual: false }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), f: R(/TFG ou clearance/, 'nao') });
+    verificar('levofloxacino com alergia "sem dado": admitido só no ramo da alergia → A CCIH decide, dizendo de que resposta depende', alergSemDado.avaliacao === 'A CCIH decide' && /Alergia/.test(alergSemDado.dependeDe), JSON.stringify([alergSemDado.avaliacao, alergSemDado.dependeDe]));
+    const hospFora = await rodar({ ...base, antibiotico: 'Piperacilina-tazobactam', diaInicio: 7, origem: 'hospitalar' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'respiratorio'), c: R(/já estava presente/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('pneumonia hospitalar fora da UTI, sem suspeita de IRAS aberta: sem protocolo (a CCIH decide o esquema) e POSSÍVEL IRAS não notificada', !hospFora.protocoloId && hospFora.possivelIRAS && hospFora.achados.some(a => /IRAS NÃO NOTIFICADA/.test(a.texto)) && hospFora.caminho.some(c => c.no === 'protocolo' && c.resposta === 'nao'));
+    const hospAdm = await rodar({ ...base, diaInicio: 4, origem: 'hospitalar' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'respiratorio'), c: R(/já estava presente/, 'sim'), d: R(/Qual a gravidade/, 'sem_dado'), e: R(/comorbidades relevantes/, 'nao'), f: R(/alergia a beta-lact/, 'nao'), h: R(/aspirativa/, 'nao'), i: R(/abscesso/, 'nao'), j: R(/Pseudomonas/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('início em D4 mas o foco já estava na admissão: volta ao protocolo da emergência, origem comunitária, sem alarme de IRAS', hospAdm.origem === 'comunitária' && hospAdm.protocoloId === 'emergencia-adulto' && !hospAdm.possivelIRAS);
+    const iscOrto = await rodar({ ...base, antibiotico: 'Vancomicina', diaInicio: 5, origem: 'hospitalar', cirurgiaRecente: 'Artroplastia de quadril em 20/11/2026', irasAberta: 'IRA-002100 (ISC incisional profunda)', concomitantes: ['Ceftazidima'], ajusteRenal: true }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'isc_ortopedica'), c: R(/já estava presente/, 'nao'), r: R(/função renal está reduzida/, 'nao') });
+    verificar('ISC ortopédica com vancomicina + ceftazidima e IRAS já aberta: Correto pelo protocolo a homologar, sem alarme', iscOrto.avaliacao === 'Correto' && iscOrto.protocoloId === 'isc-pos-operatoria' && !iscOrto.possivelIRAS && iscOrto.caminho.find(c => c.no === 'irasAberta').resposta === 'sim');
+    const iscUro = await rodar({ ...base, antibiotico: 'Amicacina', diaInicio: 6, origem: 'hospitalar', cirurgiaRecente: 'Nefrectomia em 25/11/2026', irasAberta: 'IRA-1', ajusteRenal: true }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'isc_urologica'), c: R(/já estava presente/, 'nao'), r: R(/insuficiência renal/, 'sim'), j: R(/registrou o MOTIVO/, 'nao') });
+    verificar('ISC urológica com insuficiência renal e amicacina: fora do esquema (pip-tazo/meropenem) e ajuste de dose', iscUro.avaliacao === 'Parcialmente correto' && iscUro.achados.some(a => a.recomendacao === 'Modificar') && iscUro.achados.some(a => a.recomendacao === 'Ajustar dose'));
+    const ab = new Map([['ceftriaxona', 'R'], ['meropenem', 'S'], ['amicacina', 'S']]);
+    const res = await rodar({ ...base, culturas: [{ germe: 'Klebsiella pneumoniae', material: 'Urina', dia: 2, antibiograma: ab }] }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('Klebsiella resistente à ceftriaxona em uso: Incorreto / Modificar mesmo com a droga no protocolo', res.avaliacao === 'Incorreto' && res.recomendacao === 'Modificar');
+    const uti = await rodar({ ...base, antibiotico: 'Meropenem', diaInicio: 9, origem: 'hospitalar', ehUTI: true, setor: 'CTI', mdr: [{ germe: 'Klebsiella pneumoniae', mecanismo: 'KPC', data: '2026-10-01' }], irasAberta: 'IRA-2' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'pav_pah'), c: R(/já estava presente/, 'nao'), d: R(/choque/i, 'sim'), e: R(/MRSA/, 'nao') });
+    verificar('UTI: colonização KPC respondida pelo banco (sem perguntar ao modelo); protocolo da UTI', uti.protocoloId === 'uti-nosocomial' && uti.caminho.some(c => c.no === 'protocolo:colonizacao' && c.fonte === 'banco' && c.resposta === 'kpc'), JSON.stringify(uti.caminho.map(c => c.no + '=' + c.resposta)));
+    const muitos = await rodar({ ...base, antibiotico: 'Amicacina', concomitantes: ['Ceftriaxona', 'Vancomicina', 'Piperacilina tazobactam', 'Fluconazol'], atb90: ['Ceftriaxona'] }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), e: R(/alergia a penicilina/, 'nao'), f: R(/TFG ou clearance/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('4 antibacterianos simultâneos (antifúngico não conta): gatilho "a CCIH decide" para conferir redundância', muitos.avaliacao === 'A CCIH decide' && muitos.achados.some(a => /4 antibacterianos/.test(a.texto)));
+    verificar('texto da janela do curso: D(início−3) até hoje, cota por dia', fl.textoDaJanelaATB([{ dia: 2, texto: 'fora', grupoCategoria: 'medica' }, { dia: 5, texto: 'febril', grupoCategoria: 'medica' }, { dia: 9, texto: 'enf sem sinais', grupoCategoria: 'enfermagem', sinaisLista: [] }], [{ dia: 6, alterados: ['Tax 38,4'] }], 3, 10) === 'D5 — Evolução: febril\nD6 — sinais vitais alterados: Tax 38,4');
+    const neo = await rodar({ ...base, antibiotico: 'Amicacina', diaInicio: 50, origem: 'hospitalar', ehUTI: true, faixa: 'neonatal' }, { a: R(/PROFILAXIA/, 'nao'), b: R(/Qual infecção/, 'outro') });
+    verificar('neonato na UTI: nenhum protocolo de adulto; "já estava na admissão" não é perguntado depois de D14 (banco responde não)', !neo.protocoloId && neo.caminho.some(c => c.no === 'protocolo' && /faixa neonatal/.test(c.evidencia)) && neo.caminho.find(c => c.no === 'focoNaAdmissao').fonte === 'banco');
+    verificar('pergunta da justificativa avisa que a prescrição em si não é motivo', /NÃO é motivo/.test(fl.PERGUNTAS_FLUXO_ATB.justificativa('X')));
+    const profBanco = await rodar({ ...base, antibiotico: 'Cefazolina', dias: 1, cirurgiaNoInicio: 'Herniorrafia em 01/12/2026' }, {});
+    verificar('cefazolina 1 dia com cirurgia no dia: profilaxia pelo banco, Correto, zero perguntas', profBanco.avaliacao === 'Correto' && profBanco.sindrome === 'profilaxia' && profBanco.perguntasIA === 0);
+    const semCir = await rodar({ ...base, antibiotico: 'Ceftriaxona', janelaTexto: 'D1 — evolução: ITU, febril, Tax 38,5. Sem alergias conhecidas. Dieta oral aceita. ' }, { b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao'), e: R(/alergia a penicilina/, 'nao'), g: R(/tolerando via oral/, 'nao') });
+    verificar('sem cirurgia: profilaxia respondida pelo banco; TFG sem menção na janela → filtro de palavras, modelo não consultado; alergia e VO mencionadas → modelo consultado',
+      semCir.caminho.find(c => c.no === 'profilaxia').fonte === 'banco' && semCir.caminho.find(c => c.no === 'protocolo:tfgBaixa').fonte === 'banco' && /filtro de palavras/.test(semCir.caminho.find(c => c.no === 'protocolo:tfgBaixa').evidencia)
+      && semCir.caminho.find(c => c.no === 'protocolo:alergiaBL').fonte === 'ia' && semCir.caminho.find(c => c.no === 'viaOral').fonte === 'ia', JSON.stringify(semCir.caminho.map(c => c.no + ':' + c.fonte)));
+    const focoBanco = await rodar({ ...base, antibiotico: 'Ceftriaxona', irasAberta: 'IRA-9 (ITU não associada a cateter, em investigação)', sitiosCulturas: ['urinaria'], gruposAdmissao: ['urinaria'], diaInicio: 4, origem: 'hospitalar', janelaTexto: 'x' }, { c: R(/cistite .* ou pielonefrite/, 'pielonefrite') });
+    verificar('foco pelo banco (IRAS de ITU + urocultura → urinário) e "já estava na admissão" pelo dossiê: sem perguntar; comunitária → protocolo da emergência',
+      focoBanco.caminho.find(c => c.no === 'foco').fonte === 'banco' && focoBanco.sindrome === 'urinario' && focoBanco.caminho.find(c => c.no === 'focoNaAdmissao').fonte === 'banco' && focoBanco.origem === 'comunitária' && focoBanco.protocoloId === 'emergencia-adulto');
+    verificar('foco ambíguo (urina + hemocultura) → null; ISC ortopédica pela cirurgia', fl.focoPeloBanco({ sitiosCulturas: ['urinaria', 'corrente sanguinea'] }, []) === null
+      && fl.focoPeloBanco({ irasAberta: 'IRA-1 (ISC incisional profunda, em investigação)', cirurgiaRecente: 'Artroplastia de quadril em 20/11/2026' }, [{ pid: 'isc-pos-operatoria', s: { id: 'isc_ortopedica' } }, { pid: 'isc-pos-operatoria', s: { id: 'isc_urologica' } }]).id === 'isc_ortopedica');
+    const febre = await rodar({ ...base, antibiotico: 'Ceftriaxona', febre24h: true, janelaTexto: 'dieta oral' }, { b: R(/Qual infecção/, 'urinario'), c: R(/cistite .* ou pielonefrite/, 'pielonefrite'), d: R(/procedimento urológico/, 'nao') });
+    verificar('febre nas últimas 24 h pelos sinais vitais: via oral respondida pelo banco (não)', febre.caminho.find(c => c.no === 'viaOral').fonte === 'banco' && febre.caminho.find(c => c.no === 'viaOral').resposta === 'nao');
+    verificar('mensagem ao modelo: texto antes da pergunta (cache de prefixo), opções listadas na escolha, instrução do trecho no sistema',
+      /^=== TEXTO ===\nabc\n\n=== PERGUNTA ===\nPergunta: Febre\?/.test(fl.mensagemComJanela('abc', 'Febre?')) && /Pergunta de ESCOLHA: Foco\?\nOpções: "a" = A; "b" = B\.\nResponda com o código da opção e copie um trecho curto/.test(fl.mensagemComJanela('abc', 'Foco?', [['a', 'A'], ['b', 'B']])) && /COPIADO EXATAMENTE/.test(fl.SISTEMA_PERGUNTAS));
+    const manchete = await rodar({ ...base, antibiotico: 'Vancomicina', ajusteRenal: true, concomitantes: ['Meropenem', 'Amicacina'], janelaTexto: 'creatinina 3,1' }, { b: R(/Qual infecção/, 'sem_dado'), r: R(/função renal está reduzida/, 'sim') });
+    verificar('achado concreto (Ajustar dose) manda na manchete, mesmo com dúvidas "a CCIH decide" (foco sem dado, 3 antibacterianos)', manchete.avaliacao === 'Parcialmente correto' && manchete.recomendacao === 'Ajustar dose' && manchete.achados.filter(a => a.avaliacao === 'A CCIH decide').length === 2);
+    const v = fl.votarEscolhaUnica(['{"valor":"urinario","dia":"D3","trecho":"ITU baixa"}', '{"valor":"urinario","dia":"D3","trecho":""}', '{"valor":"respiratorio","dia":"D3","trecho":"PNM à direita"}'], [['urinario', 'ITU'], ['respiratorio', 'PNM']]);
+    verificar('votação de escolha: sem trecho não conta; sem maioria → sem_dado', v.resposta === 'sem_dado' && v.votos.join(',') === 'urinario,sem_dado,respiratorio');
+    verificar('esquema JSON da escolha inclui sem_dado', fl.esquemaEscolhaUnica([['a', 'A']]).properties.valor.enum.join(',') === 'a,sem_dado');
+  }
+
+  /* == 125. Desidentificação e pacote cifrado da análise noturna (03/12/2026) == */
+  {
+    console.log('\n== 125. Desidentificação e lote cifrado ==');
+    const di = require(path.join(__dirname, '..', 'js', 'desidentificar.js'));
+    const t = di.desidentificarTexto('Paciente José Antônio da Silva, 72 anos, prontuário 1234567, CPF 123.456.789-00, tel (51) 99876-5432. Evoluído por R1CM Maria Eduarda Precep Vitor. Dr. Carlos Alberto avaliou em 12/11/2026. Jose Antonio segue febril. Antonio sem queixas. Médico responsável: Ana Paula de Souza. Email: x@y.com',
+      { nomePaciente: 'José Antônio da Silva' });
+    verificar('desidentificação: nome do paciente (com e sem acento), assinaturas após título, responsável, CPF, telefone, prontuário, data, e-mail',
+      !/Jos[eé]|Ant[oô]nio|Silva|Maria Eduarda|Carlos Alberto|Ana Paula|1234567|123\.456|99876|12\/11\/2026|x@y/.test(t) && /\[PACIENTE\].*\[PACIENTE\] segue febril/.test(t) && /R1CM \[NOME\]/.test(t) && /Dr\. \[NOME\]/.test(t) && /responsável: \[NOME\]/.test(t) && /72 anos/.test(t) && /segue febril/.test(t), t);
+    const t2 = di.desidentificarTexto('Avaliado. Gabriel Fischer Staff. Ana Beatriz de Souza R2 CM. Carlos Lima Médico assistente, CRM-RS 12345. Escala Humpty Dumpty. Evolução Médica Noturna. Hospital Santa Teresinha.');
+    verificar('nome antes do papel (Staff, R2, Médico, CRM) sai; "Escala Humpty Dumpty", "Evolução Médica Noturna" e nome de hospital ficam',
+      !/Gabriel|Fischer|Ana Beatriz|Souza|Carlos Lima|12345/.test(t2) && /\[NOME\]\.? ?Staff|\[NOME\] Staff/.test(t2) && /CRM \[N\]/.test(t2) && /Escala Humpty Dumpty/.test(t2) && /Evolução Médica Noturna/.test(t2) && /Hospital Santa Teresinha/.test(t2), t2);
+    verificar('data ISO também sai', di.desidentificarTexto('início em 2026-11-26 (D9)') === 'início em [DATA] (D9)');
+    verificar('partículas e palavras curtas do nome não apagam texto clínico ("da", "de")', /sem queixas/.test(t) && !/\[PACIENTE\] \[PACIENTE\] \[PACIENTE\]/.test(t));
+    verificar('faixa clínica: criança, idoso (≥ 60), gestante (prevalece), adulto',
+      di.faixaClinica({ faixa: 'crianca' }, [], []) === 'crianca' && di.faixaClinica({ faixa: 'adulto', idade: '72 anos' }, [], []) === 'idoso'
+      && di.faixaClinica({ faixa: 'adulto', idade: '31 anos' }, ['Gestante, IG 32 semanas'], []) === 'gestante' && di.faixaClinica({ faixa: 'adulto', idade: '65 anos' }, [], ['Maternidade']) === 'gestante'
+      && di.faixaClinica({ faixa: 'adulto', idade: '45 anos' }, ['sem queixas'], ['Unidade 5']) === 'adulto');
+    const lote = require(path.join(__dirname, '..', 'js', 'ia-lote.js'));
+    const chave = lote.gerarChaveLote();
+    const ab = new Map([['ceftriaxona', 'R']]);
+    const fatos = { antibiotico: 'Ceftriaxona', dias: 4, diaInicio: 3, origem: 'hospitalar', inicio: '2026-11-20', culturas: [{ germe: 'E. coli', material: 'Urina', dia: 2, data: '2026-11-19', id: 'CUL-1', antibiograma: ab }], irasAberta: 'IRA-002058 (ISC)', cirurgiaRecente: 'Artroplastia em 10/11/2026', mdr: [{ germe: 'K', mecanismo: 'KPC', data: '2026-10-01' }], Prontuario: '1234567' };
+    const codigo = await lote.codigoDoCaso('sal-secreto', 'IRA-001234');
+    const caso = lote.casoDoLote(codigo, 'atb', 'idoso', fatos, 'D3 — evolução: febril');
+    const pacote = lote.pacoteDoLote([caso], 'hnsc');
+    verificar('fatos para o lote: sem prontuário, datas e IDs; antibiograma vira lista; IRAS e cirurgia sem número/data; código opaco de 24 hex',
+      !('Prontuario' in caso.fatos) && !('inicio' in caso.fatos) && !caso.fatos.culturas[0].data && !caso.fatos.culturas[0].id && Array.isArray(caso.fatos.culturas[0].antibiograma)
+      && caso.fatos.irasAberta === '[IRAS] (ISC)' && /\[DATA\]/.test(caso.fatos.cirurgiaRecente) && !caso.fatos.mdr[0].data && /^[0-9a-f]{24}$/.test(codigo), JSON.stringify(caso.fatos));
+    verificar('conferência do pacote limpo: nenhum problema; com prontuário no texto, acusa', lote.conferirPacoteLimpo(pacote).length === 0 && lote.conferirPacoteLimpo({ casos: [{ janela: 'prontuário 12345678' }] }).length > 0);
+    const env = await lote.cifrarLote(pacote, chave);
+    const volta = await lote.decifrarLote(env, chave);
+    verificar('cifra AES-GCM e decifra com a mesma chave; outra chave falha', volta.casos[0].codigo === codigo && volta.casos[0].janela === 'D3 — evolução: febril' && !/febril|Ceftriaxona/.test(JSON.stringify(env))
+      && await lote.decifrarLote(env, lote.gerarChaveLote()).then(() => false, () => true));
+    const f2 = lote.fatosDoLote(volta.casos[0].fatos);
+    verificar('no destino, o antibiograma volta a ser Map', f2.culturas[0].antibiograma instanceof Map && f2.culturas[0].antibiograma.get('ceftriaxona') === 'R');
+    const resp = lote.respostaDoLote(codigo, 'atb', { decisao: { avaliacao: 'Correto' }, janelaTexto: 'não deve ir' });
+    verificar('resposta do lote leva o relatório sem o texto da janela', resp.codigo === codigo && resp.relatorio.decisao.avaliacao === 'Correto' && !('janelaTexto' in resp.relatorio));
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

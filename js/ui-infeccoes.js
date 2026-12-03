@@ -689,6 +689,8 @@ async function montarInfeccoes(conteudo) {
           'Ver ficha do paciente'),
         el('button', { class: 'botao-primario', onclick: () => decidir('confirmado') }, '✓ Confirmar notificação'),
         el('button', { class: 'botao-secundario', onclick: () => decidir('descartado') }, 'Descartar suspeita')),
+      /* análise pela IA local (só no modo servidor — ia-iras.js) */
+      typeof areaAnaliseIA === 'function' ? areaAnaliseIA(caso) : null,
       msg);
     detalharNaLinha(tr, cartao);
   }

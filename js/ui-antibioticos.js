@@ -219,6 +219,8 @@ async function montarAntibioticosNovo(conteudo) {
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(curso.Prontuario); } },
           'Ver ficha do paciente')),
+      /* IA local pelo fluxograma do protocolo (só no modo servidor; ia-atb.js) */
+      typeof areaAnaliseATB === 'function' ? areaAnaliseATB(curso) : null,
       form.no,
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-primario', onclick: async () => {

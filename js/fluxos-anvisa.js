@@ -214,7 +214,13 @@ function _isc() {
         opcoes: [['nenhum', 'o médico descreve a ferida/sítio sem infecção, ou só inflamação mínima / secreção limitada aos pontos'], ['superficial', 'infecção superficial da incisão (pele e subcutâneo): celulite da ferida, secreção purulenta da incisão, ferida infectada'], ['profunda', 'infecção profunda da incisão (fáscia, músculo): abscesso profundo, deiscência com infecção profunda, coleção subaponeurótica'], ['orgao', 'infecção de órgão/cavidade manipulado na cirurgia: peritonite, abscesso intracavitário, mediastinite, osteomielite do esterno, empiema, meningite pós-neurocirurgia, endoftalmite, infecção de prótese/articulação']],
         perguntaIA: ctx => `O médico (cirurgião ou assistente) DIAGNOSTICA ou descreve infecção do sítio da cirurgia${ctx.cirurgiaDescricao ? ' (' + ctx.cirurgiaDescricao.replace(/ em .*$/, '') + ')' : ''} nesses dias? Se sim, qual plano?`,
         trechoDeve: /ferida|\bFO\b|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|infec|mediastin|peritonit|osteomiel|endoftalm|pr[oó]tese|artic/i,
-        superficial: planoFim.superficial, profunda: planoFim.profunda, orgao: planoFim.orgao, nenhum: 'purulenta', sem_dado: 'purulenta' },
+        superficial: planoFim.superficial, profunda: planoFim.profunda, orgao: planoFim.orgao, nenhum: 'relatoPosAlta', sem_dado: 'relatoPosAlta' },
+      /* vigilância pós-alta: só existe o relato do paciente por telefone — serve para triar, não para
+         confirmar (os critérios da NT pedem secreção purulenta, abertura pelo médico, cultura ou diagnóstico) */
+      relatoPosAlta: { pergunta: 'No contato pós-alta, o paciente relata sinais de infecção da ferida?', fonte: 'ia', gatilho: /Vigil[aâ]ncia p[oó]s-alta/i,
+        perguntaIA: () => 'No CONTATO PÓS-ALTA (telefonema), o paciente ou familiar relata secreção purulenta, abertura/deiscência da ferida, vermelhidão, calor, inchaço ou dor crescente, febre, uso de antibiótico ou reavaliação médica por infecção da ferida? Responda "ausente" se relata ferida bem, seca e cicatrizando.',
+        trechoDeve: /secre|abr|deisc|pont|vermelh|hiperem|calor|incha|edema|dor|febr|antibi|infec|ferida|cicatr|seca|bem/i,
+        sim: _fimF('incerto', 'relato do paciente no contato pós-alta compatível com ISC superficial — confirmar com avaliação ou registro profissional (a CCIH decide)'), nao: 'purulenta', sem_dado: 'purulenta' },
       purulenta: { pergunta: 'Drenagem purulenta da incisão (ou de dreno / órgão)?', fonte: 'ia', gatilho: /purul|secre|drena|exsud|p[uú]s\b/i,
         perguntaIA: () => 'Há drenagem de secreção PURULENTA pela incisão cirúrgica, por dreno ou de órgão/cavidade nesses dias? (secreção serosa, serossanguinolenta ou limitada aos pontos de sutura NÃO conta)',
         sim: 'purulentaPlano', nao: 'abscesso', sem_dado: 'abscesso' },
@@ -235,7 +241,10 @@ function _isc() {
         /* "Secreção" de ferida costuma ser swab na prática: a cultura sozinha não confirma — a CCIH confere a coleta */
         sim: _fimF('incerto', 'cultura do sítio positiva sem outro critério: confirmar se a coleta foi asséptica (swab não vale, NT 03/2026) — a CCIH decide'), nao: 'fecha', sem_dado: 'fecha' },
       fecha: { pergunta: 'Nenhum critério de ISC preenchido', fonte: 'banco',
-        avaliar: ctx => { const r = ctx.respostas; const semDado = ['plano', 'purulenta', 'abscesso', 'aberta'].filter(k => r[k] === 'sem_dado').length; return { resposta: semDado >= 2 ? 'sem_dado' : 'sim', evidencia: `${semDado} pergunta(s) sem dado` }; },
+        avaliar: ctx => { const r = ctx.respostas;
+          /* ferida descrita SEM infecção (pelo médico ou pelo paciente no pós-alta) é dado, não falta de dado */
+          if (r.plano === 'nenhum' || r.relatoPosAlta === 'nao') return { resposta: 'sim', evidencia: r.plano === 'nenhum' ? 'o médico descreve a ferida sem infecção' : 'o paciente relata a ferida bem no contato pós-alta' };
+          const semDado = ['plano', 'purulenta', 'abscesso', 'aberta'].filter(k => r[k] === 'sem_dado').length; return { resposta: semDado >= 2 ? 'sem_dado' : 'sim', evidencia: `${semDado} pergunta(s) sem dado` }; },
         sim: _fimF('descartar', 'não preenche critério de ISC (sem diagnóstico médico, secreção purulenta, abscesso, incisão aberta com sinais ou cultura asséptica)', 'Colonização'),
         sem_dado: _fimF('incerto', 'faltam dados da ferida nas evoluções da janela — a CCIH confere') }
     }

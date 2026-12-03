@@ -7245,9 +7245,13 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const trechoRuim = await fx.executarFluxo(fx.FLUXOS_ANVISA.respiratoria, { diaEvento: 8, faixa: 'adulto', vm: { resposta: 'sim' }, culturaRespiratoria: 'x', respostas: {} }, q3.f);
     verificar('imagem "ausente" com trecho que não fala de imagem vira sem dado', trechoRuim.caminho.find(c => c.no === 'imagem').resposta === 'sem_dado' && /sem relação/.test(trechoRuim.caminho.find(c => c.no === 'imagem').evidencia));
     /* fluxo de ISC */
-    const iscR = (ctx, resp2) => { const fila = [...resp2]; return fx.executarFluxo(fx.FLUXOS_ANVISA.isc, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artroplastia de quadril em 10/11/2026', respostas: {}, ...ctx }, async (p, c, op) => { const v = fila.shift() || 'sem_dado'; return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho: ferida com secreção', votos: [] }; }); };
+    const iscR = (ctx, resp2) => { const fila = [...resp2]; return fx.executarFluxo(fx.FLUXOS_ANVISA.isc, { cirurgiaNoPrazo: true, cirurgiaDescricao: 'Artroplastia de quadril em 10/11/2026', janelaTexto: 'evolução: ferida operatória com secreção purulenta, abscesso drenado, incisão aberta', respostas: {}, ...ctx }, async (p, c, op) => { const v = fila.shift() || 'sem_dado'; return { resposta: v, evidencia: v === 'sem_dado' ? '' : 'trecho: ferida com secreção', votos: [] }; }); };
     const iscMed = await iscR({}, ['profunda']);
     verificar('ISC: médico descreve infecção profunda → ISC profunda com 1 pergunta', iscMed.decisao === 'confirmar' && /profunda/.test(iscMed.motivo) && iscMed.perguntasIA === 1);
+    const iscRelato = await iscR({ janelaTexto: 'D35 — Vigilância pós-alta (contato telefônico): abriu os pontos e teve secreção' }, ['nenhum', 'sim']);
+    verificar('ISC pós-alta: relato do paciente com secreção/abertura → incerto para a CCIH confirmar (não confirma sozinho)', iscRelato.decisao === 'incerto' && /contato pós-alta/.test(iscRelato.motivo) && iscRelato.perguntasIA === 2);
+    const iscRelatoBem = await iscR({ janelaTexto: 'D35 — Vigilância pós-alta (contato telefônico): ferida bem, seca', culturaAsseptica: null }, ['nenhum', 'nao', 'nao', 'nao', 'nao']);
+    verificar('ISC pós-alta: relato de ferida bem, sem outro critério → descarta', iscRelatoBem.decisao === 'descartar');
     const iscPur = await iscR({}, ['nenhum', 'sim', 'superficial']);
     verificar('ISC: médico não diagnostica, mas há secreção purulenta da incisão superficial → ISC superficial', iscPur.decisao === 'confirmar' && /superficial/.test(iscPur.motivo));
     const iscNada = await iscR({ culturaAsseptica: false, culturaAssepticaTexto: 'S. aureus em Swab de ferida' }, ['nenhum', 'nao', 'nao', 'nao']);

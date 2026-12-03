@@ -7307,6 +7307,41 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('esquema JSON da escolha inclui sem_dado', fl.esquemaEscolhaUnica([['a', 'A']]).properties.valor.enum.join(',') === 'a,sem_dado');
   }
 
+  /* == 125. Desidentificação e pacote cifrado da análise noturna (03/12/2026) == */
+  {
+    console.log('\n== 125. Desidentificação e lote cifrado ==');
+    const di = require(path.join(__dirname, '..', 'js', 'desidentificar.js'));
+    const t = di.desidentificarTexto('Paciente José Antônio da Silva, 72 anos, prontuário 1234567, CPF 123.456.789-00, tel (51) 99876-5432. Evoluído por R1CM Maria Eduarda Precep Vitor. Dr. Carlos Alberto avaliou em 12/11/2026. Jose Antonio segue febril. Antonio sem queixas. Médico responsável: Ana Paula de Souza. Email: x@y.com',
+      { nomePaciente: 'José Antônio da Silva' });
+    verificar('desidentificação: nome do paciente (com e sem acento), assinaturas após título, responsável, CPF, telefone, prontuário, data, e-mail',
+      !/Jos[eé]|Ant[oô]nio|Silva|Maria Eduarda|Carlos Alberto|Ana Paula|1234567|123\.456|99876|12\/11\/2026|x@y/.test(t) && /\[PACIENTE\].*\[PACIENTE\] segue febril/.test(t) && /R1CM \[NOME\]/.test(t) && /Dr\. \[NOME\]/.test(t) && /responsável: \[NOME\]/.test(t) && /72 anos/.test(t) && /segue febril/.test(t), t);
+    verificar('data ISO também sai', di.desidentificarTexto('início em 2026-11-26 (D9)') === 'início em [DATA] (D9)');
+    verificar('partículas e palavras curtas do nome não apagam texto clínico ("da", "de")', /sem queixas/.test(t) && !/\[PACIENTE\] \[PACIENTE\] \[PACIENTE\]/.test(t));
+    verificar('faixa clínica: criança, idoso (≥ 60), gestante (prevalece), adulto',
+      di.faixaClinica({ faixa: 'crianca' }, [], []) === 'crianca' && di.faixaClinica({ faixa: 'adulto', idade: '72 anos' }, [], []) === 'idoso'
+      && di.faixaClinica({ faixa: 'adulto', idade: '31 anos' }, ['Gestante, IG 32 semanas'], []) === 'gestante' && di.faixaClinica({ faixa: 'adulto', idade: '65 anos' }, [], ['Maternidade']) === 'gestante'
+      && di.faixaClinica({ faixa: 'adulto', idade: '45 anos' }, ['sem queixas'], ['Unidade 5']) === 'adulto');
+    const lote = require(path.join(__dirname, '..', 'js', 'ia-lote.js'));
+    const chave = lote.gerarChaveLote();
+    const ab = new Map([['ceftriaxona', 'R']]);
+    const fatos = { antibiotico: 'Ceftriaxona', dias: 4, diaInicio: 3, origem: 'hospitalar', inicio: '2026-11-20', culturas: [{ germe: 'E. coli', material: 'Urina', dia: 2, data: '2026-11-19', id: 'CUL-1', antibiograma: ab }], irasAberta: 'IRA-002058 (ISC)', cirurgiaRecente: 'Artroplastia em 10/11/2026', mdr: [{ germe: 'K', mecanismo: 'KPC', data: '2026-10-01' }], Prontuario: '1234567' };
+    const codigo = await lote.codigoDoCaso('sal-secreto', 'IRA-001234');
+    const caso = lote.casoDoLote(codigo, 'atb', 'idoso', fatos, 'D3 — evolução: febril');
+    const pacote = lote.pacoteDoLote([caso], 'hnsc');
+    verificar('fatos para o lote: sem prontuário, datas e IDs; antibiograma vira lista; IRAS e cirurgia sem número/data; código opaco de 24 hex',
+      !('Prontuario' in caso.fatos) && !('inicio' in caso.fatos) && !caso.fatos.culturas[0].data && !caso.fatos.culturas[0].id && Array.isArray(caso.fatos.culturas[0].antibiograma)
+      && caso.fatos.irasAberta === '[IRAS] (ISC)' && /\[DATA\]/.test(caso.fatos.cirurgiaRecente) && !caso.fatos.mdr[0].data && /^[0-9a-f]{24}$/.test(codigo), JSON.stringify(caso.fatos));
+    verificar('conferência do pacote limpo: nenhum problema; com prontuário no texto, acusa', lote.conferirPacoteLimpo(pacote).length === 0 && lote.conferirPacoteLimpo({ casos: [{ janela: 'prontuário 12345678' }] }).length > 0);
+    const env = await lote.cifrarLote(pacote, chave);
+    const volta = await lote.decifrarLote(env, chave);
+    verificar('cifra AES-GCM e decifra com a mesma chave; outra chave falha', volta.casos[0].codigo === codigo && volta.casos[0].janela === 'D3 — evolução: febril' && !/febril|Ceftriaxona/.test(JSON.stringify(env))
+      && await lote.decifrarLote(env, lote.gerarChaveLote()).then(() => false, () => true));
+    const f2 = lote.fatosDoLote(volta.casos[0].fatos);
+    verificar('no destino, o antibiograma volta a ser Map', f2.culturas[0].antibiograma instanceof Map && f2.culturas[0].antibiograma.get('ceftriaxona') === 'R');
+    const resp = lote.respostaDoLote(codigo, 'atb', { decisao: { avaliacao: 'Correto' }, janelaTexto: 'não deve ir' });
+    verificar('resposta do lote leva o relatório sem o texto da janela', resp.codigo === codigo && resp.relatorio.decisao.avaliacao === 'Correto' && !('janelaTexto' in resp.relatorio));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

@@ -1,0 +1,113 @@
+/* ---- Análise noturna em lote (03/12/2026, desenho da CCIH) ----
+   O aplicativo do hospital monta, para cada pendência (suspeita de IRAS a confirmar, curso de
+   antibiótico na fila), um CASO sem identificação — código opaco, faixa clínica, fatos em dias
+   relativos, janela de evoluções desidentificada — e CIFRA o pacote inteiro (AES-256-GCM) com
+   uma chave que só o hospital e o consultório têm. Só a cifra sai: por POST ao Apps Script da
+   conta da CCIH (caixa de correio no Drive). De madrugada o consultório baixa, decifra em
+   memória, roda os fluxogramas (fluxos-anvisa.js / fluxo-atb.js) e devolve as respostas
+   cifradas pelo mesmo caminho; nada fica no consultório. De manhã o aplicativo busca, decifra
+   e guarda cada resposta em ia/<ID>.json, religando pelo código opaco.
+   Funções puras (Node e navegador); a cifra usa WebCrypto (crypto.subtle) nos dois. */
+
+const IA_LOTE_VERSAO = 1;
+
+const _subtle = () => (typeof crypto !== 'undefined' && crypto.subtle) ? crypto.subtle : require('crypto').webcrypto.subtle;
+const _randomBytes = n => { const b = new Uint8Array(n); (typeof crypto !== 'undefined' && crypto.getRandomValues ? crypto : require('crypto').webcrypto).getRandomValues(b); return b; };
+const _b64 = bytes => typeof Buffer !== 'undefined' ? Buffer.from(bytes).toString('base64') : btoa(String.fromCharCode(...bytes));
+const _deB64 = s => typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(s), 'base64')) : Uint8Array.from(atob(String(s)), c => c.charCodeAt(0));
+
+/* Chave nova (32 bytes, base64) — gerada uma vez, guardada em ia/chave.txt na pasta de dados do
+   hospital e copiada à mão para o consultório. Nunca vai ao Drive nem ao git. */
+function gerarChaveLote() { return _b64(_randomBytes(32)); }
+
+async function _chave(chaveBase64, uso) {
+  const bytes = _deB64(chaveBase64);
+  if (bytes.length !== 32) throw new Error('Chave do lote inválida (precisa ter 32 bytes em base64).');
+  return _subtle().importKey('raw', bytes, 'AES-GCM', false, [uso]);
+}
+/* objeto → { v, iv, dados } (base64), AES-256-GCM com IV aleatório de 12 bytes */
+async function cifrarLote(objeto, chaveBase64) {
+  const chave = await _chave(chaveBase64, 'encrypt');
+  const iv = _randomBytes(12);
+  const texto = new TextEncoder().encode(JSON.stringify(objeto));
+  const cifrado = new Uint8Array(await _subtle().encrypt({ name: 'AES-GCM', iv }, chave, texto));
+  return { v: IA_LOTE_VERSAO, iv: _b64(iv), dados: _b64(cifrado) };
+}
+async function decifrarLote(envelope, chaveBase64) {
+  if (!envelope || !envelope.iv || !envelope.dados) throw new Error('Envelope do lote inválido.');
+  const chave = await _chave(chaveBase64, 'decrypt');
+  const aberto = await _subtle().decrypt({ name: 'AES-GCM', iv: _deB64(envelope.iv) }, chave, _deB64(envelope.dados));
+  return JSON.parse(new TextDecoder().decode(aberto));
+}
+
+/* Código opaco do caso: SHA-256 de (sal da instalação + ID). O consultório só vê o código; o
+   hospital religa porque guarda o mapa código → ID no próprio pacote local (nunca enviado). */
+async function codigoDoCaso(sal, id) {
+  const h = new Uint8Array(await _subtle().digest('SHA-256', new TextEncoder().encode(String(sal) + '|' + String(id))));
+  return [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* Os fatos que viajam: só o que o fluxograma usa, em dias relativos, sem identificação. As
+   culturas levam germe, material, dia e antibiograma; nada de prontuário, atendimento, datas
+   absolutas ou nomes. `fatos` é o objeto que montarEntradaIA/fatosDoFluxo (IRAS) ou
+   fatosDoCursoIA (ATB) produzem. */
+const CAMPOS_FATOS_PERMITIDOS = new Set(['faixa', 'faixaFonte', 'faixaTexto', 'cirurgiaNoPrazo', 'cirurgiaDescricao', 'diaCultura', 'diaEvento', 'diaDesdeChegada', 'chegadaOrigem', 'altaAnterior',
+  'agenteNaHemocultura', 'agenteContaminante', 'agente', 'infeccaoAnterior', 'topografiaAtual', 'culturaMesmoSitioD1D2', 'hemoculturasMesmoGerme', 'outroSitioMesmoGerme', 'urocultura', 'cvc', 'svd', 'agravamento',
+  'antibiotico', 'dias', 'diaInicio', 'origem', 'ehUTI', 'setor', 'ivSoAtual', 'ajusteRenal', 'culturas', 'concomitantes', 'atb90', 'mdr', 'internacao90', 'sexo', 'cirurgiaRecente', 'irasAberta',
+  'cirurgiaNoInicio', 'febre24h', 'gruposAdmissao', 'sitiosCulturas', 'gestante', 'idoso']);
+function fatosParaOLote(fatos) {
+  const saida = {};
+  for (const [k, v] of Object.entries(fatos || {})) {
+    if (!CAMPOS_FATOS_PERMITIDOS.has(k) || v === undefined) continue;
+    saida[k] = v instanceof Map ? [...v.entries()] : Array.isArray(v) ? v.map(x => x && typeof x === 'object' && !(x instanceof Map) ? Object.fromEntries(Object.entries(x).map(([a, b]) => [a, b instanceof Map ? [...b.entries()] : b])) : x) : v;
+  }
+  /* datas absolutas que ainda sobrem (chegada, inicio, data da IRAS anterior) viram vazio */
+  for (const k of ['chegada', 'inicio', 'data']) delete saida[k];
+  if (saida.infeccaoAnterior) saida.infeccaoAnterior = { topografia: saida.infeccaoAnterior.topografia, dias: saida.infeccaoAnterior.dias, id: '[IRAS]' };
+  if (saida.altaAnterior) saida.altaAnterior = { data: '[DATA]', setor: saida.altaAnterior.setor };
+  if (saida.irasAberta) saida.irasAberta = String(saida.irasAberta).replace(/IRA-\d+/g, '[IRAS]');
+  if (saida.cirurgiaRecente) saida.cirurgiaRecente = String(saida.cirurgiaRecente).replace(/\d{2}\/\d{2}\/\d{4}/g, '[DATA]');
+  if (saida.cirurgiaNoInicio) saida.cirurgiaNoInicio = String(saida.cirurgiaNoInicio).replace(/\d{2}\/\d{2}\/\d{4}/g, '[DATA]');
+  if (saida.cirurgiaDescricao) saida.cirurgiaDescricao = String(saida.cirurgiaDescricao).replace(/\d{2}\/\d{2}\/\d{4}/g, '[DATA]');
+  if (Array.isArray(saida.culturas)) saida.culturas = saida.culturas.map(c => { const { data, id, ...resto } = c; return resto; });
+  if (Array.isArray(saida.mdr)) saida.mdr = saida.mdr.map(m => typeof m === 'string' ? m.replace(/\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4}/g, '[DATA]') : { germe: m.germe, mecanismo: m.mecanismo });
+  return saida;
+}
+/* De volta no hospital, Maps restauradas (antibiograma das culturas). */
+function fatosDoLote(fatos) {
+  const f = { ...(fatos || {}) };
+  if (Array.isArray(f.culturas)) f.culturas = f.culturas.map(c => ({ ...c, antibiograma: Array.isArray(c.antibiograma) ? new Map(c.antibiograma) : c.antibiograma }));
+  return f;
+}
+
+/* Um caso do pacote. `janela` já desidentificada. */
+function casoDoLote(codigo, tipo, faixaClinica, fatos, janela, extras) {
+  if (!['iras', 'atb'].includes(tipo)) throw new Error('tipo do caso: iras ou atb');
+  return { codigo, tipo, faixa: faixaClinica, fatos: fatosParaOLote(fatos), janela: String(janela || ''), ...(extras || {}) };
+}
+/* Pacote inteiro; `casos` já sem identificação. A data é só o dia (sem hora) para não carimbar. */
+function pacoteDoLote(casos, instalacao) {
+  return { v: IA_LOTE_VERSAO, instalacao: String(instalacao || 'ccih'), dia: new Date().toISOString().slice(0, 10), casos: casos || [] };
+}
+/* Conferência antes de cifrar: nenhum campo de identificação pode ter sobrado. */
+function conferirPacoteLimpo(pacote) {
+  const proibidos = /prontu[aá]rio|atendimento|"nome"|cpf|telefone|@/i;
+  const texto = JSON.stringify(pacote);
+  const problemas = [];
+  if (/"(Prontuario|Atendimento|Nome|Telefone|CPF|ID_IRAS|ID_Cultura|ID_Prescricao)"/.test(texto)) problemas.push('campo de identificação no pacote');
+  if (/\b\d{6,}\b/.test(texto.replace(/"codigo":"[0-9a-f]+"/g, ''))) problemas.push('número longo (prontuário/atendimento?) no pacote');
+  if (/\b\d{4}-\d{2}-\d{2}\b/.test(texto.replace(/"dia":"\d{4}-\d{2}-\d{2}"/, ''))) problemas.push('data absoluta no pacote');
+  void proibidos;
+  return problemas;
+}
+
+/* Resposta do consultório para um caso: o relatório do fluxograma (decisão, caminho, perguntas
+   feitas) — sem o texto da janela. */
+function respostaDoLote(codigo, tipo, relatorio) {
+  const { janelaTexto, ...rel } = relatorio || {};
+  return { codigo, tipo, relatorio: rel, em: new Date().toISOString().slice(0, 16).replace('T', ' ') };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS };
+}

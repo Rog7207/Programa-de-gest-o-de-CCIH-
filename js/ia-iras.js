@@ -30,10 +30,13 @@ function _somaDiasIA(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + 
 
 /* Monta a entrada do modelo e os fatos da árvore — igual ao script de validação. */
 function montarEntradaIA(bancos, caso, internacao) {
-  const dataSusp = String(caso.DataInfeccao).slice(0, 10);
+  /* ISC: a data da infecção é a da CIRURGIA (regra da CCIH); o que interessa ler é em volta da
+     DETECÇÃO (contato pós-alta, cultura) — senão a janela cai no pós-operatório imediato */
+  const ehISC = fichaDaTopografia(caso.Topografia) === 'isc';
+  const coletaAgente = String((((bancos.culturas || {}).culturas || []).find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {}).DataColeta || '').slice(0, 10);
+  const dataSusp = (ehISC && (String(caso.DataDeteccao || '').slice(0, 10) || coletaAgente)) || String(caso.DataInfeccao).slice(0, 10);
   /* a cultura do agente pode ser posterior à data da infecção: o dossiê vai até 4 dias depois da
      mais tardia (senão a própria cultura ficava de fora) */
-  const coletaAgente = String((((bancos.culturas || {}).culturas || []).find(x => String(x.ID_Cultura) === String(caso.ID_CulturaAgente || '')) || {}).DataColeta || '').slice(0, 10);
   const hoje = [_somaDiasIA([dataSusp, coletaAgente].sort().pop(), IA_IRAS.diasDepois), new Date().toISOString().slice(0, 10)].sort()[0];
   const d = montarDossieInternacao(bancos, internacao.Atendimento, { hoje, janelaEvolucoesDias: 7 + IA_IRAS.diasDepois });
   if (!d) return null;
@@ -89,7 +92,11 @@ function montarEntradaIA(bancos, caso, internacao) {
     && !['Negativa', 'Colonização', 'Água', 'Leite', 'Não é cultura'].includes(String(x.AvaliacaoCCIH || '').trim())
     && diaChegada(x.DataColeta) != null && diaChegada(x.DataColeta) >= 1 && diaChegada(x.DataColeta) <= 2) : [];
   fatos.culturaMesmoSitioD1D2 = cultAdm.length ? { germe: cultAdm[0].Microrganismo, material: cultAdm[0].Material, dia: diaChegada(cultAdm[0].DataColeta) } : null;
-  return { texto, fatos, ficha, referencia: hoje, dossie: d, cego };
+  /* vigilância pós-alta: as anotações dos contatos telefônicos da cirurgia (o paciente já está em
+     casa; é o único texto que existe) entram na janela do fluxograma de ISC */
+  const cirVig = ehISC && caso.ID_CirurgiaAssociada ? (((bancos.cirurgias || {}).cirurgias) || []).find(x => String(x.ID_Cirurgia) === String(caso.ID_CirurgiaAssociada)) : null;
+  const contatoPosAlta = cirVig && String(cirVig.ObservacoesVigilancia || '').trim() ? `D${diaDe(dataSusp)} — Vigilância pós-alta (contato telefônico): ${String(cirVig.ObservacoesVigilancia).replace(/\s+/g, ' ').trim()}` : '';
+  return { texto, fatos, ficha, referencia: hoje, dossie: d, cego, contatoPosAlta };
 }
 
 /* Roda a análise inteira. `progresso(texto)` atualiza a tela. Devolve o relatório. */
@@ -167,7 +174,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
   const triagem = triagemTemporal(entrada.ficha, entrada.fatos);
   const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
     { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
-  const janela = textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento);
+  const janela = [textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento), entrada.contatoPosAlta].filter(Boolean).join('\n');
   ctx.janelaTexto = janela;   /* filtro de palavras dos nós do fluxograma */
   const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let segundos = 0, n = 0;

@@ -91,7 +91,7 @@ const iaLote = {
       const triagem = triagemTemporal(entrada.ficha, entrada.fatos);
       const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
         { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
-      const janela = desidentificarTexto(textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento), { nomePaciente: this._nome(bancos, caso.Prontuario) });
+      const janela = desidentificarTexto([textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento), entrada.contatoPosAlta].filter(Boolean).join('\n'), { nomePaciente: this._nome(bancos, caso.Prontuario) });
       const codigo = await codigoDoCaso(sal, caso.ID_IRAS);
       saida.push(casoDoLote(codigo, 'iras', this._faixaClinica(d, achada.internacao, entrada.fatos), ctx, janela, { ficha: entrada.ficha }));
       mapa[codigo] = { tipo: 'iras', id: caso.ID_IRAS, topografia: caso.Topografia, ficha: entrada.ficha, referencia: entrada.referencia, faixa: entrada.fatos.faixa, faixaFonte: entrada.fatos.faixaFonte };

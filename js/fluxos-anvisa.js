@@ -205,14 +205,15 @@ function _isc() {
     nos: {
       prazo: { pergunta: 'Cirurgia no período de vigilância (30 d; 90 d com implante/prótese) no cadastro?', fonte: 'banco',
         avaliar: ctx => ctx.cirurgiaNoPrazo ? { resposta: 'sim', evidencia: ctx.cirurgiaDescricao || 'cirurgia no prazo' } : { resposta: 'nao', evidencia: 'nenhuma cirurgia no período de vigilância no cadastro' },
-        sim: 'anterior', nao: _fimF('descartar', 'não hospitalar (sem cirurgia no período de vigilância)', 'Colonização') },
+        /* a suspeita foi aberta por alguém que viu uma cirurgia: sem registro no cadastro, é dúvida, não descarte */
+        sim: 'anterior', nao: _fimF('incerto', 'nenhuma cirurgia no período de vigilância no CADASTRO — conferir a cirurgia (importação) antes de julgar') },
       anterior: { pergunta: 'ISC já confirmada desta cirurgia (período de vigilância)?', fonte: 'banco',
         avaliar: ctx => ctx.infeccaoAnterior ? { resposta: ctx.agravamento ? 'agravamento' : 'sim', evidencia: `${ctx.infeccaoAnterior.id} (${ctx.infeccaoAnterior.topografia}) ${ctx.infeccaoAnterior.dias} dia(s) antes${ctx.agravamento ? ' — a suspeita atual é de plano mais profundo' : ''}` } : { resposta: 'nao', evidencia: 'nenhuma' },
         sim: _fimF('descartar', 'mesma ISC já confirmada (germe novo é acrescentado; plano mais profundo reclassifica)', 'IRAS'), nao: 'plano', agravamento: 'plano' },
-      plano: { pergunta: 'Qual plano de infecção do sítio cirúrgico o médico descreve?', fonte: 'ia', gatilho: /ferida|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|mediastin|peritonit|osteomiel|endoftalm/i,
+      plano: { pergunta: 'Qual plano de infecção do sítio cirúrgico o médico descreve?', fonte: 'ia', gatilho: /ferida|\bFO\b|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|mediastin|peritonit|osteomiel|endoftalm/i,
         opcoes: [['nenhum', 'o médico descreve a ferida/sítio sem infecção, ou só inflamação mínima / secreção limitada aos pontos'], ['superficial', 'infecção superficial da incisão (pele e subcutâneo): celulite da ferida, secreção purulenta da incisão, ferida infectada'], ['profunda', 'infecção profunda da incisão (fáscia, músculo): abscesso profundo, deiscência com infecção profunda, coleção subaponeurótica'], ['orgao', 'infecção de órgão/cavidade manipulado na cirurgia: peritonite, abscesso intracavitário, mediastinite, osteomielite do esterno, empiema, meningite pós-neurocirurgia, endoftalmite, infecção de prótese/articulação']],
         perguntaIA: ctx => `O médico (cirurgião ou assistente) DIAGNOSTICA ou descreve infecção do sítio da cirurgia${ctx.cirurgiaDescricao ? ' (' + ctx.cirurgiaDescricao.replace(/ em .*$/, '') + ')' : ''} nesses dias? Se sim, qual plano?`,
-        trechoDeve: /ferida|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|infec|mediastin|peritonit|osteomiel|endoftalm|pr[oó]tese|artic/i,
+        trechoDeve: /ferida|\bFO\b|incis|cirurg|\bISC\b|deisc|s[ií]tio|opera|sutura|curativo|abscess|cole[cç][aã]o|secre|purul|celulite|infec|mediastin|peritonit|osteomiel|endoftalm|pr[oó]tese|artic/i,
         superficial: planoFim.superficial, profunda: planoFim.profunda, orgao: planoFim.orgao, nenhum: 'purulenta', sem_dado: 'purulenta' },
       purulenta: { pergunta: 'Drenagem purulenta da incisão (ou de dreno / órgão)?', fonte: 'ia', gatilho: /purul|secre|drena|exsud|p[uú]s\b/i,
         perguntaIA: () => 'Há drenagem de secreção PURULENTA pela incisão cirúrgica, por dreno ou de órgão/cavidade nesses dias? (secreção serosa, serossanguinolenta ou limitada aos pontos de sutura NÃO conta)',
@@ -231,7 +232,8 @@ function _isc() {
         sim: planoFim.superficial, nao: 'culturaAsseptica', sem_dado: 'culturaAsseptica' },
       culturaAsseptica: { pergunta: 'Cultura positiva de secreção/tecido do sítio obtida assepticamente (swab não vale)?', fonte: 'banco',
         avaliar: ctx => ctx.culturaAsseptica === true ? { resposta: 'sim', evidencia: ctx.culturaAssepticaTexto || 'cultura do sítio' } : ctx.culturaAsseptica === false ? { resposta: 'nao', evidencia: ctx.culturaAssepticaTexto || 'cultura por swab ou de outro material' } : { resposta: 'sem_dado', evidencia: 'sem cultura do sítio' },
-        sim: planoFim.superficial, nao: 'fecha', sem_dado: 'fecha' },
+        /* "Secreção" de ferida costuma ser swab na prática: a cultura sozinha não confirma — a CCIH confere a coleta */
+        sim: _fimF('incerto', 'cultura do sítio positiva sem outro critério: confirmar se a coleta foi asséptica (swab não vale, NT 03/2026) — a CCIH decide'), nao: 'fecha', sem_dado: 'fecha' },
       fecha: { pergunta: 'Nenhum critério de ISC preenchido', fonte: 'banco',
         avaliar: ctx => { const r = ctx.respostas; const semDado = ['plano', 'purulenta', 'abscesso', 'aberta'].filter(k => r[k] === 'sem_dado').length; return { resposta: semDado >= 2 ? 'sem_dado' : 'sim', evidencia: `${semDado} pergunta(s) sem dado` }; },
         sim: _fimF('descartar', 'não preenche critério de ISC (sem diagnóstico médico, secreção purulenta, abscesso, incisão aberta com sinais ou cultura asséptica)', 'Colonização'),

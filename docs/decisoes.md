@@ -280,3 +280,7 @@ TRÊS tipos de ISC — inclusive a incisional superficial — contam até 90 dia
 superficial a 30); cesariana 30 dias; reabordagem do mesmo sítio reinicia o período. (3) Sempre se
 notifica o plano mais profundo (NT); a CCIH aplica o mesmo à traqueobronquite × pneumonia.
 O relatório "ISC — notificação à Anvisa" deixou de apontar superficial após 30 dias como problema.
+O período de vigilância é julgado pela DATA DA INFECÇÃO (início), nunca pela data de detecção: na
+pós-alta o contato é a partir do 30º dia e o início quase nunca é informado; o app grava a data da
+infecção = data da cirurgia e o dia do contato em DataDeteccao (regra de nov/2026), e o relatório não
+aponta mais "fora do período" pela data do telefonema.

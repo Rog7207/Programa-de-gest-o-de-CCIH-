@@ -43,6 +43,7 @@ const pa = require(path.join(raiz, 'js', 'protocolo-atb.js'));
 global.drogaCanonicaATB = pa.drogaCanonicaATB;
 const dossie = require(path.join(raiz, 'js', 'dossie.js'));
 const fa = require(path.join(raiz, 'js', 'ficha-atb.js'));
+const ca = require(path.join(raiz, 'js', 'criterios-anvisa.js'));
 Object.assign(global, { achadosDeCultura: fa.achadosDeCultura, esquemasAdmitidos: fa.esquemasAdmitidos, _canon: fa._canon, ORDEM_AVALIACAO: fa.ORDEM_AVALIACAO });
 const fx = require(path.join(raiz, 'js', 'fluxos-anvisa.js'));
 const fl = require(path.join(raiz, 'js', 'fluxo-atb.js'));
@@ -152,7 +153,8 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
       const fatos = { antibiotico: c.curso.Antibiotico, dias: c.curso.dias, inicio: c.curso.inicio, diaInicio, origem, protocoloId, ehUTI, setor: c.curso.Setor || c.intern.SetorAtual,
         ivSoAtual: SO_IV.has(droga), ajusteRenal: Boolean(pa.AJUSTE_RENAL[droga]), culturas, concomitantes,
         atb90: (ctx.atb90 || []).filter(x => x !== c.curso.Antibiotico), mdr: (ctx.mdr || []).slice(0, 3).map(m => `${m.germe} (${m.mecanismo}, ${m.data})`),
-        internacao90: !!ctx.internacao90, sexo: String(cad.Sexo || '').trim(), cirurgiaRecente: cirRec.join('; '), irasAberta: irasPer.join('; ') };
+        internacao90: !!ctx.internacao90, sexo: String(cad.Sexo || '').trim(), cirurgiaRecente: cirRec.join('; '), irasAberta: irasPer.join('; '),
+        faixa: ca.faixaEtaria((c.d.evolucoes || []).map(e => e.texto), [(c.d.setores || []).map(x => x.setor).join(' | '), c.d.setorAtual, c.intern.SetorAtual].filter(Boolean)).faixa };
       /* dossiê cego e sem palpites; parecer do infectologista limpo também da linha do tempo */
       const cego = dossie.cegarDossie(c.d);
       cego.cursos = (cego.cursos || []).map(x => ({ ...x, parecer: '' }));
@@ -199,13 +201,14 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
     for (const c of casos) {
       const janela = fs.readFileSync(path.join(saida, c.id + '.janela.md'), 'utf-8');
       let n = 0, segundos = 0;
+      const hash = t => { let h = 5381; for (const ch of String(t)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
       const perguntar = async (tipo, texto, opcoes) => {
         n++;
         const prompt = tipo === 'escolha' ? fl.promptEscolhaUnica(texto, opcoes) : fx.promptPerguntaUnica(texto);
         const formato = tipo === 'escolha' ? fl.esquemaEscolhaUnica(opcoes) : fx.ESQUEMA_PERGUNTA_UNICA;
         const textos = [];
         for (let k = 1; k <= REPETICOES; k++) {
-          const arq = path.join(saida, `${c.id}.fluxo.q${n}.${k}.json`);
+          const arq = path.join(saida, `${c.id}.fluxo.${hash(texto)}.${k}.json`);
           let resp = fs.existsSync(arq) ? { texto: fs.readFileSync(arq, 'utf-8'), segundos: 0 } : null;
           for (let t = 1; t <= 4 && !resp; t++) {
             try { resp = await chamarModelo(prompt, janela, 3000 + k, formato, 400); fs.writeFileSync(arq, resp.texto); }
@@ -226,7 +229,7 @@ async function chamarModelo(prompt, texto, semente, formato, maxTokens) {
       const marca = v => ({ sim: 'sim', nao: 'não', sem_dado: '— sem dado' }[v] || v);
       L.push('---', '', `## ${c.id} — ${c.fatos.antibiotico} (atendimento ${c.atendimento}, avaliado em ${c.referencia}) · ${dec.perguntasIA} pergunta(s) ao modelo · ${seg} s`, '',
         '**Fatos do sistema**', '',
-        `- Início D${c.fatos.diaInicio}, ${c.fatos.dias} dia(s) de terapia · origem ${dec.origem} · ${c.fatos.setor} · protocolo: ${dec.protocoloId || 'nenhum aplicável'}${c.fatos.cirurgiaRecente ? ' · cirurgia: ' + c.fatos.cirurgiaRecente : ''}`,
+        `- Início D${c.fatos.diaInicio}, ${c.fatos.dias} dia(s) de terapia · origem ${dec.origem} · ${c.fatos.setor}${c.fatos.faixa && c.fatos.faixa !== 'adulto' ? ' · faixa ' + c.fatos.faixa : ''} · protocolo: ${dec.protocoloId || 'nenhum aplicável'}${c.fatos.cirurgiaRecente ? ' · cirurgia: ' + c.fatos.cirurgiaRecente : ''}`,
         `- Concomitantes: ${c.fatos.concomitantes.join(', ') || '—'} · ATB em 90 d: ${c.fatos.atb90.join(', ') || '—'} · MDR: ${c.fatos.mdr.join('; ') || '—'} · IRAS no período: ${c.fatos.irasAberta || '—'}`,
         `- Culturas: ${c.fatos.culturas.map(x => `${x.germe} em ${x.material} (D${x.dia})${x.antibiograma.length ? ' — R: ' + x.antibiograma.filter(([, r]) => r === 'R').map(([d]) => d).join(', ') : ''}`).join('; ') || 'nenhuma positiva'}`, '',
         '**Fluxograma**', '', '| Pergunta | Quem | Resposta | Evidência |', '|---|---|---|---|',

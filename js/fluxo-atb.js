@@ -91,7 +91,7 @@ const PERGUNTAS_FLUXO_ATB = {
   profilaxia: atb => `O antibiótico ${atb} está sendo usado como PROFILAXIA (cirúrgica ou outra), e não como tratamento de infecção?`,
   foco: atb => `Qual infecção (foco) o médico está tratando com ${atb}? Escolha o foco descrito nas evoluções; se nenhuma infecção é descrita, responda "nenhum".`,
   focoNaAdmissao: foco => `A infecção ${foco} já estava presente ou foi diagnosticada na chegada ao hospital (D1–D2)?`,
-  justificativa: atb => `O médico registrou POR QUE escolheu ou trocou para ${atb} (cultura, falha do esquema anterior, alergia, orientação da CCIH/infectologia)?`,
+  justificativa: atb => `O médico registrou o MOTIVO de escolher ou trocar para ${atb} (resultado de cultura, falha do esquema anterior, alergia, orientação da CCIH/infectologia)? A simples prescrição ("prescrevo ${atb}", dose e intervalo) NÃO é motivo — responda "ausente" se só há a prescrição.`,
   viaOral: () => 'O paciente está estável, afebril há pelo menos 24 h e tolerando via oral (ou dieta por sonda)?',
   funcaoRenal: () => 'A função renal está reduzida (clearance < 50 mL/min, creatinina elevada, lesão renal aguda ou diálise)?'
 };
@@ -127,6 +127,8 @@ function esquemasPelasRespostas(sind, respostas, desconhecidas) {
    recente. Devolve a lista de ids candidatos (o foco escolhido decide entre eles). */
 function protocolosCandidatos(fx) {
   const L = [];
+  /* criança/neonato: os protocolos de adulto não valem; o de pediatria ainda está vazio (a homologar) */
+  if (['neonatal', 'lactente', 'crianca_ate3', 'pediatrica', 'pediatrica_sem_idade'].includes(fx.faixa)) return ['pediatria'];
   if (fx.ehUTI) L.push('uti-nosocomial');
   else if (fx.origem === 'comunitária') L.push('emergencia-adulto');
   if (fx.cirurgiaRecente) L.push('isc-pos-operatoria');
@@ -179,7 +181,9 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   anotar('origem', 'Início do antibiótico em D1–D2 da chegada?', 'banco', { resposta: fx.diaInicio != null && fx.diaInicio <= 2 ? 'sim' : 'nao', evidencia: fx.diaInicio != null ? `início em D${fx.diaInicio}` : 'dia de início desconhecido' });
   let possivelIRAS = false;
   if (origem === 'hospitalar' && foco !== 'sem_dado' && foco !== 'nenhum') {
-    const adm = await ia('focoNaAdmissao', PERGUNTAS_FLUXO_ATB.focoNaAdmissao(rotuloFoco));
+    /* "já estava na admissão" só faz sentido perto dela: antibiótico começado depois de D14 é hospitalar */
+    const adm = fx.diaInicio != null && fx.diaInicio > 14 ? anotar('focoNaAdmissao', 'A infecção já estava presente na chegada (D1–D2)?', 'banco', { resposta: 'nao', evidencia: `início em D${fx.diaInicio}: não pode ser da admissão` })
+      : await ia('focoNaAdmissao', PERGUNTAS_FLUXO_ATB.focoNaAdmissao(rotuloFoco));
     if (adm === 'sim') origem = 'comunitária';
     else {
       const aberta = anotar('irasAberta', 'Há suspeita ou IRAS registrada para este foco nesta internação?', 'banco', fx.irasAberta ? { resposta: 'sim', evidencia: fx.irasAberta } : { resposta: 'nao', evidencia: 'nenhuma na aba Infecções' });
@@ -197,7 +201,7 @@ async function executarFluxoATB(fatos, protocolos, perguntar) {
   /* 4) perguntas do protocolo e 5) esquema esperado */
   let esquemaEsperado = [], dependeDe = '';
   if (!sind) {
-    anotar('protocolo', 'Há protocolo para este foco e esta origem?', 'banco', { resposta: 'nao', evidencia: `${rotuloFoco} · ${origem}${fx.ehUTI ? ' · UTI' : ''}: sem protocolo validado — a CCIH decide o esquema` });
+    anotar('protocolo', 'Há protocolo para este foco e esta origem?', 'banco', { resposta: 'nao', evidencia: `${rotuloFoco} · ${origem}${fx.ehUTI ? ' · UTI' : ''}${fx.faixa && fx.faixa !== 'adulto' ? ' · faixa ' + fx.faixa : ''}: sem protocolo validado — a CCIH decide o esquema` });
   } else {
     const respostas = {}, desconhecidas = [];
     for (const q of (sind.perguntas || [])) {

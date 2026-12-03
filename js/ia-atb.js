@@ -13,7 +13,7 @@ function _chaveCursoIA(curso) {
 }
 
 /* Fatos do curso para o fluxograma — a mesma receita de scripts/revisar-atb.js. */
-function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje) {
+function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje, dossie) {
   const pront = normalizarProntuario(curso.Prontuario);
   const adm = String(internacao.DataInternacao).slice(0, 10);
   const diaDe = data => Math.round((Date.parse(String(data).slice(0, 10)) - Date.parse(adm)) / 864e5) + 1;
@@ -38,7 +38,9 @@ function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje) {
   const irasPer = (((bancos.iras || {}).casos) || []).filter(x => normalizarProntuario(x.Prontuario) === pront && String(x.StatusInvestigacao) !== 'descartado'
     && String(x.DataInfeccao).slice(0, 10) >= soma(curso.inicio, -7) && String(x.DataInfeccao).slice(0, 10) <= hoje).map(x => `${x.ID_IRAS} (${x.Topografia}, ${x.StatusInvestigacao})`);
   const droga = drogaCanonicaATB(curso.Antibiotico);
-  return { antibiotico: curso.Antibiotico, dias: curso.dias, inicio: curso.inicio, diaInicio, origem, ehUTI, setor: curso.Setor || internacao.SetorAtual,
+  /* faixa etária pelas evoluções e pelo setor (criterios-anvisa.js): criança/neonato não usa protocolo de adulto */
+  const fe = typeof faixaEtaria === 'function' && dossie ? faixaEtaria((dossie.evolucoes || []).map(e => e.texto), [(dossie.setores || []).map(x => x.setor).join(' | '), dossie.setorAtual, internacao.SetorAtual].filter(Boolean)) : { faixa: 'adulto' };
+  return { faixa: fe.faixa, faixaFonte: [fe.idade, fe.fonte].filter(Boolean).join(' · '), antibiotico: curso.Antibiotico, dias: curso.dias, inicio: curso.inicio, diaInicio, origem, ehUTI, setor: curso.Setor || internacao.SetorAtual,
     ivSoAtual: SO_IV_ATB.has(droga), ajusteRenal: Boolean(AJUSTE_RENAL[droga]), culturas, concomitantes: [...new Set(concomitantes)],
     atb90: (ctx.atb90 || []).filter(x => normalizarTexto(x) !== normalizarTexto(curso.Antibiotico)), mdr: (ctx.mdr || []).slice(0, 3).map(m => ({ germe: m.germe, mecanismo: m.mecanismo, data: m.data })),
     internacao90: !!ctx.internacao90, sexo: String(cad.Sexo || '').trim(), cirurgiaRecente: cirRec.join('; '), irasAberta: irasPer.join('; ') };
@@ -59,9 +61,9 @@ async function analisarAntibioticoComIA(curso, progresso, opcoes) {
   avisar('Montando os fatos do curso…');
   const bancos = await _bancosParaIA(achada.internacao.Atendimento);
   const todosCursos = cursosDeAntibiotico((((bancos.antibioticos || {}).prescricoes) || []).filter(p => normalizarProntuario(p.Prontuario) === normalizarProntuario(curso.Prontuario)), hoje);
-  const fatos = fatosDoCursoIA(bancos, curso, achada.internacao, todosCursos, hoje);
   const d = montarDossieInternacao(bancos, achada.internacao.Atendimento, { hoje, janelaEvolucoesDias: Math.min(21, (curso.dias || 1) + IA_ATB.diasJanelaAntes) });
   if (!d) throw new Error('Não foi possível montar o dossiê desta internação.');
+  const fatos = fatosDoCursoIA(bancos, curso, achada.internacao, todosCursos, hoje, d);
   const cego = cegarDossie(d);
   cego.cursos = (cego.cursos || []).map(x => ({ ...x, parecer: '' }));
   const diaHoje = Math.round((Date.parse(hoje) - Date.parse(String(achada.internacao.DataInternacao).slice(0, 10))) / 864e5) + 1;
@@ -107,7 +109,7 @@ function relatorioATBNaTela(rel) {
   return el('div', { class: 'cartao', style: `border-left:4px solid ${cor};margin-top:8px` },
     el('h3', { style: `color:${cor};margin:0 0 4px` }, `🤖 ${d.avaliacao} — ${d.recomendacao}${d.possivelIRAS ? ' · ⚠ possível IRAS não notificada' : ''}`),
     el('p', { class: 'texto-suave', style: 'margin:0 0 6px' },
-      `Fluxograma do protocolo${d.protocoloId ? ' ' + ((PROTOCOLOS_ATB[d.protocoloId] || {}).rotulo || d.protocoloId) + ((PROTOCOLOS_ATB[d.protocoloId] || {}).homologado === false ? ' (a homologar)' : '') : ' — sem protocolo para este caso'} · foco: ${d.rotuloFoco || d.sindrome || '—'} · origem ${d.origem || '—'} · ${d.perguntasIA} pergunta(s) ao modelo ${rel.modelo} · analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s`),
+      `Fluxograma do protocolo${rel.fatos && rel.fatos.faixa && rel.fatos.faixa !== 'adulto' ? ' · faixa ' + ((typeof ROTULO_FAIXA !== 'undefined' && ROTULO_FAIXA[rel.fatos.faixa]) || rel.fatos.faixa) : ''}${d.protocoloId ? ' ' + ((PROTOCOLOS_ATB[d.protocoloId] || {}).rotulo || d.protocoloId) + ((PROTOCOLOS_ATB[d.protocoloId] || {}).homologado === false ? ' (a homologar)' : '') : ' — sem protocolo para este caso'} · foco: ${d.rotuloFoco || d.sindrome || '—'} · origem ${d.origem || '—'} · ${d.perguntasIA} pergunta(s) ao modelo ${rel.modelo} · analisado em ${rel.em.split(' ')[0].split('-').reverse().join('/')} ${rel.em.split(' ')[1] || ''} por ${rel.por || '?'} · ${rel.segundos} s`),
     d.esquemaEsperado && d.esquemaEsperado.length ? el('p', { style: 'margin:4px 0' }, el('strong', {}, 'Esquema esperado pelo protocolo: '), d.esquemaEsperado.join(' | ')) : null,
     d.achados.length ? el('ul', { style: 'margin:4px 0' }, d.achados.map(a => el('li', {}, el('strong', {}, `${a.avaliacao} → ${a.recomendacao}: `), a.texto))) : el('p', { style: 'margin:4px 0' }, 'Nenhum achado: a prescrição segue o protocolo e as culturas.'),
     el('table', { class: 'tabela' },

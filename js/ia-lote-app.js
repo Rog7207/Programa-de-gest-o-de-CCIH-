@@ -89,8 +89,20 @@ const iaLote = {
     const saida = [], mapa = {};
     const casos = (((bancos.iras || {}).casos) || []).filter(k => String(k.StatusInvestigacao) === 'em investigação' && FLUXOS_ANVISA[fichaDaTopografia(k.Topografia)]);
     for (const caso of casos) {
-      const achada = internacaoNaColeta(caso.Prontuario, caso.DataInfeccao, (bancos.pacientes || {}).internacoes || []);
-      if (!achada || achada.situacao !== 'internado') continue;
+      const ehISC = fichaDaTopografia(caso.Topografia) === 'isc';
+      let achada = internacaoNaColeta(caso.Prontuario, caso.DataInfeccao, (bancos.pacientes || {}).internacoes || []);
+      /* ISC: a cirurgia pode não ter internação no censo (cirurgia de dia); vale a internação da
+         detecção (reinternação pela infecção). Sem nenhuma, o caso vai só com cadastro + pós-alta. */
+      if (ehISC && !(achada && achada.situacao === 'internado') && caso.DataDeteccao) achada = internacaoNaColeta(caso.Prontuario, caso.DataDeteccao, (bancos.pacientes || {}).internacoes || []);
+      if (!achada || achada.situacao !== 'internado') {
+        if (!ehISC) continue;
+        const e = entradaISCSemInternacao(bancos, caso);
+        if (!e || !e.janela) continue;
+        const codigo = await codigoDoCaso(sal, caso.ID_IRAS);
+        saida.push(casoDoLote(codigo, 'iras', 'adulto', e.fatos, desidentificarTexto(e.janela, { nomePaciente: this._nome(bancos, caso.Prontuario) }), { ficha: 'isc' }));
+        mapa[codigo] = { tipo: 'iras', id: caso.ID_IRAS, topografia: caso.Topografia, ficha: 'isc', referencia: e.referencia, faixa: 'adulto', faixaFonte: e.fatos.faixaFonte };
+        continue;
+      }
       const b = this._bancosDoAtendimento(bancos, achada.internacao.Atendimento);
       const entrada = montarEntradaIA(b, caso, achada.internacao);
       if (!entrada) continue;

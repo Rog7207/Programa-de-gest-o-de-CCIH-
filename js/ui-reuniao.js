@@ -310,7 +310,19 @@ async function montarReuniao(conteudo) {
       el('p', { class: 'texto-suave' }, 'Letalidade hospitalar (% das altas do mês):'),
       barrasMensais(dados.serie, 'letalidade'),
       el('p', { class: 'texto-suave' }, 'Permanência média (dias):'),
-      barrasMensais(dados.serie, 'permanencia')) }
+      barrasMensais(dados.serie, 'permanencia')) },
+
+    /* Doenças de notificação compulsória, no fim (pedido de 04/12/2026): notificações do SINAN
+       importadas, 12 meses até o mês de referência. */
+    { titulo: `Doenças de notificação compulsória — ${rotuloMes}`, corpo: () => {
+      const n = typeof resumoNotificacoesReuniao === 'function' ? resumoNotificacoesReuniao(bancos, dados.mesReferencia) : null;
+      if (!n || !n.temDados) return el('p', { class: 'texto-suave' }, 'Nenhuma notificação do SINAN importada ainda (aba Importar → export NINDINET do SINAN).');
+      return el('div', {},
+        slideNumeros([['Notificações no mês', n.mes], ['Imediatas (24 h) no mês', n.imediatasMes], ['Notificações em 12 meses', n.ano], ['Agravos diferentes em 12 meses', n.agravosAno]]),
+        colunasMensais(n.serie, 'notificacoes', { titulo: 'Notificações por mês' }),
+        el('h3', {}, 'Agravos mais notificados (12 meses)'),
+        n.porAgravo.length ? barrasCategorias(n.porAgravo) : null,
+        el('p', { class: 'texto-suave' }, `Fonte: export do SINAN (NINDINET) importado no aplicativo; 12 meses até ${rotuloMes}.${n.aDigitar ? ` Há ${fmtInt(n.aDigitar)} suspeita(s) do radar aguardando digitação (aba Notificáveis).` : ''}`)); } }
   ];
 
   let atual = 0;

@@ -588,7 +588,10 @@ const FONTES_EVENTOS = {
   dispositivos: { rotulo: 'Dispositivos instalados', banco: 'dispositivos', aba: 'dispositivos', data: 'DataInstalacao', setor: '', variavel: 'Categoria' },
   prescricoes: { rotulo: 'Antibióticos iniciados', banco: 'antibioticos', aba: 'prescricoes', data: 'DataInicio', setor: 'Setor', variavel: 'Antibiotico' },
   precaucoes: { rotulo: 'Precauções iniciadas', banco: 'isolamentos', aba: 'precaucoes', data: 'DataInicio', setor: 'Setor', variavel: 'TipoPrecaucao' },
-  higiene: { rotulo: 'Higiene de mãos (observações)', banco: 'higiene_maos', aba: 'observacoes', data: 'Data', setor: 'Setor', variavel: 'Acao' }
+  higiene: { rotulo: 'Higiene de mãos (observações)', banco: 'higiene_maos', aba: 'observacoes', data: 'Data', setor: 'Setor', variavel: 'Acao' },
+  /* notificações do SINAN importadas (NINDINET): a "variável" é o nome da doença; o "setor" é a
+     unidade notificadora (o SINAN não tem setor de internação). Pedido de 04/12/2026. */
+  notificacoes: { rotulo: 'Doenças de notificação compulsória (SINAN)', banco: 'sinan', aba: 'notificacoes', data: 'DataNotificacao', setor: 'Unidade', variavel: 'Agravo' }
 };
 
 async function carregarEventos(idFonte) {

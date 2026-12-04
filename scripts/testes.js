@@ -2943,6 +2943,24 @@ console.log('\n== 47. Relatórios padrão: escopo, período, denominadores hones
   verificar('ATB: curso de 12 dias conta como prolongado', String(aItens['Cursos prolongados (10+ dias)']).startsWith('1 '));
   verificar('ATB: avaliações do período com % de corretas', String(aItens['Avaliadas como "Correto"']).startsWith('1 (50%)'));
 
+  /* doenças de notificação compulsória (04/12/2026) */
+  const bancosNotif = { ...bancos, sinan: { notificacoes: [
+    { ID_Notificacao: 'SIN-1', NumeroSinan: '1', Prontuario: 'P1', Agravo: 'Tuberculose', CID: 'A15', Prazo: 'semanal', DataNotificacao: '2026-08-05', DataSintomas: '2026-07-20', Unidade: 'HNSC', Classificacao: 'Confirmado', Evolucao: '' },
+    { ID_Notificacao: 'SIN-2', NumeroSinan: '2', Prontuario: 'P2', Agravo: 'Dengue', CID: 'A90', Prazo: 'imediata', DataNotificacao: '2026-08-12', DataSintomas: '2026-08-10', Unidade: 'HNSC', Classificacao: '', Evolucao: '' },
+    { ID_Notificacao: 'SIN-3', NumeroSinan: '3', Prontuario: '', Agravo: 'Dengue', CID: 'A90', Prazo: 'imediata', DataNotificacao: '2026-08-20', DataSintomas: '', Unidade: 'UPA', Classificacao: '', Evolucao: '' },
+    { ID_Notificacao: 'SIN-4', NumeroSinan: '4', Prontuario: 'P1', Agravo: 'Tuberculose', CID: 'A15', Prazo: 'semanal', DataNotificacao: '2026-09-02', DataSintomas: '', Unidade: 'HNSC', Classificacao: '', Evolucao: '' }],
+    casos: [{ ID_Caso: 'C1', Prontuario: 'P1', Agravo: 'Tuberculose', DataSinal: '2026-08-03', Status: 'digitado' }, { ID_Caso: 'C2', Prontuario: 'P3', Agravo: 'Sífilis', DataSinal: '2026-08-15', Status: 'a_digitar' }] } };
+  const rn = rel.relatorioNotificaveis(bancosNotif, null, '2026-08-01', '2026-08-31');
+  const nItens = Object.fromEntries(rn.secoes[0].itens);
+  verificar('Notificáveis: 3 notificações em agosto, 2 agravos, 2 pacientes identificados (1 sem prontuário), 2 imediatas, mediana sintomas→notificação',
+    nItens['Notificações ao SINAN no período'] === 3 && nItens['Agravos (doenças) diferentes'] === 2 && /^2 \(2 de 3/.test(nItens['Pacientes identificados no cadastro']) && /^2 \(67%\)/.test(nItens['Notificação imediata (24 h)']) && /^9 dia/.test(nItens['Tempo sintomas → notificação (mediana)']), JSON.stringify(nItens));
+  const porAgravo = rn.secoes.find(s => s.titulo === 'Por agravo').linhas;
+  verificar('Notificáveis: por agravo ordenado (Dengue 2, Tuberculose 1) com prazo e %', porAgravo[0][0] === 'Dengue' && porAgravo[0][1] === 'imediata' && porAgravo[0][2] === 2 && porAgravo[1][0] === 'Tuberculose');
+  const radar = Object.fromEntries(rn.secoes.find(s => s.titulo.startsWith('Radar')).itens);
+  verificar('Notificáveis: radar do app — 2 suspeitas, 1 digitada, 1 aguardando', radar['Suspeitas detectadas'] === 2 && radar['Conciliadas com o SINAN (digitadas)'] === 1 && radar['Aguardando digitação'] === 1);
+  const rr = rel.resumoNotificacoesReuniao(bancosNotif, '2026-09');
+  verificar('resumo da reunião: 12 meses até set/2026 — 1 no mês, 4 no ano, série com 12 meses, agravos ordenados', rr.mes === 1 && rr.ano === 4 && rr.serie.length === 12 && rr.serie[11].mes === '2026-09' && rr.porAgravo.length === 2 && rr.porAgravo.every(([, n]) => n === 2) && rr.aDigitar === 1 && rr.temDados, JSON.stringify(rr));
+  verificar('relatório de notificáveis está no catálogo', rel.RELATORIOS_PADRAO.some(r => r[0] === 'notificaveis'));
   const iso = rel.relatorioIsolamentos(bancos, null, '2026-08-01', '2026-08-31');
   const iItens = Object.fromEntries(iso.secoes[0].itens);
   verificar('Isolamentos: iniciados no período', iItens['Precauções iniciadas no período'] === 1);

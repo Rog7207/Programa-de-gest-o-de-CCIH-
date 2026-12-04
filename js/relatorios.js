@@ -1839,6 +1839,79 @@ function mesAnteriorIntervalo(hoje) {
   return [`${a}-${mm}-01`, `${a}-${mm}-${String(ultimoDia).padStart(2, '0')}`];
 }
 
+/* ---- Doenças de notificação compulsória (pedido de 04/12/2026) ----
+   Fonte: notificações do SINAN importadas (sinan.notificacoes, pelo NINDINET) + as suspeitas do
+   app (sinan.casos). Epidemiologia básica do que a CCIH/NHE notificou no período: por agravo, por
+   mês, por prazo, por unidade notificadora, classificação e evolução quando o SINAN traz, sexo
+   pelo cadastro, tempo sintomas → notificação. Só prontuário/agravo/datas — nunca nome. */
+function relatorioNotificaveis(bancos, setoresEscopo, inicio, fim) {
+  const notifs = (((bancos.sinan || {}).notificacoes) || []).filter(n => relPeriodo(n.DataNotificacao, inicio, fim));
+  const casos = (((bancos.sinan || {}).casos) || []);
+  const sexoPorPront = new Map((((bancos.pacientes || {}).pacientes) || []).map(p => [normalizarProntuario(p.Prontuario), String(p.Sexo || '').trim().toUpperCase().slice(0, 1)]));
+  const prazo = n => /imediat/i.test(String(n.Prazo || '')) ? 'imediata' : 'semanal';
+  const imediatas = notifs.filter(n => prazo(n) === 'imediata').length;
+  const identificadas = notifs.filter(n => String(n.Prontuario || '').trim()).length;
+  const pacientes = new Set(notifs.map(n => normalizarProntuario(n.Prontuario)).filter(Boolean)).size;
+  const agravos = relContar(notifs, n => n.Agravo || '(agravo não mapeado)');
+  const porAgravo = agravos.map(([a, n]) => {
+    const lista = notifs.filter(x => (x.Agravo || '(agravo não mapeado)') === a);
+    const pacs = new Set(lista.map(x => normalizarProntuario(x.Prontuario)).filter(Boolean)).size;
+    return [a, prazo(lista[0]), n, `${Math.round(100 * n / Math.max(1, notifs.length))}%`, pacs || '—'];
+  });
+  /* por mês × agravo (até 6 agravos mais frequentes; os demais em "outros") */
+  const meses = [...new Set(notifs.map(n => String(n.DataNotificacao).slice(0, 7)))].sort();
+  const top = agravos.slice(0, 6).map(([a]) => a);
+  const porMes = meses.map(m => { const doMes = notifs.filter(n => String(n.DataNotificacao).slice(0, 7) === m);
+    return [m.split('-').reverse().join('/'), doMes.length].concat(top.map(a => doMes.filter(n => (n.Agravo || '(agravo não mapeado)') === a).length)).concat(top.length < agravos.length ? [doMes.filter(n => !top.includes(n.Agravo || '(agravo não mapeado)')).length] : []); });
+  const tempos = notifs.map(n => relDiasEntre(n.DataSintomas, n.DataNotificacao)).filter(d => d !== null && d >= 0 && d <= 365);
+  const medianaTempo = relMediana(tempos);
+  const sexo = relContar(notifs.filter(n => String(n.Prontuario || '').trim()), n => ({ F: 'Feminino', M: 'Masculino' })[sexoPorPront.get(normalizarProntuario(n.Prontuario)) || ''] || 'não informado');
+  const comClass = notifs.filter(n => String(n.Classificacao || '').trim());
+  const comEvol = notifs.filter(n => String(n.Evolucao || '').trim());
+  /* suspeitas do app no período (pela data do sinal): o que o radar achou e o que a CCIH decidiu */
+  const suspeitas = casos.filter(c => relPeriodo(c.DataSinal || c.CriadoEm, inicio, fim));
+  const st = c => String(c.Status || 'suspeita');
+  const secoes = [
+    { titulo: 'Panorama', tipo: 'numeros', itens: [
+      ['Notificações ao SINAN no período', notifs.length],
+      ['Agravos (doenças) diferentes', agravos.length],
+      ['Pacientes identificados no cadastro', `${pacientes} (${identificadas} de ${notifs.length} notificações ligadas)`],
+      ['Notificação imediata (24 h)', `${imediatas} (${Math.round(100 * imediatas / Math.max(1, notifs.length))}%)`],
+      ['Tempo sintomas → notificação (mediana)', medianaTempo === null ? '—' : `${medianaTempo} dia(s), em ${tempos.length} notificação(ões) com data de sintomas`]
+    ] },
+    { titulo: 'Por agravo', tipo: 'tabela', colunas: ['Agravo', 'Prazo', 'Notificações', '% do total', 'Pacientes'], linhas: porAgravo },
+    { titulo: 'Por mês', tipo: 'tabela', colunas: ['Mês', 'Total'].concat(top).concat(top.length < agravos.length ? ['outros'] : []), linhas: porMes },
+    { titulo: 'Por unidade notificadora', tipo: 'tabela', colunas: ['Unidade', 'Notificações'], linhas: relContar(notifs, n => n.Unidade || '(não informada)').slice(0, 10) },
+    { titulo: 'Sexo (pacientes identificados)', tipo: 'tabela', colunas: ['Sexo', 'Notificações'], linhas: sexo },
+    { titulo: 'Classificação final (quando o SINAN traz)', tipo: 'tabela', colunas: ['Classificação', 'Notificações'], linhas: comClass.length ? relContar(comClass, n => n.Classificacao) : [['— sem classificação registrada', notifs.length]] },
+    { titulo: 'Evolução (quando o SINAN traz)', tipo: 'tabela', colunas: ['Evolução', 'Notificações'], linhas: comEvol.length ? relContar(comEvol, n => n.Evolucao) : [['— sem evolução registrada', notifs.length]] },
+    { titulo: 'Radar do aplicativo (suspeitas por cultura/evolução no período)', tipo: 'numeros', itens: [
+      ['Suspeitas detectadas', suspeitas.length],
+      ['Encaminhadas para digitação', suspeitas.filter(c => ['a_digitar', 'digitado'].includes(st(c))).length],
+      ['Conciliadas com o SINAN (digitadas)', suspeitas.filter(c => st(c) === 'digitado').length],
+      ['Descartadas pela CCIH', suspeitas.filter(c => st(c) === 'descartado').length],
+      ['Aguardando digitação', suspeitas.filter(c => st(c) === 'a_digitar').length]
+    ] }
+  ];
+  return { titulo: 'Doenças de notificação compulsória', secoes,
+    resumo: [['Notificações', notifs.length], ['Agravos', agravos.length], ['Imediatas', imediatas], ['Aguardando digitação', suspeitas.filter(c => st(c) === 'a_digitar').length]] };
+}
+
+/* Resumo para o slide da Reunião: últimos 12 meses até o mês de referência. */
+function resumoNotificacoesReuniao(bancos, mesReferencia) {
+  const [a, m] = String(mesReferencia).split('-').map(Number);
+  const meses = [];
+  for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(a, m - 1 - i, 1)); const aa = d.getUTCFullYear(), mm = String(d.getUTCMonth() + 1).padStart(2, '0'); meses.push({ mes: `${aa}-${mm}`, inicio: `${aa}-${mm}-01`, fim: `${aa}-${mm}-${new Date(Date.UTC(aa, d.getUTCMonth() + 1, 0)).getUTCDate()}` }); }
+  const todas = (((bancos.sinan || {}).notificacoes) || []);
+  const serie = meses.map(x => ({ mes: x.mes, notificacoes: todas.filter(n => relPeriodo(n.DataNotificacao, x.inicio, x.fim)).length }));
+  const doAno = todas.filter(n => relPeriodo(n.DataNotificacao, meses[0].inicio, meses[11].fim));
+  const doMes = todas.filter(n => relPeriodo(n.DataNotificacao, meses[11].inicio, meses[11].fim));
+  const porAgravo = relContar(doAno, n => n.Agravo || '(agravo não mapeado)').slice(0, 10);
+  const imediatas = doMes.filter(n => /imediat/i.test(String(n.Prazo || ''))).length;
+  const aDigitar = (((bancos.sinan || {}).casos) || []).filter(c => String(c.Status || '') === 'a_digitar').length;
+  return { serie, porAgravo, mes: doMes.length, imediatasMes: imediatas, ano: doAno.length, agravosAno: new Set(doAno.map(n => n.Agravo)).size, aDigitar, temDados: todas.length > 0 };
+}
+
 /* Catálogo que a UI apresenta. As chaves são estáveis (entram em links e testes). */
 const RELATORIOS_PADRAO = [
   ['iras', 'IRAS do período', relatorioIRAS],
@@ -1850,6 +1923,7 @@ const RELATORIOS_PADRAO = [
   ['pos_alta', 'ISC e vigilância pós-alta', relatorioPosAlta],
   ['isc_anvisa', 'ISC — procedimentos de notificação à Anvisa', relatorioISCAnvisa],
   ['anvisa', 'Relatório ANVISA (notificação mensal)', relatorioAnvisa],
+  ['notificaveis', 'Doenças de notificação compulsória (SINAN)', relatorioNotificaveis],
   ['executivo', 'Resumo executivo', relatorioResumoExecutivo]
 ];
 
@@ -1981,7 +2055,7 @@ function compararComBenchmarks(bancos, hoje) {
 
 /* Bancos que os relatórios leem — a UI carrega todos de uma vez. */
 const BANCOS_RELATORIOS = ['iras', 'culturas', 'higiene_maos', 'antibioticos', 'isolamentos', 'denominadores',
-  'sepse', 'cirurgias', 'pacientes', 'uti'];
+  'sepse', 'cirurgias', 'pacientes', 'uti', 'sinan'];
 
 /* Onde os relatórios padrão de fato filtram por setor. O seletor de escopo tira as opções
    DAQUI (setores em uso nos dados), não do vocabulário acumulado — que junta setor
@@ -2010,7 +2084,7 @@ function setoresEmUso(bancos) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { relatorioIRAS, casosParaRelatorio, pacientesDiaDoCenso, pacientesDiaDasPassagens, relatorioMicrobiologico, relatorioHigiene,
+  module.exports = { relatorioNotificaveis, resumoNotificacoesReuniao, relatorioIRAS, casosParaRelatorio, pacientesDiaDoCenso, pacientesDiaDasPassagens, relatorioMicrobiologico, relatorioHigiene,
     pacientesDiaHospital, relatorioAntibioticos, relatorioIsolamentos, relatorioSepse, relatorioPosAlta, relatorioISCAnvisa, relatorioAnvisa,
     relatorioResumoExecutivo, RELATORIOS_PADRAO, BANCOS_RELATORIOS, setoresEmUso, pacientesDia, pacientesDiaDoCenso,
     relMediana, relDiasEntre, mesAnteriorIntervalo,

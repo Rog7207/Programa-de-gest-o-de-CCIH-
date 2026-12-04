@@ -237,9 +237,18 @@ const _CID_AGRAVO = LISTA_NOTIFICACAO_COMPULSORIA
   .map(a => [a.cid.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), a.nome])
   .sort((x, y) => y[0].length - x[0].length);
 
+/* Códigos que o SINAN usa como ID_AGRAVO e não são o CID da doença (04/12/2026, do export real):
+   Y96 = acidente de trabalho grave; Z209 = acidente com material biológico; Y09 = violência;
+   X29/W64 = animal peçonhento / atendimento antirrábico; G039 = meningite; A16–A19 = tuberculose;
+   P371 = toxoplasmose congênita. */
+const CID_SINAN_ALIAS = { Y96: 'Acidente de trabalho grave, fatal ou em menores', Z209: 'Acidente de trabalho com exposição a material biológico',
+  Y09: 'Violência doméstica, sexual e/ou autoprovocada', X29: 'Acidente por animal peçonhento', W64: 'Acidente por animal potencialmente transmissor da raiva',
+  G039: 'Doença meningocócica e outras meningites', G00: 'Doença meningocócica e outras meningites', A16: 'Tuberculose', A17: 'Tuberculose', A18: 'Tuberculose', A19: 'Tuberculose',
+  P371: 'Toxoplasmose gestacional e congênita', O981: 'Sífilis em gestante', A50: 'Sífilis congênita' };
 function agravoPorCID(cid) {
   const c = String(cid || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (!c) return null;
+  for (const [pref, nome] of Object.entries(CID_SINAN_ALIAS).sort((x, y) => y[0].length - x[0].length)) if (c.startsWith(pref)) { const a = agravoNaLista(nome); if (a) return a; }
   for (const [pref, nome] of _CID_AGRAVO) if (c.startsWith(pref)) return agravoNaLista(nome);
   return null;
 }
@@ -271,6 +280,23 @@ function lerNotificacoesSinan(matriz) {
   }
   if (cab < 0) return { reconhecido: false, linhas: [], problemas: [] };
   const valor = (l, j) => j == null ? '' : String(l[j] == null ? '' : l[j]).trim();
+  /* datas: o SheetJS entrega o campo de data do .dbf como Date, ISO ("2026-09-18T03:00:00.000Z")
+     ou texto formatado (m/d/yy); normalizarData não lia a Date como texto e tudo ficava vazio
+     (achado de 04/12/2026: 2.145 de 2.146 notificações sem data) */
+  const dataDe = (l, j) => {
+    if (j == null) return '';
+    const v = l[j];
+    if (v == null || v === '') return '';
+    if (v instanceof Date) return isNaN(v) ? '' : new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const t = String(v).trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(t);
+    if (m) { const a = m[3].length === 2 ? ((Number(m[3]) <= new Date().getFullYear() % 100 + 1 ? '20' : '19') + m[3]) : m[3]; const p1 = Number(m[1]), p2 = Number(m[2]);
+      /* m/d/yy (SheetJS, raw:false) quando o 1º número não pode ser dia > 12; senão dd/mm/aaaa */
+      const [mes, dia] = p1 <= 12 && p2 > 12 ? [p1, p2] : p2 <= 12 && p1 > 12 ? [p2, p1] : /^\d{1,2}\/\d{1,2}\/\d{2}$/.test(t) ? [p1, p2] : [p2, p1];
+      return `${a}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; }
+    return normalizarData(t) || '';
+  };
   const saida = [], problemas = [];
   for (const bruta of linhas.slice(cab + 1)) {
     const l = bruta || [];
@@ -284,9 +310,9 @@ function lerNotificacoesSinan(matriz) {
       Agravo: info ? info.nome : (cid ? 'CID ' + cid : ''),
       Prazo: info ? info.prazo : '',
       NaLNC: !!info,
-      DataNotificacao: normalizarData(valor(l, col.notif)),
-      DataSintomas: normalizarData(valor(l, col.sintomas)),
-      Nascimento: normalizarData(valor(l, col.nasc)),
+      DataNotificacao: dataDe(l, col.notif),
+      DataSintomas: dataDe(l, col.sintomas),
+      Nascimento: dataDe(l, col.nasc),
       Sexo: valor(l, col.sexo),
       NomePaciente: valor(l, col.nome),
       Municipio: valor(l, col.municipio),

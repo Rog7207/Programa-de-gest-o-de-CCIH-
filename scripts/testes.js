@@ -16,6 +16,7 @@ const imp = require(path.join(__dirname, '..', 'js', 'importacao.js'));
 global.normalizarProntuario = imp.normalizarProntuario;
 global.germeDaCultura = imp.germeDaCultura;
 global.prescricaoAtiva = imp.prescricaoAtiva;
+global.cursosDeAntibiotico = imp.cursosDeAntibiotico;
 global.grupoTopografia = imp.grupoTopografia;
 global.sitioDoSwab = require(path.join(__dirname, '..', 'js', 'colonizacao.js')).sitioDoSwab;
 
@@ -1671,6 +1672,13 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
     isolamentos: { precaucoes: [{ Prontuario: 'P1', TipoPrecaucao: 'Contato', Motivo: 'KPC', DataFim: '', Status: '' }] },
     iras: { casos: [{ Prontuario: 'P2', StatusInvestigacao: 'em investigação', Topografia: 'PAV' }] }
   };
+  /* esquema com fim PREVISTO no futuro, mas o relatório diário de prescrições de ontem não o traz: não é "em uso" (04/12/2026) */
+  const bancosCorte = JSON.parse(JSON.stringify(bancos));
+  bancosCorte.antibioticos.prescricoes.push({ Atendimento: '111', Prontuario: 'P1', Antibiotico: 'Vancomicina', DataInicio: '2026-09-28', DataFim: '2026-10-10' },
+    { Atendimento: '111', Prontuario: 'P1', Antibiotico: 'Meropenem', Dose: '1 g 8/8h', DiaTerapia: '3', DataInicio: '2026-10-01', DataFim: '2026-10-02' });
+  const prepCorte = alertas.prepararVisitaUTI(bancosCorte, '', hoje);
+  verificar('visita à UTI: antibiótico suspenso na prática (ausente do relatório diário) sai da lista mesmo com fim previsto adiante',
+    (prepCorte.pacientes.find(p => p.prontuario === 'P1') || { antibioticos: [] }).antibioticos.some(a => /Meropenem/.test(a)) && !(prepCorte.pacientes.find(p => p.prontuario === 'P1') || { antibioticos: [] }).antibioticos.some(a => /Vancomicina/.test(a)), JSON.stringify((prepCorte.pacientes.find(p => p.prontuario === 'P1') || {}).antibioticos));
   const prep = alertas.prepararVisitaUTI(bancos, '', hoje);
   verificar('lista só internações abertas em UTI/CTI (P9 teve alta, P8 está na enfermaria)',
     prep.pacientes.length === 3 && !prep.pacientes.some(p => p.prontuario === 'P9' || p.prontuario === 'P8'), prep.pacientes.map(p => p.prontuario));

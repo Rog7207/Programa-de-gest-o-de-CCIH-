@@ -399,3 +399,75 @@ def manual(manual: str):
     if manual not in ("MANUAL-DO-USUARIO",):
         raise HTTPException(404)
     return (RAIZ_APP / f"{manual}.html").read_text(encoding="utf-8")
+
+
+# ---- Configurar a análise noturna pelo navegador (03/12/2026): URL do Apps Script, segredo e a
+# FRASE do lote chegam pelo túnel Tailscale (com a senha do servidor) e vão direto para
+# dados/ia-lote.env (só o dono lê) — sem passar por chat ou e-mail. A frase nunca é mostrada.
+ARQ_LOTE_ENV = AQUI / "dados" / "ia-lote.env"
+PAGINA_LOTE = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Análise noturna — consultório</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}
+input{width:100%;padding:8px;margin:6px 0 14px;font-size:16px;box-sizing:border-box}button{padding:10px 18px;font-size:16px}
+.msg{padding:10px;border-radius:6px;background:#eef6ee}.erro{background:#fbeaea}.suave{color:#666;font-size:0.9em}</style>
+<h2>Análise noturna — configurar o consultório</h2>
+<p class=suave>Os mesmos valores que estão no aplicativo da CCIH (Configurações → Análise noturna). A frase é a de "Definir senha do lote". Nada é mostrado de volta; o arquivo fica em servidor/dados/ia-lote.env.</p>
+<p class=suave>{estado}</p>{msg}<form method=post>
+<label>URL do app da Web (…/exec)<input name=url value="{url}" required></label>
+<label>Segredo do script<input type=password name=segredo autocomplete=new-password></label>
+<label>Frase do lote (a mesma do aplicativo)<input type=password name=senha autocomplete=new-password></label>
+<label>Repita a frase<input type=password name=senha2 autocomplete=new-password></label>
+<button>Gravar</button></form>
+<p class=suave>Campos deixados em branco mantêm o valor que já está gravado.</p></html>"""
+
+
+def _ler_lote_env():
+    v = {}
+    if ARQ_LOTE_ENV.exists():
+        for linha in ARQ_LOTE_ENV.read_text(encoding="utf-8").splitlines():
+            if "=" in linha and not linha.startswith("#"):
+                k, _, val = linha.partition("=")
+                v[k.strip()] = val.strip()
+    return v
+
+
+def _pagina_lote(msg=""):
+    v = _ler_lote_env()
+    estado = "Gravado: URL %s · segredo %s · frase %s." % (
+        "sim" if v.get("IA_LOTE_URL") else "não", "sim" if v.get("IA_LOTE_SEGREDO") else "não",
+        "sim" if (v.get("IA_LOTE_SENHA") or v.get("IA_LOTE_CHAVE")) else "não")
+    return PAGINA_LOTE.replace("{msg}", msg).replace("{estado}", estado).replace("{url}", v.get("IA_LOTE_URL", "").replace('"', ""))
+
+
+@app.get("/lote", response_class=HTMLResponse)
+def pagina_lote():
+    return _pagina_lote()
+
+
+@app.post("/lote", response_class=HTMLResponse)
+async def gravar_lote(request: Request):
+    from urllib.parse import parse_qs
+    campos = parse_qs((await request.body()).decode("utf-8"))
+    campo = lambda n: (campos.get(n) or [""])[0].strip()
+    url, segredo, senha, senha2 = campo("url"), campo("segredo"), campo("senha"), campo("senha2")
+    if senha != senha2:
+        return _pagina_lote("<p class='msg erro'>As frases não conferem. Nada mudou.</p>")
+    if senha and len(senha) < 8:
+        return _pagina_lote("<p class='msg erro'>A frase precisa ter pelo menos 8 caracteres. Nada mudou.</p>")
+    if url and not url.startswith("https://script.google.com/macros/s/"):
+        return _pagina_lote("<p class='msg erro'>A URL precisa ser a do app da Web do Apps Script (…/exec). Nada mudou.</p>")
+    v = _ler_lote_env()
+    if url:
+        v["IA_LOTE_URL"] = url
+    if segredo:
+        v["IA_LOTE_SEGREDO"] = segredo
+    if senha:
+        v["IA_LOTE_SENHA"] = senha
+        v.pop("IA_LOTE_CHAVE", None)
+    v.setdefault("IA_LOTE_MODELO", "qwen3.5:9b")
+    v.setdefault("IA_LOTE_HORA", "02:00")
+    ARQ_LOTE_ENV.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ARQ_LOTE_ENV.with_name("ia-lote.env.novo")
+    tmp.write_text("".join(f"{k}={val}\n" for k, val in v.items()), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(ARQ_LOTE_ENV)
+    return _pagina_lote("<p class='msg'>Gravado. O serviço noturno usa estes valores na próxima rodada.</p>")

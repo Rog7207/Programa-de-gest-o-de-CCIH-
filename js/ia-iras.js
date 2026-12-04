@@ -100,6 +100,34 @@ function montarEntradaIA(bancos, caso, internacao) {
   return { texto, fatos, ficha, referencia: hoje, dossie: d, cego, contatoPosAlta };
 }
 
+/* ISC sem internação no censo (cirurgia de dia, censo incompleto): não há dossiê, mas há o cadastro
+   da cirurgia, as anotações do contato pós-alta e a nota da notificação — o fluxograma de ISC roda
+   com isso (03/12/2026). Devolve { fatos, janela, referencia } ou null. */
+function entradaISCSemInternacao(bancos, caso) {
+  const np = normalizarProntuario;
+  const dataInicio = String(caso.DataInfeccao).slice(0, 10);
+  const dataSusp = String(caso.DataDeteccao || '').slice(0, 10) || dataInicio;
+  const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
+  const cirurgias = ((((bancos.cirurgias || {}).cirurgias) || [])).filter(x => np(x.Prontuario) === np(caso.Prontuario))
+    .map(x => ({ id: x.ID_Cirurgia, data: String(x.DataCirurgia).slice(0, 10), procedimento: String(x.ProcedimentoNHSN || x.Procedimento || ''), procedimentoOriginal: String(x.Procedimento || ''), obs: String(x.ObservacoesVigilancia || '').trim() }));
+  const noPrazo = cirurgias.find(x => { const dd = (Date.parse(dataInicio) - Date.parse(x.data)) / 864e5; return dd >= 0 && dd <= (implante(x) ? 90 : 30); });
+  const anteriores = ((((bancos.iras || {}).casos) || [])).filter(k => k.ID_IRAS !== caso.ID_IRAS && np(k.Prontuario) === np(caso.Prontuario)
+    && ['confirmado', 'digitado'].includes(String(k.StatusInvestigacao)) && fichaDaTopografia(k.Topografia) === 'isc')
+    .map(k => ({ id: k.ID_IRAS, topografia: k.Topografia, cirurgia: k.ID_CirurgiaAssociada || '', dias: Math.round((Date.parse(dataInicio) - Date.parse(String(k.DataInfeccao).slice(0, 10))) / 864e5) }))
+    .filter(k => k.dias >= 0 && k.dias <= 90 && (!caso.ID_CirurgiaAssociada || !k.cirurgia || k.cirurgia === caso.ID_CirurgiaAssociada));
+  const cirVig = cirurgias.find(x => String(x.id) === String(caso.ID_CirurgiaAssociada || '')) || noPrazo;
+  const diasDet = Math.round((Date.parse(dataSusp) - Date.parse(dataInicio)) / 864e5) + 1;
+  const partes = [];
+  if (cirVig && cirVig.obs) partes.push(`D${diasDet} — Vigilância pós-alta (contato telefônico): ${cirVig.obs.replace(/\s+/g, ' ')}`);
+  /* a nota da notificação (diário do caso), sem os registros de segunda análise (julgamento) */
+  const diario = String(caso.Observacoes || '').split(/(?=\[\d{4}-\d{2}-\d{2})/).map(x => x.trim()).filter(x => x && !/segunda an[aá]lise/i.test(x))
+    .map(x => x.replace(/^\[[^\]]*\]\s*/, ''));   /* sem o carimbo "[data hora — quem]" (nome de quem anotou) */
+  if (diario.length) partes.push(`D${diasDet} — Notificação: ${diario.join(' ').replace(/\s+/g, ' ')}`);
+  return { fatos: { faixa: 'adulto', faixaFonte: 'presumida (sem internação no censo)', cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
+    diaCultura: diasDet, diaEvento: diasDet, infeccaoAnterior: anteriores[0] || null, topografiaAtual: caso.Topografia, culturaAsseptica: null, culturaAssepticaTexto: '' },
+    janela: partes.join('\n'), referencia: dataSusp, semInternacao: true };
+}
+
 /* Roda a análise inteira. `progresso(texto)` atualiza a tela. Devolve o relatório. */
 async function analisarSuspeitaComIA(caso, progresso, opcoes) {
   const avisar = progresso || (() => {});

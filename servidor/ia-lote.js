@@ -25,7 +25,8 @@ if (fs.existsSync(envArq)) for (const l of fs.readFileSync(envArq, 'utf-8').spli
   const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
 }
 const URL = process.env.IA_LOTE_URL || '', SEGREDO = process.env.IA_LOTE_SEGREDO || '';
-let CHAVE = process.env.IA_LOTE_CHAVE || '';   /* ou IA_LOTE_SENHA: a mesma frase definida no app (chave derivada) */
+let CHAVE = process.env.IA_LOTE_CHAVE || '';
+const CHAVES = [];   /* ou IA_LOTE_SENHA: a mesma frase definida no app (chave derivada) */
 const MODELO = process.env.IA_LOTE_MODELO || 'qwen3.5:9b', HORA = process.env.IA_LOTE_HORA || '02:00', OLLAMA = process.env.OLLAMA || 'http://127.0.0.1:11434';
 if (!URL || !SEGREDO || (!CHAVE && !process.env.IA_LOTE_SENHA)) { console.error('Configure IA_LOTE_URL, IA_LOTE_SEGREDO e IA_LOTE_CHAVE ou IA_LOTE_SENHA (ambiente ou servidor/dados/ia-lote.env).'); process.exit(2); }
 
@@ -109,8 +110,12 @@ async function rodarUmaVez() {
   for (const arq of lista) {
     log(`pacote ${arq.nome}`);
     let pacote;
-    try { pacote = await lote.decifrarLote(JSON.parse(await api({ acao: 'baixar', id: arq.id })), CHAVE); }
-    catch (e) { log('  não decifrou (chave diferente?):', e.message); continue; }
+    const envelope = JSON.parse(await api({ acao: 'baixar', id: arq.id }));
+    /* a frase pode ter sido definida no app ("Definir senha do lote" → chave derivada) ou ser a
+       própria chave de 44 caracteres de "Gerar / mostrar chave": tenta as duas */
+    let chaveUsada = null;
+    for (const c of CHAVES) { try { pacote = await lote.decifrarLote(envelope, c); chaveUsada = c; break; } catch (e) { /* próxima */ } }
+    if (!chaveUsada) { log('  não decifrou com nenhuma das chaves (frase diferente da do hospital?)'); continue; }
     const respostas = [];
     for (const caso of pacote.casos || []) {
       try {
@@ -119,15 +124,20 @@ async function rodarUmaVez() {
         log(`  ${caso.tipo} ${caso.codigo} → ${rel.decisao ? (rel.decisao.avaliacao || rel.decisao.decisao) : rel.fase} · ${rel.perguntasIA || 0} pergunta(s) · ${rel.segundos} s`);
       } catch (e) { log(`  ${caso.tipo} ${caso.codigo} falhou: ${e.message}`); respostas.push(lote.respostaDoLote(caso.codigo, caso.tipo, { fase: 'erro', erro: e.message })); }
     }
-    const envelope = await lote.cifrarLote({ v: lote.IA_LOTE_VERSAO, dia: pacote.dia, instalacao: pacote.instalacao, respostas }, CHAVE);
-    await api(null, { acao: 'enviar', tipo: 'respostas', nome: arq.nome.replace(/^ia-pendentes-/, '').replace(/\.json$/, ''), conteudo: JSON.stringify(envelope) });
+    const envelope2 = await lote.cifrarLote({ v: lote.IA_LOTE_VERSAO, dia: pacote.dia, instalacao: pacote.instalacao, respostas }, chaveUsada);
+    await api(null, { acao: 'enviar', tipo: 'respostas', nome: arq.nome.replace(/^ia-pendentes-/, '').replace(/\.json$/, ''), conteudo: JSON.stringify(envelope2) });
     await api(null, { acao: 'apagar', id: arq.id });
     log(`  ${respostas.length} resposta(s) devolvida(s); pacote apagado do Drive`);
   }
 }
 
 (async () => {
-  if (!CHAVE) CHAVE = await lote.chaveDeSenha(process.env.IA_LOTE_SENHA);
+  if (CHAVE) CHAVES.push(CHAVE);
+  if (process.env.IA_LOTE_SENHA) {
+    CHAVES.push(await lote.chaveDeSenha(process.env.IA_LOTE_SENHA));
+    const s = process.env.IA_LOTE_SENHA.trim();
+    if (/^[A-Za-z0-9+/]{43}=$/.test(s)) CHAVES.push(s);   /* a frase É a chave mostrada pelo app */
+  }
   if (!process.argv.includes('--vigiar')) { await rodarUmaVez(); return; }
   log(`vigiando; roda todo dia às ${HORA}`);
   for (;;) {

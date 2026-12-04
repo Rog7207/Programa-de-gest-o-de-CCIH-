@@ -180,6 +180,39 @@ const iaLote = {
     return { enviados: casos.length, iras: iras.casos.length, atb: atb.casos.length, mensagem: `${casos.length} caso(s) enviado(s) (${iras.casos.length} IRAS, ${atb.casos.length} antibióticos), cifrados, às ${quando.split(' ')[1]}.` };
   },
 
+  /* ---- Banco inteiro para o consultório (04/12/2026) ----
+     Os .xlsx dos esquemas, a pasta arquivo/ (arquivo morto) e ia/*.json (análises) vão cifrados,
+     em pedaços de 12 MB, pela mesma caixa de correio (tipo "banco"). Serve para o servidor de
+     teste do consultório ter os dados mais recentes sem pendrive. Só a cifra sai. */
+  async enviarBanco(progresso) {
+    const avisar = progresso || (() => {});
+    const cfg = await this.config();
+    if (!iaLoteConfigurada(cfg)) throw new Error('Análise noturna não configurada (Configurações).');
+    const chave = await this.chave(false);
+    if (!chave) throw new Error('Defina a senha do lote antes de enviar o banco.');
+    const lote = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').slice(0, 12);
+    const arquivos = [];
+    for (const [nome, esq] of Object.entries(ESQUEMAS)) { if (esq.arquivo) arquivos.push({ caminho: esq.arquivo, handle: () => pasta.handle.getFileHandle(esq.arquivo) }); }
+    for (const sub of ['arquivo', 'ia']) {
+      try { const dir = await pasta.handle.getDirectoryHandle(sub); for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /\.(xlsx|json)$/i.test(n)) arquivos.push({ caminho: sub + '/' + n, handle: () => dir.getFileHandle(n) }); } catch (e) { /* sem a pasta */ }
+    }
+    let enviados = 0, bytes = 0;
+    for (const a of arquivos) {
+      let f; try { f = await (await a.handle()).getFile(); } catch (e) { continue; }
+      const buf = new Uint8Array(await f.arrayBuffer());
+      const partes = Math.max(1, Math.ceil(buf.length / PEDACO_BANCO));
+      for (let i = 0; i < partes; i++) {
+        avisar(`Enviando ${a.caminho} (${i + 1}/${partes}) — ${Math.round(bytes / 1048576)} MB já enviados…`);
+        const env = await cifrarBytes(buf.subarray(i * PEDACO_BANCO, (i + 1) * PEDACO_BANCO), chave);
+        env.arquivo = a.caminho; env.parte = i + 1; env.partes = partes; env.lote = lote; env.tamanho = buf.length;
+        await this.api(cfg, null, { acao: 'enviar', tipo: 'banco', nome: `${lote}-${String(enviados).padStart(3, '0')}`, conteudo: JSON.stringify(env) });
+        enviados++;
+      }
+      bytes += buf.length;
+    }
+    return { enviados, arquivos: arquivos.length, mensagem: `${arquivos.length} arquivo(s), ${Math.round(bytes / 1048576)} MB, em ${enviados} pedaço(s) cifrado(s) — lote ${lote}.` };
+  },
+
   async _mapas() {
     const mapa = {};
     try {
@@ -290,6 +323,8 @@ async function montarAnaliseNoturna() {
     saidaCifrada,
     el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-primario', onclick: e => rodar(p => iaLote.enviarPendencias(p), e.target) }, '📤 Enviar pendências para análise'),
-      el('button', { class: 'botao-secundario', onclick: e => rodar(p => iaLote.buscarRespostas(p), e.target) }, '📥 Buscar respostas')),
+      el('button', { class: 'botao-secundario', onclick: e => rodar(p => iaLote.buscarRespostas(p), e.target) }, '📥 Buscar respostas'),
+      el('button', { class: 'botao-secundario', title: 'Manda os Excel do banco, o arquivo morto e as análises da IA, cifrados, para o servidor de teste do consultório (pode levar vários minutos)',
+        onclick: e => { if (confirm('Enviar o banco inteiro (Excel + arquivo morto + análises), cifrado, para o consultório? Pode levar vários minutos; deixe esta aba aberta.')) rodar(p => iaLote.enviarBanco(p), e.target); } }, '📦 Enviar banco para o consultório')),
     status, resultado);
 }

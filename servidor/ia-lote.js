@@ -111,6 +111,7 @@ async function rodarUmaVez() {
     log(`pacote ${arq.nome}`);
     let pacote;
     const envelope = JSON.parse(await api({ acao: 'baixar', id: arq.id }));
+    if (envelope.arquivo) { log('  é pedaço de banco (receber-banco.js), não pacote — pulado'); continue; }
     /* a frase pode ter sido definida no app ("Definir senha do lote" → chave derivada) ou ser a
        própria chave de 44 caracteres de "Gerar / mostrar chave": tenta as duas */
     let chaveUsada = null;

@@ -18,7 +18,7 @@
  *    servidor do consultório (servidor/ia-lote.js).
  *
  * API (sempre com segredo):
- *   POST {segredo, acao:'enviar', tipo:'pendentes'|'respostas', nome, conteudo}  → grava arquivo
+ *   POST {segredo, acao:'enviar', tipo:'pendentes'|'respostas'|'banco', nome, conteudo}  → grava arquivo (banco = Excel cifrado em pedaços)
  *   GET  ?segredo=&acao=listar&tipo=pendentes|respostas                          → [{id, nome, em}]
  *   GET  ?segredo=&acao=baixar&id=                                               → conteúdo
  *   POST {segredo, acao:'apagar', id}                                            → apaga
@@ -34,7 +34,8 @@ function _pasta() {
 function _json(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function _erro(msg) { return _json({ ok: false, erro: String(msg) }); }
 function _autorizado(segredo) { var s = _prop('SEGREDO'); return s && segredo === s; }
-function _prefixo(tipo) { return tipo === 'respostas' ? 'ia-respostas-' : 'ia-pendentes-'; }
+function _prefixo(tipo) { return tipo === 'respostas' ? 'ia-respostas-' : tipo === 'banco' ? 'ia-banco-' : 'ia-pendentes-'; }
+function _tipo(t) { return t === 'respostas' || t === 'banco' ? t : 'pendentes'; }
 
 function _listar(tipo) {
   var saida = [], it = _pasta().getFiles(), pref = _prefixo(tipo);
@@ -51,7 +52,7 @@ function doGet(e) {
     var p = (e && e.parameter) || {};
     if (!_autorizado(p.segredo)) return _erro('segredo inválido');
     if (p.acao === 'ping') return _json({ ok: true, pasta: _pasta().getName(), pendentes: _listar('pendentes').length, respostas: _listar('respostas').length });
-    if (p.acao === 'listar') return _json({ ok: true, arquivos: _listar(p.tipo === 'respostas' ? 'respostas' : 'pendentes') });
+    if (p.acao === 'listar') return _json({ ok: true, arquivos: _listar(_tipo(p.tipo)) });
     if (p.acao === 'baixar') {
       var f = DriveApp.getFileById(String(p.id));
       if (f.getParents().next().getId() !== _pasta().getId()) return _erro('arquivo fora da pasta');
@@ -67,14 +68,14 @@ function doPost(e) {
     try { corpo = JSON.parse(e.postData.contents); } catch (x) { return _erro('corpo não é JSON'); }
     if (!_autorizado(corpo.segredo)) return _erro('segredo inválido');
     if (corpo.acao === 'enviar') {
-      var tipo = corpo.tipo === 'respostas' ? 'respostas' : 'pendentes';
+      var tipo = _tipo(corpo.tipo);
       var nome = _prefixo(tipo) + String(corpo.nome || Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd-HHmm')).replace(/[^0-9A-Za-z._-]/g, '') + '.json';
       /* o conteúdo é o envelope cifrado {v, iv, dados}: o script não sabe abrir e não tenta */
       var conteudo = String(corpo.conteudo || '');
       if (conteudo.indexOf('"dados"') < 0 || conteudo.indexOf('"iv"') < 0) return _erro('conteúdo não é um envelope cifrado');
       var f = _pasta().createFile(nome, conteudo, 'application/json');
       var email = _prop('EMAIL_AVISO');
-      if (email) MailApp.sendEmail(email, 'CCIH · ' + (tipo === 'respostas' ? 'respostas da IA prontas' : 'pendências enviadas para análise'), nome + ' (' + Math.round(conteudo.length / 1024) + ' KB)');
+      if (email && tipo !== 'banco') MailApp.sendEmail(email, 'CCIH · ' + (tipo === 'respostas' ? 'respostas da IA prontas' : 'pendências enviadas para análise'), nome + ' (' + Math.round(conteudo.length / 1024) + ' KB)');
       return _json({ ok: true, id: f.getId(), nome: nome });
     }
     if (corpo.acao === 'apagar') {

@@ -13,6 +13,7 @@ Contrato pensado para o aplicativo trocar a camada de dados sem mudar as telas:
 
 Uso:  servidor/.venv/bin/uvicorn app:app --app-dir servidor --host 127.0.0.1 --port 8090
 """
+import re
 import json
 import sqlite3
 import time
@@ -471,3 +472,67 @@ async def gravar_lote(request: Request):
     os.chmod(tmp, 0o600)
     tmp.replace(ARQ_LOTE_ENV)
     return _pagina_lote("<p class='msg'>Gravado. O serviço noturno usa estes valores na próxima rodada.</p>")
+
+
+# ---- Receber o banco do hospital pelo túnel Tailscale (04/12/2026): página /banco com um
+# seletor de PASTA; o navegador manda os .xlsx dos esquemas, arquivo/*.xlsx e ia/*.json, um a um,
+# por PUT, para dados/recebido-<lote>/. Depois: importar.py --pasta dados/recebido-<lote>.
+PAGINA_BANCO = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Enviar banco — consultório</title><style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1f2933}
+button{padding:10px 18px;font-size:16px}.suave{color:#666;font-size:0.9em}#log{white-space:pre-wrap;font-family:monospace;font-size:0.85em;background:#f3f5f7;padding:10px;border-radius:6px;max-height:360px;overflow:auto}
+progress{width:100%}</style>
+<h2>Enviar o banco para o servidor de teste</h2>
+<p class=suave>Escolha a <b>pasta de dados</b> do aplicativo (a que tem os .xlsx). Vão só os Excel do banco, a pasta arquivo/ e ia/*.json; importados, backups e dossiês ficam de fora. Tudo pelo túnel Tailscale, direto para este computador.</p>
+<input type=file id=pasta webkitdirectory directory multiple>
+<p><button id=enviar disabled>Enviar</button> <span id=resumo class=suave></span></p>
+<progress id=barra value=0 max=100 style="display:none"></progress>
+<div id=log></div>
+<script>
+const $ = id => document.getElementById(id);
+let arquivos = [];
+$('pasta').onchange = () => {
+  arquivos = [...$('pasta').files].filter(f => {
+    const rel = f.webkitRelativePath.split('/').slice(1).join('/');
+    return (/^[^/]+\\.xlsx$/i.test(rel) && !/^~\\$/.test(rel)) || /^arquivo\\/[^/]+\\.xlsx$/i.test(rel) || /^ia\\/[^/]+\\.json$/i.test(rel);
+  }).map(f => ({ f, rel: f.webkitRelativePath.split('/').slice(1).join('/') }));
+  const mb = Math.round(arquivos.reduce((s, a) => s + a.f.size, 0) / 1048576);
+  $('resumo').textContent = arquivos.length ? `${arquivos.length} arquivo(s), ${mb} MB` : 'nenhum .xlsx na pasta escolhida';
+  $('enviar').disabled = !arquivos.length;
+};
+$('enviar').onclick = async () => {
+  $('enviar').disabled = true; $('barra').style.display = ''; $('log').textContent = '';
+  const lote = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').slice(0, 12);
+  let feito = 0, bytes = 0;
+  const total = arquivos.reduce((s, a) => s + a.f.size, 0);
+  for (const a of arquivos) {
+    try {
+      const r = await fetch('/banco/' + encodeURIComponent(lote) + '/' + a.rel.split('/').map(encodeURIComponent).join('/'), { method: 'PUT', body: a.f });
+      const j = await r.json();
+      $('log').textContent += (j.ok ? '✓ ' : '✗ ') + a.rel + ' (' + Math.round(a.f.size / 1048576) + ' MB)' + (j.ok ? '' : ' ' + JSON.stringify(j)) + '\\n';
+    } catch (e) { $('log').textContent += '✗ ' + a.rel + ': ' + e.message + '\\n'; }
+    feito++; bytes += a.f.size; $('barra').value = Math.round(100 * bytes / total);
+  }
+  $('log').textContent += '\\nConcluído: lote ' + lote + ' — avise o consultório.';
+};
+</script></html>"""
+
+
+@app.get("/banco", response_class=HTMLResponse)
+def pagina_banco():
+    return PAGINA_BANCO
+
+
+@app.put("/banco/{lote}/{rel:path}")
+async def receber_banco(lote: str, rel: str, request: Request):
+    if not re.fullmatch(r"[0-9]{12}", lote) or ".." in rel or rel.startswith("/"):
+        raise HTTPException(400, "lote ou caminho inválido")
+    if not re.fullmatch(r"(?:[^/]+\.xlsx|arquivo/[^/]+\.xlsx|ia/[^/]+\.json)", rel, re.I):
+        raise HTTPException(400, "só .xlsx do banco, arquivo/*.xlsx e ia/*.json")
+    destino = AQUI / "dados" / ("recebido-" + lote) / rel
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(destino.name + ".gravando")
+    with open(tmp, "wb") as saida:
+        async for pedaco in request.stream():
+            saida.write(pedaco)
+    tmp.replace(destino)
+    return {"ok": True, "tamanho": destino.stat().st_size}

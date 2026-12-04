@@ -2943,6 +2943,16 @@ console.log('\n== 47. Relatórios padrão: escopo, período, denominadores hones
   verificar('ATB: curso de 12 dias conta como prolongado', String(aItens['Cursos prolongados (10+ dias)']).startsWith('1 '));
   verificar('ATB: avaliações do período com % de corretas', String(aItens['Avaliadas como "Correto"']).startsWith('1 (50%)'));
 
+  /* leitor do NINDINET: datas como Date/ISO/texto e códigos do SINAN que não são o CID da doença */
+  { const notif = require(path.join(__dirname, '..', 'js', 'notificaveis.js'));
+    const cab = ['NU_NOTIFIC', 'ID_AGRAVO', 'DT_NOTIFIC', 'DT_SIN_PRI', 'NM_PACIENT', 'DT_NASC', 'CS_SEXO', 'ID_UNIDADE', 'CLASSI_FIN', 'EVOLUCAO'];
+    const r = notif.lerNotificacoesSinan([cab,
+      ['100', 'Y96', new Date('2026-09-18T03:00:00.000Z'), '2026-09-18T03:00:00.000Z', 'X', '9/1/60', 'M', '2491710', '', ''],
+      ['101', 'A169', '18/09/2026', '', 'Y', '', 'F', '2491710', '', ''],
+      ['102', 'Z209', '9/18/26', '', 'Z', '', 'F', '2491710', '', '']]);
+    verificar('NINDINET: Date, ISO, dd/mm/aaaa e m/d/yy viram ISO; Y96 = acidente de trabalho, A169 = tuberculose, Z209 = material biológico',
+      r.linhas[0].DataNotificacao === '2026-09-18' && r.linhas[0].DataSintomas === '2026-09-18' && r.linhas[0].Nascimento === '1960-09-01' && r.linhas[1].DataNotificacao === '2026-09-18' && r.linhas[2].DataNotificacao === '2026-09-18'
+      && /Acidente de trabalho grave/.test(r.linhas[0].Agravo) && r.linhas[1].Agravo === 'Tuberculose' && /material biol/.test(r.linhas[2].Agravo), JSON.stringify(r.linhas.map(l => [l.DataNotificacao, l.Nascimento, l.Agravo]))); }
   /* doenças de notificação compulsória (04/12/2026) */
   const bancosNotif = { ...bancos, sinan: { notificacoes: [
     { ID_Notificacao: 'SIN-1', NumeroSinan: '1', Prontuario: 'P1', Agravo: 'Tuberculose', CID: 'A15', Prazo: 'semanal', DataNotificacao: '2026-08-05', DataSintomas: '2026-07-20', Unidade: 'HNSC', Classificacao: 'Confirmado', Evolucao: '' },

@@ -396,7 +396,8 @@ async function processarArquivo(arquivo, codificacao, opcoesAba) {
     if (/\.dbf$/i.test(arquivo.name) && !imp.forcarPlanilhaComum) {
       const wbSin = XLSX.read(imp.buffer, { type: 'array' });
       for (const n of wbSin.SheetNames) {
-        const matriz = XLSX.utils.sheet_to_json(wbSin.Sheets[n], { header: 1, raw: false, defval: '' });
+        /* raw: true — as datas do .dbf chegam como Date (com raw:false viravam texto m/d/yy ambíguo) */
+        const matriz = XLSX.utils.sheet_to_json(wbSin.Sheets[n], { header: 1, raw: true, defval: '' });
         const sinan = lerNotificacoesSinan(matriz);
         if (sinan.reconhecido && sinan.linhas.length) { await telaNotificacoesSinan(arquivo, sinan); return; }
       }
@@ -1041,7 +1042,22 @@ async function telaNotificacoesSinan(arquivo, leitura) {
             const existentes = new Set(bSin.notificacoes.map(n => String(n.NumeroSinan)));
             const gerar = proximoID(bSin.notificacoes, 'ID_Notificacao', 'SIN');
             let novas = 0, identificadas = 0;
+            /* notificação já importada: completa o que estava vazio (datas, agravo mapeado, classificação,
+               evolução) — reimportar o mesmo export corrige o banco sem duplicar (04/12/2026) */
+            const porNumero = new Map(bSin.notificacoes.map(x => [String(x.NumeroSinan), x]));
+            let completadas = 0;
             for (const n of leitura.linhas) {
+              const ja = n.NumeroSinan ? porNumero.get(String(n.NumeroSinan)) : null;
+              if (ja) {
+                let mudou = false;
+                for (const [k, v] of [['DataNotificacao', n.DataNotificacao], ['DataSintomas', n.DataSintomas], ['Classificacao', n.Classificacao], ['Evolucao', n.Evolucao], ['Prazo', n.Prazo]]) {
+                  if (v && !String(ja[k] || '').trim()) { ja[k] = v; mudou = true; }
+                }
+                if (n.Agravo && !/^CID /.test(n.Agravo) && /^CID /.test(String(ja.Agravo || ''))) { ja.Agravo = n.Agravo; mudou = true; }
+                if (!String(ja.Prontuario || '').trim()) { const p2 = normalizarProntuario(resolver(n.NomePaciente, n.Nascimento)); if (p2) { ja.Prontuario = p2; ja.Identificado = 'sim'; identificadas++; mudou = true; } }
+                if (mudou) completadas++;
+                continue;
+              }
               if (n.NumeroSinan && existentes.has(String(n.NumeroSinan))) continue;
               if (n.NumeroSinan) existentes.add(String(n.NumeroSinan));
               const pront = normalizarProntuario(resolver(n.NomePaciente, n.Nascimento));
@@ -1052,13 +1068,13 @@ async function telaNotificacoesSinan(arquivo, leitura) {
                 Identificado: pront ? 'sim' : 'nao', NotificadoPor: '', CriadoPor: app.usuario, CriadoEm: agora });
               novas++;
             }
-            if (novas) await gravarBanco('sinan', bSin);
-            return { novas, identificadas };
+            if (novas || completadas) await gravarBanco('sinan', bSin);
+            return { novas, identificadas, completadas };
           });
           await arquivarOriginal(arquivo, 'sinan_nindinet', 'sinan', r.novas);
           imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
             el('h2', {}, 'Importado'),
-            el('p', {}, `${fmtInt(r.novas)} notificação(ões) nova(s); ${fmtInt(r.identificadas)} ligada(s) a um paciente do cadastro.`),
+            el('p', {}, `${fmtInt(r.novas)} notificação(ões) nova(s); ${fmtInt(r.identificadas)} ligada(s) a um paciente do cadastro${r.completadas ? `; ${fmtInt(r.completadas)} já importada(s) completada(s) (datas/agravo)` : ''}.`),
             el('p', { class: 'texto-suave' }, 'As não identificadas ficam contabilizadas pelo agravo, sem nome. O cruzamento com os internados aparece na aba Notificáveis.')));
         } catch (e) {
           imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message));

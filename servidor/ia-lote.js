@@ -24,9 +24,10 @@ const envArq = path.join(__dirname, 'dados', 'ia-lote.env');
 if (fs.existsSync(envArq)) for (const l of fs.readFileSync(envArq, 'utf-8').split('\n')) {
   const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
 }
-const URL = process.env.IA_LOTE_URL || '', SEGREDO = process.env.IA_LOTE_SEGREDO || '', CHAVE = process.env.IA_LOTE_CHAVE || '';
+const URL = process.env.IA_LOTE_URL || '', SEGREDO = process.env.IA_LOTE_SEGREDO || '';
+let CHAVE = process.env.IA_LOTE_CHAVE || '';   /* ou IA_LOTE_SENHA: a mesma frase definida no app (chave derivada) */
 const MODELO = process.env.IA_LOTE_MODELO || 'qwen3.5:9b', HORA = process.env.IA_LOTE_HORA || '02:00', OLLAMA = process.env.OLLAMA || 'http://127.0.0.1:11434';
-if (!URL || !SEGREDO || !CHAVE) { console.error('Configure IA_LOTE_URL, IA_LOTE_SEGREDO e IA_LOTE_CHAVE (ambiente ou servidor/dados/ia-lote.env).'); process.exit(2); }
+if (!URL || !SEGREDO || (!CHAVE && !process.env.IA_LOTE_SENHA)) { console.error('Configure IA_LOTE_URL, IA_LOTE_SEGREDO e IA_LOTE_CHAVE ou IA_LOTE_SENHA (ambiente ou servidor/dados/ia-lote.env).'); process.exit(2); }
 
 /* módulos puros do aplicativo (sem banco, sem Excel) */
 const leitura = require(path.join(raiz, 'js', 'leitura.js'));
@@ -126,6 +127,7 @@ async function rodarUmaVez() {
 }
 
 (async () => {
+  if (!CHAVE) CHAVE = await lote.chaveDeSenha(process.env.IA_LOTE_SENHA);
   if (!process.argv.includes('--vigiar')) { await rodarUmaVez(); return; }
   log(`vigiando; roda todo dia às ${HORA}`);
   for (;;) {

@@ -7392,6 +7392,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && await lote.decifrarLote(env, lote.gerarChaveLote()).then(() => false, () => true));
     const f2 = lote.fatosDoLote(volta.casos[0].fatos);
     verificar('no destino, o antibiograma volta a ser Map', f2.culturas[0].antibiograma instanceof Map && f2.culturas[0].antibiograma.get('ceftriaxona') === 'R');
+    const k1 = await lote.chaveDeSenha('quatro palavras bem simples'), k2 = await lote.chaveDeSenha('quatro palavras bem simples '), k3 = await lote.chaveDeSenha('outra frase');
+    verificar('chave por senha: mesma frase (espaços nas pontas ignorados) → mesma chave de 32 bytes; frase diferente → outra', k1 === k2 && k1 !== k3 && Buffer.from(k1, 'base64').length === 32 && (await lote.decifrarLote(await lote.cifrarLote({ x: 1 }, k1), k2)).x === 1);
     const par = await lote.gerarParConsultorio();
     const cifradaRSA = await lote.cifrarChaveParaConsultorio(chave, par.publica);
     verificar('chave do lote cifrada com a pública do consultório abre com a privada; o texto cifrado não contém a chave', await lote.abrirChaveNoConsultorio(cifradaRSA, par.privada) === chave && !cifradaRSA.includes(chave.slice(0, 10)));

@@ -106,6 +106,15 @@ function conferirPacoteLimpo(pacote) {
   return problemas;
 }
 
+/* Chave derivada de uma SENHA (03/12/2026, pedido da CCIH: mais simples que transportar a chave):
+   PBKDF2-SHA256, 200.000 iterações, sal fixo da instalação. A mesma frase nos dois lados dá a
+   mesma chave; trocar a frase troca a chave. */
+async function chaveDeSenha(senha, sal) {
+  const material = await _subtle().importKey('raw', new TextEncoder().encode(String(senha).trim()), 'PBKDF2', false, ['deriveBits']);
+  const bits = await _subtle().deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(sal || 'ccih-analise-noturna'), iterations: 200000, hash: 'SHA-256' }, material, 256);
+  return _b64(new Uint8Array(bits));
+}
+
 /* ---- Levar a chave do lote ao consultório sem canal seguro (03/12/2026) ----
    O consultório gera um par RSA-OAEP e publica a chave PÚBLICA (pode ir por qualquer canal). No
    hospital, o app cifra a chave AES do lote com ela; o resultado (base64) pode viajar pelo chat ou
@@ -132,5 +141,5 @@ function respostaDoLote(codigo, tipo, relatorio) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
+  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, chaveDeSenha, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
 }

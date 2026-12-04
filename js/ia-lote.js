@@ -106,6 +106,24 @@ function conferirPacoteLimpo(pacote) {
   return problemas;
 }
 
+/* ---- Levar a chave do lote ao consultório sem canal seguro (03/12/2026) ----
+   O consultório gera um par RSA-OAEP e publica a chave PÚBLICA (pode ir por qualquer canal). No
+   hospital, o app cifra a chave AES do lote com ela; o resultado (base64) pode viajar pelo chat ou
+   e-mail — só a chave privada do consultório abre. */
+async function cifrarChaveParaConsultorio(chaveLoteBase64, publicaSpkiBase64) {
+  const pub = await _subtle().importKey('spki', _deB64(publicaSpkiBase64), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
+  const cifrada = new Uint8Array(await _subtle().encrypt({ name: 'RSA-OAEP' }, pub, new TextEncoder().encode(String(chaveLoteBase64).trim())));
+  return _b64(cifrada);
+}
+async function gerarParConsultorio() {
+  const par = await _subtle().generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+  return { publica: _b64(new Uint8Array(await _subtle().exportKey('spki', par.publicKey))), privada: _b64(new Uint8Array(await _subtle().exportKey('pkcs8', par.privateKey))) };
+}
+async function abrirChaveNoConsultorio(cifradaBase64, privadaPkcs8Base64) {
+  const priv = await _subtle().importKey('pkcs8', _deB64(privadaPkcs8Base64), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+  return new TextDecoder().decode(await _subtle().decrypt({ name: 'RSA-OAEP' }, priv, _deB64(cifradaBase64)));
+}
+
 /* Resposta do consultório para um caso: o relatório do fluxograma (decisão, caminho, perguntas
    feitas) — sem o texto da janela. */
 function respostaDoLote(codigo, tipo, relatorio) {
@@ -114,5 +132,5 @@ function respostaDoLote(codigo, tipo, relatorio) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS };
+  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
 }

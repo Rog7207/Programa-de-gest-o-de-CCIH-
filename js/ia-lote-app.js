@@ -229,6 +229,17 @@ async function montarAnaliseNoturna() {
   const chaveInfo = el('span', { class: 'texto-suave' });
   iaLote.chave(false).then(c => { chaveInfo.textContent = c ? 'chave de cifra: gerada (ia/chave.txt na pasta de dados)' : 'chave de cifra: ainda não gerada'; }).catch(() => { chaveInfo.textContent = 'chave: pasta de dados indisponível'; });
   const mostrarChave = el('p', { class: 'texto-suave', style: 'word-break:break-all;display:none' });
+  /* chave do lote cifrada com a chave pública do consultório: pode ir por chat/e-mail */
+  const iPublica = el('input', { type: 'text', placeholder: 'chave pública do consultório (base64)', style: 'min-width:420px' });
+  const saidaCifrada = el('textarea', { readonly: true, rows: 3, style: 'width:100%;display:none;font-family:monospace;font-size:0.8em' });
+  const cifrarParaConsultorio = async () => {
+    try {
+      const c = await iaLote.chave(true);
+      saidaCifrada.value = await cifrarChaveParaConsultorio(c, iPublica.value.trim());
+      saidaCifrada.style.display = ''; saidaCifrada.select();
+      chaveInfo.textContent = 'chave cifrada para o consultório — copie o texto abaixo e envie (só a chave privada do consultório abre)';
+    } catch (e) { chaveInfo.textContent = 'Erro ao cifrar: ' + e.message + ' (a chave pública está completa?)'; }
+  };
   const salvar = async () => { await iaLote.gravarMeta({ ia_lote_url: iUrl.value.trim(), ia_lote_segredo: iSeg.value.trim() }); status.className = 'texto-suave'; status.textContent = iaLoteConfigurada(await iaLote.config()) ? 'Salvo no config.xlsx.' : 'Salvo, mas incompleto: a URL precisa terminar em /exec e o segredo não pode ficar vazio.'; };
   const resultado = el('p', { class: 'texto-suave' });
   const rodar = async (fn, botao) => { botao.disabled = true; resultado.className = 'texto-suave'; try { const r = await fn(t => { resultado.textContent = t; }); resultado.textContent = r.mensagem; } catch (e) { resultado.className = 'aviso-erro-texto'; resultado.textContent = e.message; } botao.disabled = false; };
@@ -247,6 +258,8 @@ async function montarAnaliseNoturna() {
       el('button', { class: 'botao-secundario', onclick: async e => { try { const c = await iaLote.chave(true); chaveInfo.textContent = 'chave de cifra: gerada (ia/chave.txt)'; mostrarChave.style.display = ''; mostrarChave.textContent = 'Chave (copie para o consultório, IA_LOTE_CHAVE): ' + c; } catch (err) { chaveInfo.textContent = 'Erro: ' + err.message; } } }, 'Gerar / mostrar chave'),
       chaveInfo),
     mostrarChave,
+    el('div', { class: 'linha-botoes' }, iPublica, el('button', { class: 'botao-secundario', onclick: cifrarParaConsultorio }, '🔐 Cifrar a chave para o consultório')),
+    saidaCifrada,
     el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-primario', onclick: e => rodar(p => iaLote.enviarPendencias(p), e.target) }, '📤 Enviar pendências para análise'),
       el('button', { class: 'botao-secundario', onclick: e => rodar(p => iaLote.buscarRespostas(p), e.target) }, '📥 Buscar respostas')),

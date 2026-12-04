@@ -989,11 +989,13 @@ function prepararVisitaUTI(bancos, setor, hoje) {
       }
     }
     const vitaisUnicos = [...new Map(vitais.map(v => [v.sinal + '|' + v.data, v])).values()];
-    const prescricoes = juntar(prescPorAtd.get(atd), prescPorPron.get(pron))
-      .filter(p => p.Antibiotico && String(p.DataInicio || '').slice(0, 10) <= dia && prescricaoAtiva(p, dia)
-        && !(String(p.DataSuspensao || '').trim() && String(p.DataSuspensao).slice(0, 10) < dia));
-    const antibioticos = [...new Map(prescricoes.map(p => [normalizarTexto(p.Antibiotico), p])).values()]
-      .map(p => { const d = diasDesde(p.DataInicio); return p.Antibiotico + (d === null ? '' : ` D${d + 1}`); });
+    /* Antibióticos EM USO no dia: pelos cursos (fim efetivo = suspensão ou corte pelo relatório
+       diário de prescrições), não pelo fim PREVISTO do 2362 — senão um esquema suspenso há dias
+       continuava na lista da visita (achado da CCIH na UTI, 04/12/2026). */
+    const cursosHoje = (typeof cursosDeAntibiotico === 'function' ? cursosDeAntibiotico(juntar(prescPorAtd.get(atd), prescPorPron.get(pron)), dia) : [])
+      .filter(c => String(c.inicio) <= dia && String(c.fim) >= dia);
+    const antibioticos = [...new Map(cursosHoje.map(c => [normalizarTexto(c.Antibiotico), c])).values()]
+      .map(c => { const d = diasDesde(c.inicio, dia); return c.Antibiotico + (d === null ? '' : ` D${d + 1}`); });
     const dispositivos = (dispPorPron.get(pron) || [])
       .filter(d => !String(d.DataRetirada || '').trim() && String(d.DataInstalacao || '').slice(0, 10) <= dia)
       .map(d => { const n = diasDesde(d.DataInstalacao); return (d.Categoria || d.Dispositivo || 'dispositivo') + (n === null ? '' : ` ${n} d`); });

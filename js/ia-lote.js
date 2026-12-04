@@ -45,6 +45,20 @@ async function decifrarLote(envelope, chaveBase64) {
   return JSON.parse(new TextDecoder().decode(aberto));
 }
 
+/* Bytes (um pedaço de arquivo) → { iv, dados } e volta — para levar o banco ao consultório pela
+   mesma caixa de correio, cifrado com a mesma chave (04/12/2026). */
+async function cifrarBytes(bytes, chaveBase64) {
+  const chave = await _chave(chaveBase64, 'encrypt');
+  const iv = _randomBytes(12);
+  const cifrado = new Uint8Array(await _subtle().encrypt({ name: 'AES-GCM', iv }, chave, bytes));
+  return { v: IA_LOTE_VERSAO, iv: _b64(iv), dados: _b64(cifrado) };
+}
+async function decifrarBytes(envelope, chaveBase64) {
+  const chave = await _chave(chaveBase64, 'decrypt');
+  return new Uint8Array(await _subtle().decrypt({ name: 'AES-GCM', iv: _deB64(envelope.iv) }, chave, _deB64(envelope.dados)));
+}
+const PEDACO_BANCO = 12 * 1024 * 1024;   /* 12 MB por POST (base64 +33% fica abaixo do limite do Apps Script) */
+
 /* Código opaco do caso: SHA-256 de (sal da instalação + ID). O consultório só vê o código; o
    hospital religa porque guarda o mapa código → ID no próprio pacote local (nunca enviado). */
 async function codigoDoCaso(sal, id) {
@@ -141,5 +155,5 @@ function respostaDoLote(codigo, tipo, relatorio) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, chaveDeSenha, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
+  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, chaveDeSenha, cifrarBytes, decifrarBytes, PEDACO_BANCO, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
 }

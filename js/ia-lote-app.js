@@ -24,6 +24,14 @@ const iaLote = {
   async config() { try { return configIALote((await lerBanco('config')).meta || []); } catch (e) { return configIALote([]); } },
   async gravarMeta(valores) { return sincronizacaoGoogle.gravarMeta(valores); },
 
+  /* chave derivada de uma senha escolhida pela CCIH: grava ia/chave.txt (substitui a anterior) */
+  async definirSenha(senha) {
+    if (String(senha || '').trim().length < 8) throw new Error('Use uma frase com pelo menos 8 caracteres.');
+    const nova = await chaveDeSenha(senha);
+    const dir = await pasta.subpasta('ia');
+    const w = await (await dir.getFileHandle('chave.txt', { create: true })).createWritable(); await w.write(nova); await w.close();
+    return nova;
+  },
   /* chave em ia/chave.txt; cria se não existir */
   async chave(criar) {
     const dir = await pasta.subpasta('ia');
@@ -258,7 +266,15 @@ async function montarAnaliseNoturna() {
       el('button', { class: 'botao-secundario', onclick: async e => { try { const c = await iaLote.chave(true); chaveInfo.textContent = 'chave de cifra: gerada (ia/chave.txt)'; mostrarChave.style.display = ''; mostrarChave.textContent = 'Chave (copie para o consultório, IA_LOTE_CHAVE): ' + c; } catch (err) { chaveInfo.textContent = 'Erro: ' + err.message; } } }, 'Gerar / mostrar chave'),
       chaveInfo),
     mostrarChave,
-    el('div', { class: 'linha-botoes' }, iPublica, el('button', { class: 'botao-secundario', onclick: cifrarParaConsultorio }, '🔐 Cifrar a chave para o consultório')),
+    el('div', { class: 'linha-botoes' },
+      el('button', { class: 'botao-primario', onclick: async () => {
+        const senha = prompt('Senha da análise noturna (uma frase; a MESMA será colocada no consultório). Trocar a frase troca a chave.');
+        if (senha === null) return;
+        try { await iaLote.definirSenha(senha); chaveInfo.textContent = 'chave definida pela senha (ia/chave.txt) — informe a mesma frase ao consultório'; mostrarChave.style.display = 'none'; }
+        catch (e) { chaveInfo.textContent = 'Erro: ' + e.message; }
+      } }, '🔑 Definir senha do lote'),
+      el('details', { style: 'margin-left:8px' }, el('summary', { class: 'texto-suave' }, 'alternativa: cifrar a chave com a chave pública do consultório'),
+        el('div', { class: 'linha-botoes' }, iPublica, el('button', { class: 'botao-secundario', onclick: cifrarParaConsultorio }, '🔐 Cifrar a chave para o consultório')))),
     saidaCifrada,
     el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-primario', onclick: e => rodar(p => iaLote.enviarPendencias(p), e.target) }, '📤 Enviar pendências para análise'),

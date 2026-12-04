@@ -120,7 +120,8 @@ function entradaISCSemInternacao(bancos, caso) {
   const partes = [];
   if (cirVig && cirVig.obs) partes.push(`D${diasDet} — Vigilância pós-alta (contato telefônico): ${cirVig.obs.replace(/\s+/g, ' ')}`);
   /* a nota da notificação (diário do caso), sem os registros de segunda análise (julgamento) */
-  const diario = String(caso.Observacoes || '').split(/(?=\[\d{4}-\d{2}-\d{2})/).map(x => x.trim()).filter(x => x && !/segunda an[aá]lise/i.test(x));
+  const diario = String(caso.Observacoes || '').split(/(?=\[\d{4}-\d{2}-\d{2})/).map(x => x.trim()).filter(x => x && !/segunda an[aá]lise/i.test(x))
+    .map(x => x.replace(/^\[[^\]]*\]\s*/, ''));   /* sem o carimbo "[data hora — quem]" (nome de quem anotou) */
   if (diario.length) partes.push(`D${diasDet} — Notificação: ${diario.join(' ').replace(/\s+/g, ' ')}`);
   return { fatos: { faixa: 'adulto', faixaFonte: 'presumida (sem internação no censo)', cirurgiaNoPrazo: !!noPrazo, cirurgiaDescricao: noPrazo ? `${noPrazo.procedimento} em ${noPrazo.data.split('-').reverse().join('/')}` : '',
     diaCultura: diasDet, diaEvento: diasDet, infeccaoAnterior: anteriores[0] || null, topografiaAtual: caso.Topografia, culturaAsseptica: null, culturaAssepticaTexto: '' },

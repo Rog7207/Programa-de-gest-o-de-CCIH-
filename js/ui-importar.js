@@ -762,6 +762,9 @@ async function telaFotoInternados(arquivo, leitura) {
             const rec = reconciliarPassagens(bDen.passagem_setor || [], bPac.internacoes || []);
             bDen.passagem_setor = rec.passagens;
             resultado.reconciliacao = rec;
+            /* altas e datas de internação inferidas pelas passagens (05/12/2026) */
+            const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
+            bPac.internacoes = ri.internacoes; resultado.reconciliacaoInternacoes = ri;
             await gravarBanco('pacientes', bPac);
             await gravarBanco('denominadores', bDen);
             return resultado;
@@ -971,6 +974,10 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const rec = reconciliarPassagens(bDen.passagem_setor, bPac.internacoes || []);
             bDen.passagem_setor = rec.passagens;
             const mudouPassagens = saidasAtualizadas + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
+            /* altas e datas de internação inferidas pelas passagens (05/12/2026) */
+            const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
+            bPac.internacoes = ri.internacoes;
+            const mudouInternacoes = ri.dataInternacaoCorrigida + ri.altasAdiadas + ri.altasPorSaida + ri.altasPorAusencia;
             const atuais = new Map((bPac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
             let nomes = 0;
             for (const [pront, nome] of nomePorPront) {
@@ -980,13 +987,14 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
               else if (prontInternacao.has(pront)) { const n = { Prontuario: pront, Nome: nome, CriadoPor: app.usuario, CriadoEm: agora }; bPac.pacientes.push(n); atuais.set(pront, n); nomes++; }
             }
             if (novos || mudouPassagens) await gravarBanco('denominadores', bDen);
-            if (nomes) await gravarBanco('pacientes', bPac);
-            return { novos, nomes, rec, saidasAtualizadas };
+            if (nomes || mudouInternacoes) await gravarBanco('pacientes', bPac);
+            return { novos, nomes, rec, saidasAtualizadas, ri };
           });
           await arquivarOriginal(arquivo, 'movimentacao_2536', 'movimentacao', r.novos);
           imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
             el('h2', {}, 'Importado'),
             el('p', {}, `${fmtInt(r.novos)} passagem(ns) de internação nova(s); ${fmtInt(r.saidasAtualizadas)} saída(s) preenchida(s) em passagens que estavam abertas; ${fmtInt(r.nomes)} nome(s) completados.`),
+            r.ri && (r.ri.altasPorSaida + r.ri.altasPorAusencia + r.ri.altasAdiadas + r.ri.dataInternacaoCorrigida) ? el('p', { class: 'texto-suave' }, `Internações: ${fmtInt(r.ri.altasPorSaida + r.ri.altasPorAusencia)} alta(s) inferida(s) pelas passagens, ${fmtInt(r.ri.altasAdiadas)} adiada(s), ${fmtInt(r.ri.dataInternacaoCorrigida)} data(s) de internação recuada(s).`) : null,
             el('p', {}, `Conferência com a foto diária: ${fmtInt(r.rec.cobertasPelo2536)} passagem(ns) da foto já cobertas por este relatório retiradas; `
               + `${fmtInt(r.rec.fechadasPorPosterior + r.rec.fechadasPorAlta)} abertas esquecidas fechadas; ${fmtInt(r.rec.invalidas + r.rec.repetidas)} inválidas/repetidas retiradas.`),
             el('p', { class: 'texto-suave' }, 'As taxas por setor passam a usar estes pacientes-dia quando o censo NISS não cobrir o período.')));

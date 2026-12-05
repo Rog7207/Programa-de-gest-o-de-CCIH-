@@ -2216,6 +2216,89 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
   return r;
 }
 
+/* ---- Reconciliação das INTERNAÇÕES pelas passagens (05/12/2026) ----
+   Achado na auditoria do banco de 04/12/2026: 1.991 de 2.396 internações "abertas" não estavam
+   mais no hospital (nenhum relatório da rotina traz a alta), e a data de internação gravada pela
+   foto era o dia da foto, não a chegada — 260 cirurgias ficavam "antes" da internação e 243 "depois"
+   de uma alta registrada cedo demais. Regras, só com o que as passagens já provam:
+   1. DATA DE INTERNAÇÃO: nunca depois da primeira passagem do atendimento — se a passagem
+      começa antes, a internação passa a começar nela (a foto chegou atrasada).
+   2. ALTA ADIADA: alta registrada ANTES da última passagem fechada do atendimento é cedo
+      demais → alta = saída dessa passagem.
+   3. ALTA INFERIDA pela saída: internação sem alta cuja última passagem do 2536 está FECHADA
+      (saída com hora), sem passagem posterior, saída há ≥ 2 dias (margem para o export
+      seguinte) → alta = essa saída, Desfecho "Alta (inferida: saída da última unidade)".
+   4. ALTA INFERIDA pela ausência: sem alta, sem saída registrada, última presença (foto ou
+      passagem) há ≥ 7 dias — ou ≥ 3 dias quando o mesmo prontuário já tem internação
+      POSTERIOR — → alta = último dia visto, Desfecho "Alta (inferida: ausente do censo)".
+   1b. CIRURGIA: cirurgia do mesmo atendimento antes da data de internação → a internação
+      passa a começar na cirurgia (opcoes.cirurgias).
+   Óbito registrado não muda. Internação sem passagem alguma não muda. Idempotente.
+   Devolve { internacoes, dataInternacaoCorrigida, altasAdiadas, altasPorSaida, altasPorAusencia,
+   exemplos }. */
+const ALTA_INFERIDA_SAIDA = 'Alta (inferida: saída da última unidade)';
+const ALTA_INFERIDA_AUSENCIA = 'Alta (inferida: ausente do censo)';
+function reconciliarInternacoes(internacoes, passagens, opcoes) {
+  const op = opcoes || {};
+  const hoje = /^\d{4}-\d{2}-\d{2}/.test(String(op.hoje || '')) ? String(op.hoje).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  const d10 = v => String(v || '').slice(0, 10);
+  const ehISO = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
+  const r = { dataInternacaoCorrigida: 0, altasAdiadas: 0, altasPorSaida: 0, altasPorAusencia: 0, exemplos: [] };
+  const porAtd = new Map();
+  for (const p of (passagens || [])) {
+    if (!ehISO(p.EntradaSetor)) continue;
+    const a = normalizarProntuario(p.Atendimento); if (!a) continue;
+    if (!porAtd.has(a)) porAtd.set(a, []);
+    porAtd.get(a).push(p);
+  }
+  for (const lista of porAtd.values()) lista.sort((x, y) => String(x.EntradaSetor).localeCompare(String(y.EntradaSetor)));
+  /* internações posteriores do mesmo prontuário (para a regra 4) */
+  const porPront = new Map();
+  for (const i of (internacoes || [])) { const k = normalizarProntuario(i.Prontuario); if (!k) continue; if (!porPront.has(k)) porPront.set(k, []); porPront.get(k).push(d10(i.DataInternacao)); }
+  const cirPorAtd = new Map();
+  for (const c of (op.cirurgias || [])) { const a = normalizarProntuario(c.Atendimento); const d = d10(c.DataCirurgia); if (!a || !ehISO(d)) continue; if (!cirPorAtd.has(a) || d < cirPorAtd.get(a)) cirPorAtd.set(a, d); }
+  const saida = (internacoes || []).map(i => {
+    const atd = normalizarProntuario(i.Atendimento);
+    const lista = porAtd.get(atd);
+    const n = { ...i };
+    const adm = d10(n.DataInternacao);
+    /* 1b: cirurgia do atendimento antes da internação */
+    const cir = cirPorAtd.get(atd);
+    if (cir && ehISO(adm) && cir < adm) { n.DataInternacao = cir; r.dataInternacaoCorrigida++; if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: internação ${adm} → ${cir} (cirurgia do atendimento)`); }
+    if (!lista || !lista.length) return (n.DataInternacao !== i.DataInternacao) ? n : i;
+    const primeira = d10(lista[0].EntradaSetor);
+    /* 1 */
+    if (ehISO(d10(n.DataInternacao)) && primeira < d10(n.DataInternacao)) { const antes = d10(n.DataInternacao); n.DataInternacao = primeira; r.dataInternacaoCorrigida++; if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: internação ${antes} → ${primeira} (1ª passagem)`); }
+    const ultima = lista[lista.length - 1];
+    const ultimaSaida = String(ultima.SaidaSetor || '').trim() ? d10(ultima.SaidaSetor) : '';
+    const ultimaPresenca = lista.reduce((m, p) => { const e = d10(p.EntradaSetor), s = String(p.SaidaSetor || '').trim() ? d10(p.SaidaSetor) : ''; return [m, e, s].filter(Boolean).sort().pop(); }, '');
+    const temAlta = ehISO(n.DataAlta);
+    if (n.Obito === 'S' && temAlta) return n;
+    /* 2 */
+    if (temAlta && ultimaSaida && d10(n.DataAlta) < ultimaSaida) { if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: alta ${d10(n.DataAlta)} → ${ultimaSaida} (última passagem fechada)`); n.DataAlta = ultimaSaida; r.altasAdiadas++; return n; }
+    if (temAlta) return n;
+    /* 3 */
+    const fechadaComHora = ultimaSaida && _temHora(ultima.SaidaSetor);
+    if (fechadaComHora && dias(ultimaSaida, hoje) >= 2) {
+      n.DataAlta = ultimaSaida; if (!String(n.Desfecho || '').trim()) n.Desfecho = ALTA_INFERIDA_SAIDA; r.altasPorSaida++;
+      if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: sem alta → ${ultimaSaida} (saída da última unidade)`);
+      return n;
+    }
+    /* 4 */
+    if (ultimaPresenca) {
+      const posterior = (porPront.get(normalizarProntuario(n.Prontuario)) || []).some(d => d > d10(n.DataInternacao) && d > ultimaPresenca);
+      const limite = posterior ? 3 : 7;
+      if (dias(ultimaPresenca, hoje) >= limite) {
+        n.DataAlta = ultimaPresenca; if (!String(n.Desfecho || '').trim()) n.Desfecho = ALTA_INFERIDA_AUSENCIA; r.altasPorAusencia++;
+        if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: sem alta → ${ultimaPresenca} (ausente do censo há ${dias(ultimaPresenca, hoje)} d${posterior ? ', reinternou' : ''})`);
+      }
+    }
+    return n;
+  });
+  return { internacoes: saida, ...r };
+}
+
 /* ---- Reconciliação das passagens por setor (pedido de 18/10/2026) ----
    Duas fontes alimentam denominadores.passagem_setor: a FOTO diária dos internados (2396), que
    só sabe o DIA ("2026-10-07"), e a MOVIMENTAÇÃO de pacientes (2536), com entrada e saída por
@@ -5388,7 +5471,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
+  module.exports = { reconciliarInternacoes, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

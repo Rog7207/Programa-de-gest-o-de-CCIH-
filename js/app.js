@@ -1051,6 +1051,7 @@ async function montarConfiguracoes(conteudo) {
   /* Os cartões de miniapp (QR) agora ficam em CADA ABA (higiene na aba Higiene, decisão de
      ATB na aba Decisão ATB, etc.). Em Configurações ficam só as configurações deles. */
   conteudo.append(montarArquivoMorto());
+  conteudo.append(montarReconciliarInternacoes());
   if (typeof montarAnaliseNoturna === 'function') conteudo.append(await montarAnaliseNoturna());
   conteudo.append(await montarPlanilhaGoogle());
   conteudo.append(montarMiniappsNaPasta());
@@ -1130,6 +1131,53 @@ function montarArquivoMorto() {
     } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não arquivado: ' + e.message)); }
   }
   desenhar();
+  return carta;
+}
+
+/* Reconciliação das internações pelas passagens (05/12/2026): altas inferidas e data de
+   internação pela 1ª passagem/cirurgia — ver reconciliarInternacoes (importacao.js). Roda
+   sozinha a cada importação do 2536 e da foto; aqui dá para simular e aplicar de uma vez. */
+function montarReconciliarInternacoes() {
+  const area = el('div', {});
+  const carta = el('div', { class: 'cartao' },
+    el('h2', {}, '🧹 Internações: altas e datas pelas passagens'),
+    el('p', { class: 'texto-suave' },
+      'Nenhum relatório da rotina traz a alta, e a foto grava a internação com a data da foto. Com as passagens por setor (2536 e foto), o app infere: '
+      + 'internação começa na 1ª passagem (ou na cirurgia do atendimento, se anterior); alta registrada antes da última passagem fechada é adiada; '
+      + 'sem alta, a saída da última unidade há 2+ dias vira alta ("inferida: saída da última unidade"), e ausência do censo há 7+ dias (3+ se o paciente reinternou) também ("inferida: ausente do censo"). '
+      + 'Óbitos não mudam. Isso passa a rodar a cada importação do 2536 e da foto; aqui você simula e aplica no banco inteiro, com backup.'),
+    el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
+  const resumo = r => `${fmtInt(r.dataInternacaoCorrigida)} data(s) de internação recuada(s) · ${fmtInt(r.altasAdiadas)} alta(s) adiada(s) · ${fmtInt(r.altasPorSaida)} alta(s) pela saída da última unidade · ${fmtInt(r.altasPorAusencia)} pela ausência do censo`;
+  const lerTudo = async () => ({ pac: await lerBanco('pacientes'), den: await lerBanco('denominadores').catch(() => ({ passagem_setor: [] })), cir: await lerBanco('cirurgias').catch(() => ({ cirurgias: [] })) });
+  async function simular() {
+    area.replaceChildren(el('p', {}, 'Lendo os bancos…'));
+    try {
+      const b = await lerTudo();
+      const r = reconciliarInternacoes(b.pac.internacoes || [], b.den.passagem_setor || [], { hoje: hojeISO(), cirurgias: b.cir.cirurgias || [] });
+      const abertasAntes = (b.pac.internacoes || []).filter(i => !String(i.DataAlta || '').trim()).length;
+      const abertasDepois = r.internacoes.filter(i => !String(i.DataAlta || '').trim()).length;
+      area.replaceChildren(
+        el('p', {}, `Faria: ${resumo(r)}. Internações abertas: ${fmtInt(abertasAntes)} → ${fmtInt(abertasDepois)}.`),
+        r.exemplos.length ? el('details', {}, el('summary', {}, 'Exemplos'), el('ul', { class: 'texto-suave' }, r.exemplos.map(x => el('li', {}, x)))) : null,
+        el('div', { class: 'linha-botoes' },
+          el('button', { class: 'botao-primario', onclick: executar }, 'Aplicar agora (com backup)'),
+          el('button', { class: 'botao-secundario', onclick: () => area.replaceChildren() }, 'Cancelar')));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Erro: ' + e.message)); }
+  }
+  async function executar() {
+    if (!confirm('Aplicar a reconciliação das internações agora? Confirme que mais ninguém está gravando no aplicativo.')) return;
+    area.replaceChildren(el('p', {}, 'Aplicando… não feche a página.'));
+    try {
+      const r = await comTrava(['pacientes'], async () => {
+        const b = await lerTudo();
+        const rr = reconciliarInternacoes(b.pac.internacoes || [], b.den.passagem_setor || [], { hoje: hojeISO(), cirurgias: b.cir.cirurgias || [] });
+        await salvarBackup(['pacientes'], 'reconciliar-internacoes', { operacao: 'reconciliar internações', por: app.usuario, em: agoraCurto(), contagem: { dataInternacaoCorrigida: rr.dataInternacaoCorrigida, altasAdiadas: rr.altasAdiadas, altasPorSaida: rr.altasPorSaida, altasPorAusencia: rr.altasPorAusencia } });
+        await gravarBanco('pacientes', Object.assign({}, b.pac, { internacoes: rr.internacoes }));
+        return rr;
+      });
+      area.replaceChildren(el('p', {}, `Aplicado: ${resumo(r)}. Backup em backups/reconciliar-internacoes/.`));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não aplicado: ' + e.message)); }
+  }
   return carta;
 }
 

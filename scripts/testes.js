@@ -7440,6 +7440,43 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('resposta do lote leva o relatório sem o texto da janela', resp.codigo === codigo && resp.relatorio.decisao.avaliacao === 'Correto' && !('janelaTexto' in resp.relatorio));
   }
 
+  /* == 126. Reconciliação das internações pelas passagens (05/12/2026) == */
+  {
+    console.log('\n== 126. Internações: data de internação e altas inferidas ==');
+    const hoje = '2026-12-04';
+    const internacoes = [
+      { ID_Internacao: 'I1', Atendimento: 'A1', Prontuario: 'P1', DataInternacao: '2026-11-20', DataAlta: '', SetorAtual: 'Unidade 05' },   /* foto atrasada: 1ª passagem em 18/11; saiu 25/11 com hora */
+      { ID_Internacao: 'I2', Atendimento: 'A2', Prontuario: 'P2', DataInternacao: '2026-11-01', DataAlta: '', SetorAtual: 'Unidade 09' },   /* sumiu das fotos em 10/11 */
+      { ID_Internacao: 'I3', Atendimento: 'A3', Prontuario: 'P3', DataInternacao: '2026-11-28', DataAlta: '', SetorAtual: 'Unidade 09' },   /* sumiu em 01/12 (3 d) e tem internação posterior */
+      { ID_Internacao: 'I3b', Atendimento: 'A3b', Prontuario: 'P3', DataInternacao: '2026-12-03', DataAlta: '', SetorAtual: 'Emergência' },
+      { ID_Internacao: 'I4', Atendimento: 'A4', Prontuario: 'P4', DataInternacao: '2026-11-10', DataAlta: '2026-11-12', SetorAtual: 'Unidade 05' },  /* alta cedo demais: passagem fechada em 15/11 */
+      { ID_Internacao: 'I5', Atendimento: 'A5', Prontuario: 'P5', DataInternacao: '2026-11-25', DataAlta: '', SetorAtual: 'CTI' },           /* presente ontem: fica aberta */
+      { ID_Internacao: 'I6', Atendimento: 'A6', Prontuario: 'P6', DataInternacao: '2026-11-01', DataAlta: '2026-11-05', Obito: 'S', SetorAtual: 'CTI' },   /* óbito: não mexe */
+      { ID_Internacao: 'I7', Atendimento: 'A7', Prontuario: 'P7', DataInternacao: '2026-11-30', DataAlta: '', SetorAtual: 'Unidade 05' }    /* saída com hora ontem (1 d): ainda não */
+    ];
+    const passagens = [
+      { Atendimento: 'A1', Setor: 'Emergência', EntradaSetor: '2026-11-18 08:00:00', SaidaSetor: '2026-11-20 10:00:00' }, { Atendimento: 'A1', Setor: 'Unidade 05', EntradaSetor: '2026-11-20 10:00:00', SaidaSetor: '2026-11-25 14:30:00' },
+      { Atendimento: 'A2', Setor: 'Unidade 09', EntradaSetor: '2026-11-01', SaidaSetor: '' }, { Atendimento: 'A2', Setor: 'Unidade 09', EntradaSetor: '2026-11-10', SaidaSetor: '' },
+      { Atendimento: 'A3', Setor: 'Unidade 09', EntradaSetor: '2026-11-28', SaidaSetor: '2026-12-01' }, { Atendimento: 'A3b', Setor: 'Emergência', EntradaSetor: '2026-12-03', SaidaSetor: '' },
+      { Atendimento: 'A4', Setor: 'Unidade 05', EntradaSetor: '2026-11-10 09:00:00', SaidaSetor: '2026-11-15 11:00:00' },
+      { Atendimento: 'A5', Setor: 'CTI', EntradaSetor: '2026-11-25 09:00:00', SaidaSetor: '' }, { Atendimento: 'A5', Setor: 'CTI', EntradaSetor: '2026-12-03', SaidaSetor: '' },
+      { Atendimento: 'A6', Setor: 'CTI', EntradaSetor: '2026-11-01 09:00:00', SaidaSetor: '2026-11-05 03:00:00' },
+      { Atendimento: 'A7', Setor: 'Unidade 05', EntradaSetor: '2026-11-30 09:00:00', SaidaSetor: '2026-12-03 16:00:00' }
+    ];
+    const r = imp.reconciliarInternacoes(internacoes, passagens, { hoje, cirurgias: [{ Atendimento: 'A5', DataCirurgia: '2026-11-24' }] });
+    const por = Object.fromEntries(r.internacoes.map(i => [i.ID_Internacao, i]));
+    verificar('1b) cirurgia do atendimento antes da internação recua a data de internação', por.I5.DataInternacao === '2026-11-24');
+    verificar('1) data de internação recua para a 1ª passagem (foto atrasada)', por.I1.DataInternacao === '2026-11-18' && r.dataInternacaoCorrigida === 2);
+    verificar('3) alta inferida pela saída da última unidade com hora (≥ 2 d)', por.I1.DataAlta === '2026-11-25' && por.I1.Desfecho === imp.ALTA_INFERIDA_SAIDA);
+    verificar('4) alta inferida pela ausência do censo há ≥ 7 d (último dia visto)', por.I2.DataAlta === '2026-11-10' && por.I2.Desfecho === imp.ALTA_INFERIDA_AUSENCIA);
+    verificar('4) ausência há 3 d basta quando o paciente já reinternou', por.I3.DataAlta === '2026-12-01' && por.I3b.DataAlta === '');
+    verificar('2) alta registrada antes da última passagem fechada é adiada', por.I4.DataAlta === '2026-11-15' && r.altasAdiadas === 1);
+    verificar('presente ontem continua aberta; óbito não muda; saída de ontem (1 d) ainda espera', por.I5.DataAlta === '' && por.I6.DataAlta === '2026-11-05' && por.I7.DataAlta === '');
+    verificar('contagens', r.altasPorSaida === 1 && r.altasPorAusencia === 2 && r.exemplos.length >= 4, JSON.stringify([r.altasPorSaida, r.altasPorAusencia]));
+    const r2 = imp.reconciliarInternacoes(r.internacoes, passagens, { hoje, cirurgias: [{ Atendimento: 'A5', DataCirurgia: '2026-11-24' }] });
+    verificar('idempotente', r2.dataInternacaoCorrigida + r2.altasAdiadas + r2.altasPorSaida + r2.altasPorAusencia === 0);
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

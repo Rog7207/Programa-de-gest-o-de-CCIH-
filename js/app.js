@@ -1052,6 +1052,7 @@ async function montarConfiguracoes(conteudo) {
      ATB na aba Decisão ATB, etc.). Em Configurações ficam só as configurações deles. */
   conteudo.append(montarArquivoMorto());
   conteudo.append(montarReconciliarInternacoes());
+  conteudo.append(montarRepararCodigoPessoa());
   if (typeof montarAnaliseNoturna === 'function') conteudo.append(await montarAnaliseNoturna());
   conteudo.append(await montarPlanilhaGoogle());
   conteudo.append(montarMiniappsNaPasta());
@@ -1176,6 +1177,53 @@ function montarReconciliarInternacoes() {
         return rr;
       });
       area.replaceChildren(el('p', {}, `Aplicado: ${resumo(r)}. Backup em backups/reconciliar-internacoes/.`));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não aplicado: ' + e.message)); }
+  }
+  return carta;
+}
+
+/* Reparo do código de pessoa do 2536 gravado como prontuário (06/12/2026) — ver
+   repararCodigoPessoa em importacao.js. Lê todos os bancos com coluna Prontuario, simula e
+   aplica com backup. Fica pendente o que ainda não tem censo (50023/391): rodar de novo depois. */
+function montarRepararCodigoPessoa() {
+  const area = el('div', {});
+  const BANCOS = ['pacientes', 'denominadores', 'culturas', 'antibioticos', 'iras', 'cirurgias', 'isolamentos', 'sepse', 'dispositivos', 'evolucoes', 'evolucoes_historico', 'uti', 'sinan'];
+  const carta = el('div', { class: 'cartao' },
+    el('h2', {}, '🪪 Prontuário × código de pessoa (2536)'),
+    el('p', { class: 'texto-suave' },
+      'A coluna "Prontuário" do relatório 2536 não é o prontuário: é outro identificador do Tasy (código da pessoa). Até 06/12/2026 o app a tratou como prontuário — '
+      + 'criou cadastros com o número errado e, pela foto 2396, internações, culturas e prescrições ligadas a eles. Este reparo move o código para a coluna própria das passagens, '
+      + 'religa cada registro ao prontuário verdadeiro (pelo atendimento no censo), funde as internações duplicadas e remove os cadastros errados. '
+      + 'O que ainda não tem censo fica pendente: importe o 50023 por período e o 391 e rode de novo.'),
+    el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
+  const resumo = r => `${fmtInt(r.codigos)} código(s) do 2536 · ${fmtInt(r.passagensMovidas)} passagem(ns) corrigida(s) · internações: ${fmtInt(r.internacoesFundidas)} fundida(s), ${fmtInt(r.internacoesRenumeradas)} renumerada(s), ${fmtInt(r.internacoesProvisorias)} provisória(s) AT- · `
+    + `cadastro: ${fmtInt(r.cadastrosRemovidos)} removido(s), ${fmtInt(r.cadastrosRenumerados)} renumerado(s), ${fmtInt(r.cadastrosPendentes)} pendente(s) · registros religados: ${Object.entries(r.registros).map(([k, v]) => k + ' ' + fmtInt(v)).join(', ') || 'nenhum'} · ${fmtInt(r.registrosPendentes)} pendente(s)`;
+  const lerTudo = async () => { const b = {}; for (const n of BANCOS) b[n] = await lerBanco(n).catch(() => null); for (const n of Object.keys(b)) if (!b[n]) delete b[n]; return b; };
+  async function simular() {
+    area.replaceChildren(el('p', {}, 'Lendo os bancos…'));
+    try {
+      const b = await lerTudo();
+      const r = repararCodigoPessoa(JSON.parse(JSON.stringify(b)));
+      area.replaceChildren(el('p', {}, 'Faria: ' + resumo(r) + '.'),
+        r.exemplos.length ? el('details', {}, el('summary', {}, 'Exemplos'), el('ul', { class: 'texto-suave' }, r.exemplos.map(x => el('li', {}, x)))) : null,
+        el('div', { class: 'linha-botoes' },
+          el('button', { class: 'botao-primario', onclick: executar }, 'Aplicar agora (com backup)'),
+          el('button', { class: 'botao-secundario', onclick: () => area.replaceChildren() }, 'Cancelar')));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Erro: ' + e.message)); }
+  }
+  async function executar() {
+    if (!confirm('Aplicar o reparo do código de pessoa agora? Confirme que mais ninguém está gravando no aplicativo.')) return;
+    area.replaceChildren(el('p', {}, 'Aplicando… não feche a página.'));
+    try {
+      const r = await comTrava(BANCOS, async () => {
+        const b = await lerTudo();
+        const rr = repararCodigoPessoa(b);
+        const tocados = ['pacientes', 'denominadores', ...new Set(Object.keys(rr.registros).map(k => k.split('.')[0]))].filter(n => b[n]);
+        await salvarBackup(tocados, 'reparar-codigo-pessoa', { operacao: 'reparar código de pessoa do 2536', por: app.usuario, em: agoraCurto(), contagem: { ...rr, exemplos: undefined } });
+        for (const n of tocados) await gravarBanco(n, b[n]);
+        return rr;
+      });
+      area.replaceChildren(el('p', {}, 'Aplicado: ' + resumo(r) + '. Backup em backups/reparar-codigo-pessoa/.'));
     } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não aplicado: ' + e.message)); }
   }
   return carta;

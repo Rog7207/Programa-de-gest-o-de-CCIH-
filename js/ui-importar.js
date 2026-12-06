@@ -364,6 +364,12 @@ async function processarArquivo(arquivo, codificacao, opcoesAba) {
              — por isso também vai na leitura crua. */
           const imas = lerImasOcorrencias(matrizCrua);
           if (imas.reconhecido && imas.linhas.length) { telaImasOcorrencias(arquivo, imas); return; }
+          /* Registro de Infecção Hospitalar (1186, CCIH): o que foi digitado no Tasy — conciliação por ficha. */
+          const ih = lerRegistroInfeccaoHospitalar(matrizCrua);
+          if (ih.reconhecido && ih.linhas.length) { await telaRegistroIH(arquivo, ih); return; }
+          /* Consumo de antimicrobianos da farmácia (2381 mensal por setor; 2380 por atendimento). */
+          const cons = lerConsumoFarmacia(matrizCrua);
+          if (cons.reconhecido && cons.linhas.length) { await telaConsumoFarmacia(arquivo, cons); return; }
           /* Movimentação de pacientes (2536): passagens por unidade (datas em texto → cru). */
           const mov = lerMovimentacaoPacientes(matrizCrua);
           if (mov.reconhecido && mov.linhas.length) { await telaMovimentacaoPacientes(arquivo, mov); return; }
@@ -902,18 +908,14 @@ async function telaChecklistsTasy(arquivo, leitura) {
    de fora: não são internação e inflariam o volume (estouravam a memória ao gravar). */
 async function telaMovimentacaoPacientes(arquivo, leitura) {
   const internacoes = leitura.linhas.filter(l => ehAcomodacaoInternacao(l.TipoAcomodacao));
-  /* Nome a partir de TODAS as passagens (inclusive ambulatório/exames) — um ambulatorial com
-     cultura importa para a origem da cultura e pode ter o nome em branco no cadastro. Mas só
-     CRIAMOS cadastro novo para quem teve passagem de INTERNAÇÃO (prontInternacao): completar
-     nome de quem já existe é barato (limitado ao cadastro), enquanto criar um registro para
-     cada ambulatorial de alguns meses despejava centenas de milhares de linhas no pacientes.xlsx
-     e estourava a memória do escritor do Excel ("Invalid array length"). */
-  const nomePorPront = new Map();
+  /* 06/12/2026: a coluna "Prontuário" do 2536 é o CÓDIGO DA PESSOA, não o prontuário — criar
+     cadastro por ela gerou 4.607 pacientes com número errado. O nome agora completa o cadastro
+     pelo ATENDIMENTO → internação → prontuário verdadeiro; nenhum cadastro novo nasce daqui. */
+  const nomePorAtendimento = new Map();
   for (const l of leitura.linhas) {
-    const pront = normalizarProntuario(l.Prontuario);
-    if (pront && String(l.NomePaciente || '').trim() && !nomePorPront.has(pront)) nomePorPront.set(pront, l.NomePaciente);
+    const atd = normalizarProntuario(l.Atendimento);
+    if (atd && String(l.NomePaciente || '').trim() && !nomePorAtendimento.has(atd)) nomePorAtendimento.set(atd, l.NomePaciente);
   }
-  const prontInternacao = new Set(internacoes.map(l => normalizarProntuario(l.Prontuario)).filter(Boolean));
   const previa = el('p', { class: 'texto-suave' });
   const simular = async () => {
     try {
@@ -957,13 +959,13 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
               const ja = porChave.get(chave);
               if (ja) {
                 if (String(l.SaidaSetor || '').trim() && String(ja.SaidaSetor || '') !== String(l.SaidaSetor)) { ja.SaidaSetor = l.SaidaSetor; saidasAtualizadas++; }
-                if (l.Prontuario && !String(ja.Prontuario || '').trim()) { ja.Prontuario = l.Prontuario; saidasAtualizadas++; }
+                if (l.CodigoPessoa && !String(ja.CodigoPessoa || '').trim()) ja.CodigoPessoa = l.CodigoPessoa;
                 continue;
               }
-              /* o prontuário vai junto: é ele que deixa a foto 2396 criar a internação que o
-                 censo não trouxe (27/11/2026) */
+              /* CodigoPessoa (a coluna "Prontuário" do 2536) vai junto como identificador de pessoa
+                 do Tasy; Prontuario fica vazio — não é o prontuário (06/12/2026) */
               const nova = { ID_Passagem: gerar(), Atendimento: l.Atendimento, Setor: l.Setor,
-                EntradaSetor: l.EntradaSetor, SaidaSetor: l.SaidaSetor, CriadoPor: app.usuario, CriadoEm: agora, Prontuario: l.Prontuario || '' };
+                EntradaSetor: l.EntradaSetor, SaidaSetor: l.SaidaSetor, CriadoPor: app.usuario, CriadoEm: agora, Prontuario: '', CodigoPessoa: l.CodigoPessoa || '' };
               bDen.passagem_setor.push(nova);
               porChave.set(chave, nova);
               novos++;
@@ -978,13 +980,14 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
             bPac.internacoes = ri.internacoes;
             const mudouInternacoes = ri.dataInternacaoCorrigida + ri.altasAdiadas + ri.altasPorSaida + ri.altasPorAusencia;
+            /* nome só completa cadastro EXISTENTE, achado pelo atendimento (internação do censo) */
             const atuais = new Map((bPac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
+            const prontDoAtd = new Map();
+            for (const i of bPac.internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !/^AT-/i.test(pr) && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
             let nomes = 0;
-            for (const [pront, nome] of nomePorPront) {
-              const ex = atuais.get(pront);
-              if (ex) { if (!String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; } }
-              /* Cria cadastro só para internados; ambulatorial só entra se já existir (acima). */
-              else if (prontInternacao.has(pront)) { const n = { Prontuario: pront, Nome: nome, CriadoPor: app.usuario, CriadoEm: agora }; bPac.pacientes.push(n); atuais.set(pront, n); nomes++; }
+            for (const [atd, nome] of nomePorAtendimento) {
+              const ex = atuais.get(prontDoAtd.get(atd));
+              if (ex && !String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; }
             }
             if (novos || mudouPassagens) await gravarBanco('denominadores', bDen);
             if (nomes || mudouInternacoes) await gravarBanco('pacientes', bPac);
@@ -1091,6 +1094,151 @@ async function telaNotificacoesSinan(arquivo, leitura) {
       ' ',
       el('button', { onclick: () => { imp.forcarPlanilhaComum = true; processarArquivo(arquivo, 'auto'); } },
         'Não é isso — ler como planilha comum'))));
+}
+
+/* Registro de Infecção Hospitalar (1186, CCIH) — 06/12/2026. É o que a CCIH DIGITOU no Tasy
+   (o 2485 do IMAS vem vazio). Conciliação: cada registro procura um caso do mesmo paciente com
+   data de infecção a até 3 dias da data clínica (ou da data do registro) → vira "digitado" e
+   recebe a Ficha em ID_Tasy. Registro sem par entra como SUSPEITA ("em investigação") com a
+   ficha no critério, para a CCIH confirmar a topografia na aba Infecções — ou descartar, se foi
+   digitado por engano. Não traz topografia nem nome para o cadastro. */
+async function telaRegistroIH(arquivo, leitura) {
+  const campoCriar = el('input', { type: 'checkbox', checked: '' });
+  const previa = el('p', { class: 'texto-suave' });
+  const listaSemPar = el('div', {});
+  const dias = (a, b) => Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 864e5));
+  const conciliar = (casos, internacoes, gravar) => {
+    const prontDoAtd = new Map();
+    for (const i of internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
+    const porPront = new Map();
+    for (const c of casos) { const k = normalizarProntuario(c.Prontuario); if (!porPront.has(k)) porPront.set(k, []); porPront.get(k).push(c); }
+    const gerar = proximoID(casos, 'ID_IRAS', 'IRA');
+    const r = { digitados: 0, jaDigitados: 0, reabertos: 0, semPar: [], criados: 0, fichasPorID: 0 };
+    const hoje = hojeISO();
+    for (const o of leitura.linhas) {
+      const pront = prontDoAtd.get(normalizarProntuario(o.Atendimento)) || ('AT-' + o.Atendimento);
+      const cands = porPront.get(normalizarProntuario(pront)) || [];
+      const porFicha = o.Ficha ? casos.find(c => String(c.ID_Tasy || '') === o.Ficha) : null;
+      const perto = porFicha || cands.filter(c => /^\d{4}-/.test(String(c.DataInfeccao || '')) && (dias(c.DataInfeccao, o.DataInfeccao) <= 3 || (o.DataRegistro && dias(c.DataInfeccao, o.DataRegistro) <= 3)))
+        .sort((a, b) => dias(a.DataInfeccao, o.DataInfeccao) - dias(b.DataInfeccao, o.DataInfeccao))[0];
+      if (perto) {
+        const st = normalizarTexto(perto.StatusInvestigacao);
+        if (gravar) {
+          if (o.Ficha && !String(perto.ID_Tasy || '').trim()) { perto.ID_Tasy = o.Ficha; r.fichasPorID++; }
+          if (st !== 'digitado') {
+            if (st === 'descartado') { perto.Observacoes = [String(perto.Observacoes || '').trim(), `Reaberto como "digitado": consta no Registro de Infecção Hospitalar do Tasy (ficha ${o.Ficha}, ${hoje}).`].filter(Boolean).join('\n'); r.reabertos++; }
+            perto.StatusInvestigacao = 'digitado'; perto.DigitadoPor = perto.DigitadoPor || app.usuario; perto.DigitadoEm = perto.DigitadoEm || hoje;
+          }
+        }
+        if (st === 'digitado') r.jaDigitados++; else { r.digitados++; if (st === 'descartado' && !gravar) r.reabertos++; }
+        continue;
+      }
+      r.semPar.push(o);
+      if (campoCriar.checked) {
+        r.criados++;
+        if (gravar) casos.push({ ID_IRAS: gerar(), Prontuario: pront, DataInfeccao: o.DataInfeccao, Topografia: '', Setor: o.Setor || '',
+          CriterioDiagnostico: `Registrado no Tasy pela CCIH (ficha ${o.Ficha}) sem par no aplicativo — topografia a preencher`,
+          StatusInvestigacao: 'em investigação', ID_Tasy: o.Ficha, NotificadoANVISA: '', CriadoPor: app.usuario, CriadoEm: agoraCurto() });
+      }
+    }
+    return r;
+  };
+  const simular = async () => {
+    try {
+      const [bIras, bPac] = await Promise.all([lerBanco('iras'), lerBanco('pacientes')]);
+      const r = conciliar(JSON.parse(JSON.stringify(bIras.casos || [])), bPac.internacoes || [], false);
+      previa.textContent = `Prévia: ${fmtInt(r.digitados)} caso(s) do app passam a "digitado" (${fmtInt(r.reabertos)} estavam descartados e são reabertos); `
+        + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.semPar.length)} registro(s) do Tasy sem par no app`
+        + (campoCriar.checked ? ` — entram como suspeitas, para confirmar a topografia na aba Infecções.` : ' — ficam só na lista abaixo.');
+      listaSemPar.replaceChildren(r.semPar.length ? el('details', {}, el('summary', {}, `${fmtInt(r.semPar.length)} registro(s) do Tasy sem par no aplicativo`),
+        el('table', { class: 'tabela' }, el('thead', {}, el('tr', {}, ['Atendimento', 'Ficha', 'Data', 'Registro', 'Setor de origem'].map(t => el('th', {}, t)))),
+          el('tbody', {}, r.semPar.map(o => el('tr', {}, [o.Atendimento, o.Ficha, o.DataInfeccao, o.DataRegistro, o.Setor].map(v => el('td', {}, v || '—'))))))) : null);
+    } catch (e) { previa.textContent = 'Erro ao ler o banco: ' + e.message; }
+  };
+  campoCriar.addEventListener('change', simular);
+  simular();
+  const datas = leitura.linhas.map(l => l.DataInfeccao).sort();
+  imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
+    el('h2', {}, 'Registro de Infecção Hospitalar do Tasy (1186 — o que a CCIH digitou)'),
+    el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.linhas.length)} registro(s), de ${datas[0] || '—'} a ${datas[datas.length - 1] || '—'}.`),
+    el('p', { class: 'texto-suave' }, 'Cada registro procura o caso do mesmo paciente (pelo atendimento) com data de infecção a até 3 dias: o caso vira "digitado" e guarda o nº da ficha do Tasy. '
+      + 'O relatório não traz a topografia — ela continua a do aplicativo.'),
+    el('label', { style: 'display:block;margin:.3em 0' }, campoCriar, ' Registros sem par entram como suspeitas ("em investigação"), com a ficha no critério'),
+    previa, listaSemPar,
+    leitura.problemas.length ? el('details', {}, el('summary', {}, `${fmtInt(leitura.problemas.length)} linha(s) com problema`), el('ul', {}, leitura.problemas.slice(0, 30).map(p => el('li', {}, p)))) : null,
+    el('div', { class: 'linha-botoes' },
+      el('button', { class: 'botao-primario', onclick: async () => {
+        imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('p', {}, 'Gravando…')));
+        try {
+          const r = await comTrava(['iras'], async () => {
+            const bIras = await lerBanco('iras'); const bPac = await lerBanco('pacientes');
+            bIras.casos = bIras.casos || [];
+            const rr = conciliar(bIras.casos, bPac.internacoes || [], true);
+            await gravarBanco('iras', bIras);
+            return rr;
+          });
+          await arquivarOriginal(arquivo, 'registro_ih_1186', 'registro_ih', r.digitados + r.criados);
+          imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('h2', {}, 'Importado'),
+            el('p', {}, `${fmtInt(r.digitados)} caso(s) marcado(s) como digitado(s) (${fmtInt(r.reabertos)} reaberto(s) do descarte); ${fmtInt(r.fichasPorID)} ficha(s) do Tasy guardada(s); `
+              + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.criados)} suspeita(s) criada(s) a partir de registros sem par.`),
+            el('p', { class: 'texto-suave' }, 'Confira na aba Infecções as suspeitas "Registrado no Tasy pela CCIH (ficha …)": confirme a topografia ou descarte se foi digitação indevida.')));
+        } catch (e) { imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message)); }
+      } }, 'Conciliar com o Tasy'),
+      ' ',
+      el('button', { onclick: () => { imp.forcarPlanilhaComum = true; processarArquivo(arquivo, 'auto'); } }, 'Não é isso — ler como planilha comum'))));
+}
+
+/* Consumo de antimicrobianos da farmácia (2381 por setor/mês; 2380 por atendimento) — 06/12/2026.
+   Grava em antibioticos.consumo_farmacia por competência × setor × apresentação: reimportar o
+   mesmo mês substitui as quantidades (não soma). É a fonte do DDD por dispensação na Reunião. */
+async function telaConsumoFarmacia(arquivo, leitura) {
+  const comps = [...new Set(leitura.linhas.map(l => l.Competencia))].sort();
+  const previa = el('p', { class: 'texto-suave' });
+  const chave = l => l.Competencia + '|' + normalizarTexto(l.Setor) + '|' + normalizarTexto(l.Apresentacao) + '|' + (l.Fonte || '');
+  const simular = async () => {
+    try {
+      const b = await lerBanco('antibioticos');
+      const ex = new Set((b.consumo_farmacia || []).map(chave));
+      const novos = leitura.linhas.filter(l => !ex.has(chave(l))).length;
+      previa.textContent = `Prévia: ${fmtInt(novos)} linha(s) nova(s); ${fmtInt(leitura.linhas.length - novos)} já existente(s) terão a quantidade atualizada.`;
+    } catch (e) { previa.textContent = 'Erro ao ler o banco: ' + e.message; }
+  };
+  simular();
+  const totalPorMes = comps.map(c => [c, leitura.linhas.filter(l => l.Competencia === c).reduce((s, l) => s + Number(l.Quantidade || 0), 0)]);
+  imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
+    el('h2', {}, `Consumo de antimicrobianos da farmácia (Tasy ${leitura.fonte})`),
+    el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.lidas)} linha(s) → ${fmtInt(leitura.linhas.length)} grupo(s) competência × setor × apresentação, `
+      + `${fmtInt(comps.length)} competência(s) de ${comps[0] || '—'} a ${comps[comps.length - 1] || '—'}; ${fmtInt(new Set(leitura.linhas.map(l => l.Antibiotico)).size)} antimicrobiano(s).`),
+    el('p', { class: 'texto-suave' }, '"Qt movimento" é a quantidade DISPENSADA (frascos, comprimidos, bolsas). Com a concentração por unidade e a tabela de DDD (config, aba ddd_antibioticos), '
+      + 'vira DDD por 1.000 pacientes-dia na Reunião — o indicador oficial de consumo, ao lado do DOT das prescrições.'),
+    el('details', {}, el('summary', {}, 'Unidades dispensadas por competência'), el('ul', { class: 'texto-suave' }, totalPorMes.map(([c, n]) => el('li', {}, `${c}: ${fmtInt(Math.round(n))}`)))),
+    previa,
+    el('div', { class: 'linha-botoes' },
+      el('button', { class: 'botao-primario', onclick: async () => {
+        imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('p', {}, 'Gravando…')));
+        try {
+          const r = await comTrava(['antibioticos'], async () => {
+            const b = await lerBanco('antibioticos');
+            b.consumo_farmacia = b.consumo_farmacia || [];
+            const por = new Map(b.consumo_farmacia.map(l => [chave(l), l]));
+            const gerar = proximoID(b.consumo_farmacia, 'ID_Consumo', 'CON');
+            let novos = 0, atualizados = 0;
+            for (const l of leitura.linhas) {
+              const ja = por.get(chave(l));
+              if (ja) { if (Number(ja.Quantidade) !== l.Quantidade || Number(ja.Valor) !== l.Valor) { ja.Quantidade = l.Quantidade; ja.Valor = l.Valor; atualizados++; } continue; }
+              const nova = { ID_Consumo: gerar(), ...l, CriadoPor: app.usuario, CriadoEm: agoraCurto() };
+              b.consumo_farmacia.push(nova); por.set(chave(l), nova); novos++;
+            }
+            await gravarBanco('antibioticos', b);
+            return { novos, atualizados };
+          });
+          await arquivarOriginal(arquivo, leitura.fonte === '2380' ? 'consumo_2380' : 'consumo_2381', 'consumo_farmacia', r.novos);
+          imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('h2', {}, 'Importado'),
+            el('p', {}, `${fmtInt(r.novos)} linha(s) nova(s) de consumo; ${fmtInt(r.atualizados)} atualizada(s). O DDD por dispensação aparece na Reunião (consumo de antibióticos).`)));
+        } catch (e) { imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message)); }
+      } }, 'Importar consumo da farmácia'),
+      ' ',
+      el('button', { onclick: () => { imp.forcarPlanilhaComum = true; processarArquivo(arquivo, 'auto'); } }, 'Não é isso — ler como planilha comum'))));
 }
 
 /* IMAS — Ficha de ocorrência por classificação (2485): a lista oficial de IRAS. Grava

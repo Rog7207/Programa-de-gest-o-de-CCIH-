@@ -1793,6 +1793,27 @@ function consumoAntibioticosMensal(bancos, meses, opcoes) {
       if (ehUTI(setorNoDia(p, dia))) { a.dotUti.add(k); if (ddd !== null) a.dddUti.set(k, Math.max(a.dddUti.get(k) || 0, ddd)); }
     }
   }
+  /* DDD por DISPENSAÇÃO da farmácia (antibioticos.consumo_farmacia, Tasy 2381/2380; 06/12/2026):
+     unidades dispensadas × concentração por unidade ÷ DDD. Não depende da dose prescrita nem do
+     fim do curso — por isso é o DDD oficial quando existe; o das prescrições fica como comparação. */
+  const canonDDD = n => { const t = normalizarTexto(typeof drogaCanonicaATB === 'function' ? (drogaCanonicaATB(n) || n) : n); return t; };
+  const linhaDDDDe = nome => { const n = canonDDD(nome); return tabela.find(l => canonDDD(l.Antibiotico) === n) || tabela.find(l => n && (n.includes(canonDDD(l.Antibiotico)) || canonDDD(l.Antibiotico).includes(n))) || null; };
+  const farm = new Map();
+  for (const c of ((bancos.antibioticos || {}).consumo_farmacia || [])) {
+    const mes = String(c.Competencia || '').slice(0, 7);
+    if (!acc.has(mes)) continue;
+    if (!farm.has(mes)) farm.set(mes, { ddd: 0, dddUti: 0, linhas: 0, foraDaTabela: new Set() });
+    const f = farm.get(mes); f.linhas++;
+    const linha = linhaDDDDe(c.Antibiotico);
+    if (!linha) { f.foraDaTabela.add(String(c.Antibiotico || '').trim()); continue; }
+    const qtd = Number(String(c.Quantidade).replace(',', '.')) || 0, conc = Number(String(c.ConcentracaoPorUnidade).replace(',', '.')) || 0;
+    const unid = normalizarTexto(c.UnidadeConcentracao);
+    let ddd = null;
+    if (unid === 'ui') { if (Number(linha.UI_DDD)) ddd = qtd * conc / Number(linha.UI_DDD); }
+    else if (Number(linha.DDD_mg) && conc) ddd = qtd * conc * (unid === 'g' ? 1000 : unid === 'mcg' ? 0.001 : 1) / Number(linha.DDD_mg);
+    if (ddd === null) { f.foraDaTabela.add(String(c.Antibiotico || '').trim() + ' (sem concentração/DDD)'); continue; }
+    f.ddd += ddd; if (ehUTI(c.Setor)) f.dddUti += ddd;
+  }
   /* pacientes-dia da UTI: NISS (linhas "Pacientes-dia" dos setores de UTI) por competência */
   const niss = ((bancos.denominadores || {}).dispositivos_dia || []).filter(l => /pacientes.?dia/i.test(String(l.Dispositivo || '')) && ehUTI(l.Setor));
   const setoresUTI = [...new Set(((bancos.denominadores || {}).passagem_setor || []).map(p => String(p.Setor || '').trim()).filter(ehUTI))];
@@ -1818,6 +1839,7 @@ function consumoAntibioticosMensal(bancos, meses, opcoes) {
       else if (nissIncompleto) { pdUti = 0; fonteUti = `NISS incompleto (${diasNiss} de ${diasEsperados} dias)`; }
     } else if (nissIncompleto) { pdUti = 0; fonteUti = `NISS incompleto (${diasNiss} de ${diasEsperados} dias)`; }
     const dot = a.dot.size, dotUti = a.dotUti.size, ddd = soma(a.ddd), dddUti = soma(a.dddUti);
+    const f = farm.get(m.mes) || null;
     /* cobertura = fração dos dias de terapia que tinham dose convertível; abaixo de
        DDD_COBERTURA_MINIMA o DDD do mês sai nulo (subestimaria), mas a cobertura é mostrada */
     const cobertura = dot ? a.ddd.size / dot : 0;
@@ -1826,7 +1848,10 @@ function consumoAntibioticosMensal(bancos, meses, opcoes) {
     return { mes: m.mes, dot, dotUti, ddd: temDose ? Math.round(ddd * 10) / 10 : null, dddUti: temDose ? Math.round(dddUti * 10) / 10 : null,
       pdHosp: Math.round(pdHosp), pdUti: Math.round(pdUti), fonteUti, coberturaDose: Math.round(cobertura * 100),
       dotMil: mil(dot, pdHosp), dotMilUti: mil(dotUti, pdUti), dddMil: temDose ? mil(ddd, pdHosp) : null, dddMilUti: temDose ? mil(dddUti, pdUti) : null,
-      comDose: a.comDose, semDose: a.semDose, naoConvertida: [...a.naoConvertida.entries()].sort((x, y) => y[1] - x[1]) };
+      comDose: a.comDose, semDose: a.semDose, naoConvertida: [...a.naoConvertida.entries()].sort((x, y) => y[1] - x[1]),
+      /* por dispensação da farmácia (null quando o mês não tem consumo importado) */
+      dddFarm: f ? Math.round(f.ddd * 10) / 10 : null, dddFarmUti: f ? Math.round(f.dddUti * 10) / 10 : null,
+      dddFarmMil: f ? mil(f.ddd, pdHosp) : null, dddFarmMilUti: f ? mil(f.dddUti, pdUti) : null, farmForaDaTabela: f ? [...f.foraDaTabela] : [] };
   });
 }
 

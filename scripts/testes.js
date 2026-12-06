@@ -1281,7 +1281,7 @@ console.log('\n== 84b. Classificador ligado à importação, à dedup e ao vocab
   verificar('2536: 3 passagens lidas (pula título/cabeçalho/grupo/rodapé)', mov.linhas.length === 3, mov.linhas.length);
   const m0 = mov.linhas[0];
   verificar('2536: 1ª passagem com atendimento, prontuário, nome, setor do grupo e datas ISO',
-    m0.Atendimento === '1397284' && m0.Prontuario === '624342' && m0.NomePaciente === 'Liete Levandoski da Silva'
+    m0.Atendimento === '1397284' && m0.CodigoPessoa === '624342' && m0.Prontuario === '' && m0.NomePaciente === 'Liete Levandoski da Silva'
     && m0.Setor === 'Agencia Transfusional' && m0.EntradaSetor === '2026-08-01 14:09:40' && m0.SaidaSetor === '2026-08-01 17:02:08', m0);
   verificar('2536: a unidade (setor) vem da linha de grupo e muda ao longo do relatório',
     mov.linhas[2].Setor === 'CTI - Dr. Joaquim David Ferreira Lima' && mov.linhas[2].Atendimento === '1399737', mov.linhas[2]);
@@ -1558,7 +1558,8 @@ console.log('\n== 87. Foto dos internados (Tasy 2396): setor atual e passagem po
   verificar('transferência: passagem antiga de 1002 (Emergência) fecha na data da foto e abre a nova',
     pas.find(p => p.ID_Passagem === 'PAS-1').SaidaSetor === '2026-09-18' && pas.some(p => p.Atendimento === '1002' && p.Setor === 'Unidade 19 - Sao Vicente de Paula' && !p.SaidaSetor) && r.transferencias === 1);
   verificar('quem sumiu da foto (9999) tem a passagem encerrada', pas.find(p => p.ID_Passagem === 'PAS-2').SaidaSetor === '2026-09-18' && r.encerradas === 1);
-  verificar('atendimento sem internação no banco (1003) conta como desconhecido mas ganha passagem', r.desconhecidos === 1 && pas.some(p => p.Atendimento === '1003'));
+  verificar('atendimento sem internação no banco (1003) ganha internação provisória AT-1003 e passagem (06/12/2026)',
+    r.desconhecidos === 0 && r.internacoesCriadas === 1 && bancos.pacientes.internacoes.some(i => i.Atendimento === '1003' && i.Prontuario === 'AT-1003') && pas.some(p => p.Atendimento === '1003'), r);
   verificar('passagens novas abertas na data da foto: 1001, 1002, 1003', r.passagensNovas === 3 && pas.filter(p => p.EntradaSetor === '2026-09-18').length === 3);
   /* Reaplicar a MESMA foto não muda nada. */
   const r2 = imp.aplicarFotoInternados(f.linhas, '2026-09-18', bancos, 'Enf', '2026-09-18 09:00');
@@ -1775,23 +1776,26 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
     agoraLista.map(i => i.Prontuario).sort().join(',') === 'P1,P2,P3' && agoraLista.find(i => i.Prontuario === 'P2').SetorAtual === 'Unidade 05'
     && imp.internadosAgora({ pacientes: bancosFoto.pacientes }).length === 5, JSON.stringify(agoraLista.map(i => i.Prontuario + '@' + i.SetorAtual)));
   {
-    /* Atendimento fora do censo (27/11/2026): o prontuário vem da passagem do 2536 e a foto
-       cria a internação; sem prontuário nenhum, o leito aparece como sem cadastro. */
+    /* Atendimento fora do censo (27/11/2026, revisto em 06/12/2026): a foto cria a internação com
+       prontuário provisório AT-<atendimento> — a coluna "Prontuário" do 2536 é o código da pessoa
+       (CodigoPessoa), NÃO o prontuário, e não pode virar prontuário da internação. */
     const b = { pacientes: { internacoes: [{ ID_Internacao: 'INT-000001', Prontuario: 'P1', Atendimento: '111', DataInternacao: '2026-11-01', DataAlta: '' }] },
       denominadores: { passagem_setor: [
-        { ID_Passagem: 'PSS-1', Atendimento: '900', Prontuario: 'P9', Setor: 'CTI', EntradaSetor: '2026-11-25 10:00:00', SaidaSetor: '' }] } };
+        { ID_Passagem: 'PSS-1', Atendimento: '900', Prontuario: '', CodigoPessoa: 'C9', Setor: 'CTI', EntradaSetor: '2026-11-25 10:00:00', SaidaSetor: '' }] } };
     const foto = [{ Atendimento: '111', DataInternacao: '2026-11-01', Setor: 'CTI', Leito: '3' },
       { Atendimento: '900', DataInternacao: '2026-11-20', Setor: 'CTI', Leito: '12' },
       { Atendimento: '950', DataInternacao: '2026-11-26', Setor: 'CTI', Leito: '14' }];
     const r = imp.aplicarFotoInternados(foto, '2026-11-27', b, 'teste', '');
     const criada = b.pacientes.internacoes.find(i => i.Atendimento === '900');
-    verificar('foto cria a internação que o censo não trouxe, com o prontuário do 2536 e a entrada da foto',
-      r.internacoesCriadas === 1 && r.desconhecidos === 1 && criada && criada.Prontuario === 'P9' && criada.DataInternacao === '2026-11-20'
+    verificar('foto cria a internação que o censo não trouxe com prontuário provisório AT- (nunca o código do 2536) e a entrada da foto',
+      r.internacoesCriadas === 2 && r.desconhecidos === 0 && criada && criada.Prontuario === 'AT-900' && criada.DataInternacao === '2026-11-20'
       && criada.Leito === '12' && criada.ID_Internacao === 'INT-000002', JSON.stringify([r, criada]));
+    verificar('a passagem nova da foto carrega o CodigoPessoa da passagem do 2536 e Prontuario vazio',
+      b.denominadores.passagem_setor.filter(p => p.Atendimento === '900').every(p => p.Prontuario === '' && p.CodigoPessoa === 'C9'), b.denominadores.passagem_setor);
     const lista = imp.internadosAgora(b);
     const sem = lista.find(i => i.Atendimento === '950');
-    verificar('internadosAgora não descarta atendimento sem internação: entra com o leito da foto, marcado sem cadastro',
-      lista.length === 3 && sem && sem._semInternacao && sem.Leito === '14' && sem.SetorAtual === 'CTI', JSON.stringify(lista));
+    verificar('internadosAgora lista o atendimento que só a foto viu, com o leito da foto e prontuário provisório',
+      lista.length === 3 && sem && sem.Prontuario === 'AT-950' && sem.Leito === '14' && sem.SetorAtual === 'CTI', JSON.stringify(lista));
   }
   const prepFoto = alertas.prepararVisitaUTI(bancosFoto, '', hoje);
   verificar('visita à UTI segue a última foto: P2 (agora na enfermaria) e P7 (passagem encerrada) saem; ficam P1 e P3',
@@ -7475,6 +7479,115 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('contagens', r.altasPorSaida === 1 && r.altasPorAusencia === 2 && r.exemplos.length >= 4, JSON.stringify([r.altasPorSaida, r.altasPorAusencia]));
     const r2 = imp.reconciliarInternacoes(r.internacoes, passagens, { hoje, cirurgias: [{ Atendimento: 'A5', DataCirurgia: '2026-11-24' }] });
     verificar('idempotente', r2.dataInternacaoCorrigida + r2.altasAdiadas + r2.altasPorSaida + r2.altasPorAusencia === 0);
+  }
+
+  console.log('\n== 118. Reparo do código de pessoa do 2536 gravado como prontuário (06/12/2026) ==');
+  {
+    /* C9 é código do 2536 (passagens do atendimento 900); o censo diz que 900 é o prontuário P9.
+       C5 é código sem censo (atendimento 500 só na foto). 777 é prontuário REAL do censo que por
+       azar também aparece como código em uma passagem antiga — não pode ser tratado como código. */
+    const b = {
+      pacientes: { pacientes: [
+          { Prontuario: 'P9', Nome: '' }, { Prontuario: 'C9', Nome: 'Nome Do Nove', Telefone: '9', CriadoEm: '2026-11-02 10:00' },
+          { Prontuario: 'C5', Nome: 'Cinco', CriadoEm: '2026-12-01 09:00' }, { Prontuario: '777', Nome: 'Sete' }],
+        internacoes: [
+          { ID_Internacao: 'INT-1', Prontuario: 'P9', Atendimento: '900', DataInternacao: '2026-11-20', DataAlta: '', SetorAtual: '', CriadoPor: 'MAYARA' },
+          { ID_Internacao: 'INT-2', Prontuario: 'C9', Atendimento: '900', DataInternacao: '2026-11-25', DataAlta: '', SetorAtual: 'CTI', Leito: '4', CriadoPor: 'MAYARA (foto 2396)' },
+          { ID_Internacao: 'INT-3', Prontuario: 'C5', Atendimento: '500', DataInternacao: '2026-12-01', DataAlta: '', CriadoPor: 'Rogerio (foto 2396)' },
+          { ID_Internacao: 'INT-4', Prontuario: '777', Atendimento: '770', DataInternacao: '2026-10-01', DataAlta: '2026-10-05', CriadoPor: 'MAYARA' }] },
+      denominadores: { passagem_setor: [
+          { ID_Passagem: 'PSS-1', Atendimento: '900', Prontuario: 'C9', Setor: 'CTI', EntradaSetor: '2026-11-25 10:00:00', SaidaSetor: '' },
+          { ID_Passagem: 'PSS-2', Atendimento: '500', Prontuario: 'C5', Setor: 'Unidade 05', EntradaSetor: '2026-12-01', SaidaSetor: '' },
+          { ID_Passagem: 'PSS-3', Atendimento: '770', Prontuario: '777', Setor: 'CTI', EntradaSetor: '2026-10-01', SaidaSetor: '2026-10-05' }] },
+      culturas: { culturas: [
+          { ID_Cultura: 'CUL-1', Prontuario: 'C9', Atendimento: '900', Material: 'Sangue' },
+          { ID_Cultura: 'CUL-2', Prontuario: 'C9', Atendimento: '', Material: 'Urina' },
+          { ID_Cultura: 'CUL-3', Prontuario: 'C5', Atendimento: '500', Material: 'Urina' },
+          { ID_Cultura: 'CUL-4', Prontuario: 'P1', Atendimento: '', Material: 'Urina' }],
+        sensibilidade: [{ ID_Cultura: 'CUL-1', Antibiotico: 'X', Resultado: 'S' }] },
+      antibioticos: { prescricoes: [{ ID_Prescricao: 'PRE-1', Prontuario: 'C9', Atendimento: '', Antibiotico: 'Meropenem' }] },
+      config: { meta: [{ Chave: 'x', Valor: 'y' }] }
+    };
+    const r = imp.repararCodigoPessoa(b);
+    const pas = b.denominadores.passagem_setor;
+    verificar('passagens: Prontuario que difere do censo (ou sem censo, na era do 2536) vira CodigoPessoa; o 777, igual ao censo, fica como prontuário',
+      pas[0].Prontuario === '' && pas[0].CodigoPessoa === 'C9' && pas[1].Prontuario === '' && pas[1].CodigoPessoa === 'C5' && pas[2].Prontuario === '777' && !pas[2].CodigoPessoa && r.passagensMovidas === 2, pas);
+    verificar('777 é prontuário do censo: não entra nos códigos (2 códigos: C9 e C5)', r.codigos === 2 && b.pacientes.pacientes.some(p => p.Prontuario === '777') && b.pacientes.internacoes.some(i => i.Prontuario === '777'), r.codigos);
+    const ints = b.pacientes.internacoes;
+    verificar('internação da foto com código funde na do censo (mesmo atendimento), levando setor e leito',
+      r.internacoesFundidas === 1 && !ints.some(i => i.ID_Internacao === 'INT-2') && ints.find(i => i.ID_Internacao === 'INT-1').SetorAtual === 'CTI' && ints.find(i => i.ID_Internacao === 'INT-1').Leito === '4', ints);
+    verificar('internação com código sem censo fica provisória AT-500', r.internacoesProvisorias === 1 && ints.find(i => i.ID_Internacao === 'INT-3').Prontuario === 'AT-500', ints);
+    const cul = b.culturas.culturas;
+    verificar('culturas e prescrições com o código seguem para o prontuário resolvido (pelo atendimento ou pelo código)',
+      cul[0].Prontuario === 'P9' && cul[1].Prontuario === 'P9' && b.antibioticos.prescricoes[0].Prontuario === 'P9' && r.registros['culturas.culturas'] === 2 && r.registros['antibioticos.prescricoes'] === 1, [cul, r.registros]);
+    verificar('registro ligado a código sem resolução fica pendente (não inventa prontuário); aba sem Prontuario e cultura certa intactas',
+      cul[2].Prontuario === 'C5' && r.registrosPendentes === 1 && cul[3].Prontuario === 'P1' && b.config.meta[0].Valor === 'y', [cul[2], r.registrosPendentes]);
+    const pp = b.pacientes.pacientes;
+    verificar('cadastro com código: removido quando o prontuário já existe (nome e telefone copiados), pendente quando não resolve',
+      r.cadastrosRemovidos === 1 && r.cadastrosPendentes === 1 && !pp.some(p => p.Prontuario === 'C9') && pp.find(p => p.Prontuario === 'P9').Nome === 'Nome Do Nove'
+      && pp.find(p => p.Prontuario === 'P9').Telefone === '9' && pp.some(p => p.Prontuario === 'C5'), pp);
+    const r2 = imp.repararCodigoPessoa(b);
+    verificar('idempotente (segunda passada não muda nada além dos pendentes)', r2.passagensMovidas === 0 && r2.internacoesFundidas + r2.internacoesRenumeradas + r2.internacoesProvisorias === 0 && r2.cadastrosRemovidos + r2.cadastrosRenumerados === 0, r2);
+    /* o censo chega depois: 500 agora é P5 → o pendente resolve e o AT-500 vira P5 */
+    b.pacientes.internacoes.push({ ID_Internacao: 'INT-5', Prontuario: 'P5', Atendimento: '500', DataInternacao: '2026-12-01', DataAlta: '', CriadoPor: 'MAYARA' });
+    const r3 = imp.repararCodigoPessoa(b);
+    verificar('depois do censo: cadastro C5 renumerado para P5, cultura CUL-3 → P5, internação AT-500 fundida na do censo',
+      r3.cadastrosRenumerados === 1 && b.pacientes.pacientes.some(p => p.Prontuario === 'P5' && p.Nome === 'Cinco') && b.culturas.culturas[2].Prontuario === 'P5'
+      && !b.pacientes.internacoes.some(i => i.Prontuario === 'AT-500'), [r3, b.pacientes.internacoes]);
+  }
+
+  console.log('\n== 119. Leitores do 1186 (Registro de IH) e do 2381/2380 (consumo da farmácia) + DDD por dispensação (06/12/2026) ==');
+  {
+    const m1186 = [
+      ['Hospital Nossa Sra. Conceicao'], ['C.C.I.H - Comissão de controle de infecção hospitalar'], ['Filtros'], ['Registro de Infecção Hospitalar'],
+      ['Tipo de Data:'], ['', '', '', 'De:', '', '01/01/2026', '', 'até:', '', '06/12/2026'],
+      ['', 'Atendimento', 'Nome', '', '', '', 'Ficha', 'Dt infeccao', '', '', 'Dt origem infeccao', '', 'Setor origem', '', 'Caso infeccao', '', 'Sepse'],
+      ['', '1367372', 'Paciente Teste Intregrado', '', '', '', '120838', '17/08/2026', '', '', '', '', '', '', 'Hospitalar', '', 'Nao'],
+      ['', 'Atendimento', 'Nome', '', '', '', 'Ficha', 'Dt infeccao', '', '', 'Dt origem infeccao', '', 'Setor origem', '', 'Caso infeccao', '', 'Sepse'],
+      ['', '1314828', 'Fulana Sintética', '', '', '', '124524', '19/08/2026', '', '', '01/07/2026', '', 'Unidade 01 - Alojamento Conjunto', '', 'Hospitalar', '', 'Nao'],
+      ['', 'Atendimento', 'Nome', '', '', '', 'Ficha', 'Dt infeccao', '', '', 'Dt origem infeccao', '', 'Setor origem', '', 'Caso infeccao', '', 'Sepse'],
+      ['', '1375621', 'Beltrano Sintético', '', '', '', '127919', '02/08/2026', '', '', '', '', 'CTI - Dr. Joaquim David Ferreira Lima', '', 'Hospitalar', '', 'Nao'],
+      ['', 'Impresso em: 06/12/2026 13:08:58', '', '', 'Página 6', '', '', 'M595487', '', 'CCIH1186']
+    ];
+    const r = imp.lerRegistroInfeccaoHospitalar(m1186);
+    verificar('1186 reconhecido; paciente teste e cabeçalhos repetidos ficam de fora (2 registros)', r.reconhecido === true && r.linhas.length === 2, r);
+    verificar('1186: ficha, data clínica = Dt origem quando existe (senão Dt infeccao), data do registro, setor e sepse',
+      r.linhas[0].Atendimento === '1314828' && r.linhas[0].Ficha === '124524' && r.linhas[0].DataInfeccao === '2026-07-01' && r.linhas[0].DataRegistro === '2026-08-19'
+      && r.linhas[0].Setor === 'Unidade 01 - Alojamento Conjunto' && r.linhas[1].DataInfeccao === '2026-08-02' && r.linhas[1].Setor.startsWith('CTI') && r.linhas[1].Sepse === 'Nao', r.linhas);
+    verificar('1186: o 2485 (ficha de ocorrência) e o 2536 não são confundidos com ele',
+      imp.lerRegistroInfeccaoHospitalar([['IMAS - Ficha de ocorrência por classificação'], ['Atend / Setor', 'Dt. Infecção', 'Pront.']]).reconhecido === false
+      && imp.lerImasOcorrencias(m1186).linhas.length === 0 && imp.lerMovimentacaoPacientes(m1186).reconhecido === false);
+
+    const cab = ['Cd cnpj', 'Cd estabelecimento', 'Dt mesano referencia', 'Cd centro custo', 'Ds centro custo', 'Cd setor consumo', 'Ds setor consumo', 'Cd medicamento', 'Ds medicamento', 'Cd material', 'Ds material', 'Qt concentracao total', 'Cd unid med conc total', 'Qt estoque', 'Vl estoque', 'Qt movimento', 'Vl movimento'];
+    const m2381 = [cab,
+      ['x', '13', '01/11/2026', '1', 'CTI', '54', 'CTI - Dr. Joaquim David Ferreira Lima', '44', 'Meropenem', '37023', 'Meropenem 1g FA', '1000', 'mg', '0', '0', '200', '2228.00'],
+      ['x', '13', '01/11/2026', '1', 'CTI', '54', 'CTI - Dr. Joaquim David Ferreira Lima', '44', 'Meropenem', '37023', 'Meropenem 1g FA', '1000', 'mg', '0', '0', '100', '1114.00'],
+      ['x', '13', '01/11/2026', '2', 'U19', '109', 'Unidade 19 - Sao Vicente de Paula', '44', 'Meropenem', '37023', 'Meropenem 1g FA', '1000', 'mg', '0', '0', '300', '3342.00'],
+      ['x', '13', 46327, '2', 'U19', '109', 'Unidade 19 - Sao Vicente de Paula', '79', 'Vancomicina', '1', 'Vancomicina 500mg FA', '500', 'mg', '0', '0', '40', '400'],
+      ['x', '13', '01/11/2026', '2', 'U19', '109', 'Unidade 19 - Sao Vicente de Paula', '99', 'Albendazol', '2', 'Albendazol 400mg comp', '400', 'mg', '0', '0', '0', '0']];
+    const c = imp.lerConsumoFarmacia(m2381);
+    verificar('2381 reconhecido (fonte 2381), agrega competência × setor × apresentação e descarta quantidade zero',
+      c.reconhecido && c.fonte === '2381' && c.lidas === 5 && c.linhas.length === 3, c);
+    const cti = c.linhas.find(l => l.Setor.startsWith('CTI'));
+    verificar('2381: soma as unidades do mesmo grupo (200 + 100), com concentração e valor', cti && cti.Competencia === '2026-11' && cti.Quantidade === 300 && cti.ConcentracaoPorUnidade === 1000 && cti.UnidadeConcentracao === 'mg' && cti.Valor === 3342, cti);
+    verificar('2381: data em número serial do Excel (leitura crua) vira competência', c.linhas.find(l => l.Antibiotico === 'Vancomicina').Competencia === '2026-11', c.linhas);
+    const cab2380 = cab.map(h => h === 'Ds setor consumo' ? 'Ds setor atendimento' : h); cab2380.splice(3, 0, 'Nr atendimento');
+    const l2380 = ['x', '13', '01/11/2026', '1500000', '1', 'CTI', '54', 'CTI - Dr. Joaquim David Ferreira Lima', '44', 'Meropenem', '37023', 'Meropenem 1g FA', '1000', 'mg', '0', '0', '12', '133.68'];
+    const c2 = imp.lerConsumoFarmacia([cab2380, l2380]);
+    verificar('2380 (por atendimento) reconhecido como fonte 2380, setor pelo "Ds setor atendimento"', c2.reconhecido && c2.fonte === '2380' && c2.linhas[0].Setor.startsWith('CTI') && c2.linhas[0].Quantidade === 12, c2);
+    verificar('2365 (prescrições) não é confundido com consumo', imp.lerConsumoFarmacia([['Nr atendimento', 'Nr prescricao', 'Dt liberacao', 'Ds medicamento']]).reconhecido === false);
+
+    /* DDD por dispensação: 300 FA de 1 g de meropenem (DDD 3 g) = 100 DDD; 40 FA de 500 mg de vanco (DDD 2 g) = 10 DDD */
+    const relF = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
+    const bancosF = { antibioticos: { prescricoes: [], consumo_farmacia: c.linhas }, pacientes: { internacoes: [
+        { Prontuario: 'P1', Atendimento: 'A1', DataInternacao: '2026-11-01', DataAlta: '2026-11-11' }] }, denominadores: { passagem_setor: [], dispositivos_dia: [
+        { Setor: 'CTI - Dr. Joaquim David Ferreira Lima', Dispositivo: 'Pacientes-dia', Competencia: '2026-11', Data: '', Contagem: '100' }] } };
+    const meses = [{ mes: '2026-10', inicio: '2026-10-01', fim: '2026-10-31' }, { mes: '2026-11', inicio: '2026-11-01', fim: '2026-11-30' }];
+    const cf = relF.consumoAntibioticosMensal(bancosF, meses, { hojeISO: '2026-12-06' });
+    const nov = cf.find(m => m.mes === '2026-11'), out = cf.find(m => m.mes === '2026-10');
+    verificar('DDD por dispensação: hospital 210 DDD (mero 600 FA = 200 + vanco 10), UTI 100 (só o CTI), por 1.000 pac-dia da UTI = 1.000; mês sem consumo fica null',
+      nov && nov.dddFarm === 210 && nov.dddFarmUti === 100 && nov.dddFarmMilUti === 1000 && out.dddFarm === null && out.dddFarmMil === null, [nov, out]);
+    verificar('DDD das prescrições continua null sem dose, e o DOT zero (não depende do consumo)', nov.ddd === null && nov.dot === 0, nov);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

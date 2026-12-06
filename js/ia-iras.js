@@ -55,8 +55,13 @@ function montarEntradaIA(bancos, caso, internacao) {
   /* D1 = chegada ao hospital (emergência incluída, mesmo em atendimento separado); reinternação
      precoce marcada — decisão da CCIH, 03/12/2026 */
   const npC = normalizarProntuario;
-  const ch = chegadaAoHospital(internacao, ((bancos.pacientes || {}).internacoes || []).filter(i => npC(i.Prontuario) === npC(caso.Prontuario)),
-    ((bancos.denominadores || {}).passagem_setor || []).filter(p => npC(p.Prontuario) === npC(caso.Prontuario)));
+  const internacoesDaPessoa = ((bancos.pacientes || {}).internacoes || []).filter(i => npC(i.Prontuario) === npC(caso.Prontuario));
+  /* As passagens se ligam ao paciente pelo ATENDIMENTO: a coluna "Prontuário" do 2536 é outro
+     identificador do Tasy (código da pessoa, não o prontuário do 50023) — conferido em 06/12/2026,
+     100% diferente nos 4.186 atendimentos comuns aos dois relatórios */
+  const atendimentosDaPessoa = new Set(internacoesDaPessoa.map(i => String(i.Atendimento || '').trim()).filter(Boolean));
+  const ch = chegadaAoHospital(internacao, internacoesDaPessoa,
+    ((bancos.denominadores || {}).passagem_setor || []).filter(p => atendimentosDaPessoa.has(String(p.Atendimento || '').trim())));
   const diaChegada = data => { const n = diaDe(data); return n == null ? null : n + ch.deslocamento; };
   const implante = x => /implant|protese|prótese|artrodese|artroplast|osteossint|placa|parafus|marcapasso|valv|derivac/i.test((x.procedimento || '') + ' ' + (x.procedimentoOriginal || ''));
   /* cirurgia no prazo pelo CADASTRO inteiro do paciente: o dossiê só traz cirurgias até 30 dias

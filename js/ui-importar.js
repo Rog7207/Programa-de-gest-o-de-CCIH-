@@ -1107,9 +1107,13 @@ async function telaRegistroIH(arquivo, leitura) {
   const previa = el('p', { class: 'texto-suave' });
   const listaSemPar = el('div', {});
   const dias = (a, b) => Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 864e5));
-  const conciliar = (casos, internacoes, gravar) => {
+  const conciliar = (casos, internacoes, pacientes, gravar) => {
     const prontDoAtd = new Map();
     for (const i of internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
+    /* o mesmo paciente pode estar sob outro prontuário (identidade fragmentada): o nome do
+       relatório desempata — só para ACHAR o caso, nunca para criar cadastro */
+    const prontsDoNome = new Map();
+    for (const p of pacientes || []) { const n = normalizarTexto(p.Nome); if (!n) continue; if (!prontsDoNome.has(n)) prontsDoNome.set(n, new Set()); prontsDoNome.get(n).add(normalizarProntuario(p.Prontuario)); }
     const porPront = new Map();
     for (const c of casos) { const k = normalizarProntuario(c.Prontuario); if (!porPront.has(k)) porPront.set(k, []); porPront.get(k).push(c); }
     const gerar = proximoID(casos, 'ID_IRAS', 'IRA');
@@ -1117,7 +1121,8 @@ async function telaRegistroIH(arquivo, leitura) {
     const hoje = hojeISO();
     for (const o of leitura.linhas) {
       const pront = prontDoAtd.get(normalizarProntuario(o.Atendimento)) || ('AT-' + o.Atendimento);
-      const cands = porPront.get(normalizarProntuario(pront)) || [];
+      const prontsPessoa = new Set([normalizarProntuario(pront), ...(prontsDoNome.get(normalizarTexto(o.NomePaciente)) || [])]);
+      const cands = [...prontsPessoa].flatMap(k => porPront.get(k) || []);
       const porFicha = o.Ficha ? casos.find(c => String(c.ID_Tasy || '') === o.Ficha) : null;
       const perto = porFicha || cands.filter(c => /^\d{4}-/.test(String(c.DataInfeccao || '')) && (dias(c.DataInfeccao, o.DataInfeccao) <= 3 || (o.DataRegistro && dias(c.DataInfeccao, o.DataRegistro) <= 3)))
         .sort((a, b) => dias(a.DataInfeccao, o.DataInfeccao) - dias(b.DataInfeccao, o.DataInfeccao))[0];
@@ -1146,7 +1151,7 @@ async function telaRegistroIH(arquivo, leitura) {
   const simular = async () => {
     try {
       const [bIras, bPac] = await Promise.all([lerBanco('iras'), lerBanco('pacientes')]);
-      const r = conciliar(JSON.parse(JSON.stringify(bIras.casos || [])), bPac.internacoes || [], false);
+      const r = conciliar(JSON.parse(JSON.stringify(bIras.casos || [])), bPac.internacoes || [], bPac.pacientes || [], false);
       previa.textContent = `Prévia: ${fmtInt(r.digitados)} caso(s) do app passam a "digitado" (${fmtInt(r.reabertos)} estavam descartados e são reabertos); `
         + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.semPar.length)} registro(s) do Tasy sem par no app`
         + (campoCriar.checked ? ` — entram como suspeitas, para confirmar a topografia na aba Infecções.` : ' — ficam só na lista abaixo.');
@@ -1173,7 +1178,7 @@ async function telaRegistroIH(arquivo, leitura) {
           const r = await comTrava(['iras'], async () => {
             const bIras = await lerBanco('iras'); const bPac = await lerBanco('pacientes');
             bIras.casos = bIras.casos || [];
-            const rr = conciliar(bIras.casos, bPac.internacoes || [], true);
+            const rr = conciliar(bIras.casos, bPac.internacoes || [], bPac.pacientes || [], true);
             await gravarBanco('iras', bIras);
             return rr;
           });

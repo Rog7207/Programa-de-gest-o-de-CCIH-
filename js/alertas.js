@@ -691,10 +691,14 @@ const CATALOGO_CARGAS = [
   { id: 'cirurgias_2550', ordem: 1, frequencia: 'semanal', tasy: '2550', rotulo: 'Cirurgias realizadas + telefones', tipos: ['cirurgias'] },
   { id: 'profilaxia_1714', ordem: 2, frequencia: 'semanal', tasy: '1714', rotulo: 'Profilaxia cirúrgica', tipos: ['cirurgias'], campo: 'ProfilaxiaAntibiotico' },
   { id: 'obitos_836', ordem: 3, frequencia: 'semanal', tasy: '836', rotulo: 'Óbitos', tipos: ['obitos'] },
-  { id: 'iras_2485', ordem: 4, frequencia: 'semanal', tasy: '2485', rotulo: 'IRAS do IMAS (conciliação)', tipos: ['iras_tasy'] },
+  { id: 'registro_ih_1186', ordem: 4, frequencia: 'semanal', tasy: '1186', rotulo: 'IRAS registradas no Tasy pela CCIH (conciliação)', tipos: [] },
+  /* 391 (IMAS, por período): a ALTA real e a data de nascimento — fecha as internações que a foto
+     deixa abertas; importar como Internações (nascimento) e como Altas (06/12/2026). */
+  { id: 'altas_391', ordem: 5, frequencia: 'semanal', tasy: '391', rotulo: 'Pacientes de alta (IMAS) — altas e nascimento', tipos: ['altas'] },
   { id: 'niss_3066', ordem: 1, frequencia: 'mensal', tasy: '3066', rotulo: 'Invasividade NISS (CTI e UTI neonatal)', tipos: ['censo_setor'] },
+  { id: 'consumo_2381', ordem: 2, frequencia: 'mensal', tasy: '2381', rotulo: 'Consumo de antimicrobianos da farmácia (DDD)', tipos: [] },
   /* Sem cadência fixa — registrados para o histórico, fora da lista de conferência. */
-  { id: 'altas', frequencia: null, rotulo: 'Altas', tipos: ['altas'] },
+  { id: 'iras_2485', frequencia: null, tasy: '2485', rotulo: 'IRAS do IMAS (2485 — vem vazio; usar o 1186)', tipos: ['iras_tasy'] },
   { id: 'higiene_maos', frequencia: null, rotulo: 'Higiene das mãos', tipos: ['higiene_maos'] },
   { id: 'antimicrobianos', frequencia: null, rotulo: 'Catálogo da farmácia', tipos: ['antimicrobianos'] },
   { id: 'sepse', frequencia: null, rotulo: 'Protocolo de sepse', tipos: ['sepse'] },

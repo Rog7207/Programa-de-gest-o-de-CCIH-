@@ -241,6 +241,8 @@ async function montarReuniao(conteudo) {
         const c = dados.consumoAtb.filter(m => m.mes >= anoRef + '-01');
         const ultimo = c[c.length - 1] || {};
         const comDDD = c.filter(m => m.dddMil !== null);
+        const comFarm = c.filter(m => m.dddFarmMil !== null);
+        const foraTabela = [...new Set(c.flatMap(m => m.farmForaDaTabela || []))];
         const semDose = c.reduce((s, m) => s + m.semDose, 0), naoConv = c.reduce((s, m) => s + m.naoConvertida.reduce((x, [, n]) => x + n, 0), 0);
         const motivos = new Map(); c.forEach(m => m.naoConvertida.forEach(([mot, n]) => motivos.set(mot, (motivos.get(mot) || 0) + n)));
         return el('div', {},
@@ -250,15 +252,19 @@ async function montarReuniao(conteudo) {
           comDDD.length
             ? linhasMensais(c, [{ rotulo: 'UTI adulto (CTI)', campo: 'dddMilUti', cor: '#b03a2e' }, { rotulo: 'Hospital', campo: 'dddMil', cor: '#0d3f7a' }], { titulo: 'DDD por 1.000 pacientes-dia' })
             : el('p', { class: 'texto-suave' }, 'Sem dose nas prescrições do período — o DDD precisa do relatório de prescrições do Tasy (com dose) importado diariamente.'),
+          comFarm.length ? el('h3', {}, 'DDD por DISPENSAÇÃO da farmácia (Tasy 2381) por 1.000 pacientes-dia') : null,
+          comFarm.length ? linhasMensais(c, [{ rotulo: 'UTI adulto (CTI)', campo: 'dddFarmMilUti', cor: '#b03a2e' }, { rotulo: 'Hospital', campo: 'dddFarmMil', cor: '#0d3f7a' }], { titulo: 'DDD (dispensação) por 1.000 pacientes-dia' }) : null,
           el('table', { class: 'tabela reuniao-tabela' },
-            el('thead', {}, el('tr', {}, ['Mês', 'DOT UTI', 'DOT hosp.', 'DDD UTI', 'DDD hosp.', 'Dias com dose', 'Pac.-dia UTI', 'Pac.-dia hosp.'].map(t => el('th', {}, t)))),
-            el('tbody', {}, c.map(m => el('tr', {}, [m.mes.slice(5) + '/' + m.mes.slice(2, 4), m.dotMilUti, m.dotMil, m.dddMilUti, m.dddMil, m.coberturaDose + '%', m.pdUti || '—', m.pdHosp].map(v => el('td', {}, _fmtIndicador(v))))))),
+            el('thead', {}, el('tr', {}, ['Mês', 'DOT UTI', 'DOT hosp.', 'DDD UTI', 'DDD hosp.', 'Dias com dose', 'DDD farm. UTI', 'DDD farm. hosp.', 'Pac.-dia UTI', 'Pac.-dia hosp.'].map(t => el('th', {}, t)))),
+            el('tbody', {}, c.map(m => el('tr', {}, [m.mes.slice(5) + '/' + m.mes.slice(2, 4), m.dotMilUti, m.dotMil, m.dddMilUti, m.dddMil, m.coberturaDose + '%', m.dddFarmMilUti, m.dddFarmMil, m.pdUti || '—', m.pdHosp].map(v => el('td', {}, _fmtIndicador(v))))))),
           el('p', { class: 'texto-suave' },
             `Pacientes-dia da UTI: ${ultimo.fonteUti === 'NISS' ? 'censo NISS' : ultimo.fonteUti === 'passagens' ? 'passagem por setores (foto diária)' : 'não disponível no último mês'}; do hospital: censo individual. `
             + `DDD só nos meses em que ao menos ${Math.round(DDD_COBERTURA_MINIMA * 100)}% dos dias de terapia têm dose convertível${comDDD.length ? ' (desde ' + comDDD[0].mes.slice(5) + '/' + comDDD[0].mes.slice(2, 4) + ')' : ''}; com cobertura abaixo de 100% o DDD está subestimado na mesma proporção. `
             + (semDose ? `${fmtInt(semDose)} prescrição(ões) sem dose no período (não entram no DDD). ` : '')
             + (naoConv ? `${fmtInt(naoConv)} com dose não convertível (${[...motivos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, n]) => m + ': ' + n).join('; ')}). ` : '')
-            + 'Tabela de DDD e apresentações: config.xlsx, aba ddd_antibioticos (OMS ATC/DDD, a conferir pela CCIH).'));
+            + 'Tabela de DDD e apresentações: config.xlsx, aba ddd_antibioticos (OMS ATC/DDD, a conferir pela CCIH). '
+            + (comFarm.length ? `DDD por dispensação: unidades dispensadas pela farmácia (Tasy 2381) × concentração ÷ DDD — não depende da dose prescrita nem do fim do curso; é o consumo oficial quando o mês tem o 2381 importado. ` : '')
+            + (foraTabela.length ? `Antimicrobianos dispensados fora da tabela de DDD (não contam): ${foraTabela.slice(0, 8).join('; ')}${foraTabela.length > 8 ? '…' : ''}.` : '')));
       } }] : []),
 
     /* 6. Avaliações de antibiótico da visita à UTI adulto (o relatório do Tasy não sai). */

@@ -60,7 +60,12 @@ const ESQUEMAS = {
          É a matéria-prima do cruzamento futuro entre conduta e desfecho microbiológico. */
       decisoes_empiricas: ['ID_Decisao', 'Data', 'Hora', 'Prontuario', 'CRM', 'Protocolo', 'Sindrome', 'ID_Fluxo', 'Respostas',
         'EsquemaSugerido', 'AvisosLocais', 'CondutaAdotada', 'SeguiuProtocolo', 'AntibiogramaPeriodo',
-        'VersaoProtocolo', 'VersaoMiniapp', 'CriadoPor', 'CriadoEm', 'ImportadoPor', 'ImportadoEm']
+        'VersaoProtocolo', 'VersaoMiniapp', 'CriadoPor', 'CriadoEm', 'ImportadoPor', 'ImportadoEm'],
+      /* Dispensação da farmácia por mês × setor × apresentação (Tasy 2381; 2380 agregado):
+         é a base do DDD oficial — o DOT pelas prescrições fica inflado por cursos sem fim
+         registrado (06/12/2026: meropenem nov = 1.511 frascos dispensados × 2.889 DOT). */
+      consumo_farmacia: ['ID_Consumo', 'Competencia', 'Setor', 'Antibiotico', 'Apresentacao', 'ConcentracaoPorUnidade',
+        'UnidadeConcentracao', 'Quantidade', 'Valor', 'Fonte', 'CriadoPor', 'CriadoEm']
     }
   },
   cirurgias: {
@@ -153,8 +158,12 @@ const ESQUEMAS = {
       /* Passagem de setor (transferências): uma linha por estada em setor, com entrada e
          saída datadas. Dá pacientes-dia POR SETOR de verdade — o único que sabe ONDE o
          paciente ficou, não só por onde entrou. */
+      /* CodigoPessoa = a coluna "Prontuário" do 2536, que NÃO é o prontuário do 50023 (é outro
+         identificador do Tasy, provavelmente o código da pessoa física; 100% diferente nos 4.186
+         atendimentos comuns aos dois relatórios em 06/12/2026). Prontuario fica vazio nas
+         passagens: a ligação com o paciente é sempre pelo Atendimento. */
       passagem_setor: ['ID_Passagem', 'Atendimento', 'Setor', 'EntradaSetor', 'SaidaSetor',
-        'CriadoPor', 'CriadoEm', 'Prontuario', 'Leito']
+        'CriadoPor', 'CriadoEm', 'Prontuario', 'Leito', 'CodigoPessoa']
     }
   },
   dispositivos: {
@@ -267,8 +276,8 @@ const VOCAB_APLICACAO = {
   materiais: [['culturas', 'culturas', 'Material']],
   microrganismos: [['culturas', 'culturas', 'Microrganismo'], ['iras', 'casos', 'Microrganismo']],
   antibioticos: [['culturas', 'sensibilidade', 'Antibiotico'], ['antibioticos', 'prescricoes', 'Antibiotico'],
-    ['antibioticos', 'avaliacoes', 'Antibiotico'], ['uti', 'avaliacoes_atb', 'Antibiotico']],
-  setores: [['sepse', 'casos', 'Setor'], ['culturas', 'culturas', 'Setor'], ['antibioticos', 'prescricoes', 'Setor'],
+    ['antibioticos', 'avaliacoes', 'Antibiotico'], ['antibioticos', 'consumo_farmacia', 'Antibiotico'], ['uti', 'avaliacoes_atb', 'Antibiotico']],
+  setores: [['sepse', 'casos', 'Setor'], ['culturas', 'culturas', 'Setor'], ['antibioticos', 'prescricoes', 'Setor'], ['antibioticos', 'consumo_farmacia', 'Setor'],
     ['pacientes', 'internacoes', 'SetorAtual'], ['pacientes', 'obitos', 'Setor'], ['iras', 'casos', 'Setor'],
     ['isolamentos', 'precaucoes', 'Setor'], ['uti', 'visitas', 'Setor'], ['uti', 'avaliacoes_atb', 'Setor'],
     ['evolucoes', 'evolucoes', 'Setor'],

@@ -1390,6 +1390,98 @@ function lerImasOcorrencias(matriz) {
   return { reconhecido: true, linhas: saida, problemas, ignoradasDescartadas };
 }
 
+/* ---- Registro de Infecção Hospitalar (relatório 1186 do Tasy, CCIH) -----------------
+   "C.C.I.H - Registro de Infecção Hospitalar": é a lista do que a CCIH DIGITOU no Tasy (o 2485
+   do IMAS vem vazio). Texto tabulado paginado em que o cabeçalho se repete antes de CADA linha:
+   Atendimento, Nome, Ficha, Dt infeccao (data do REGISTRO), Dt origem infeccao (data clínica,
+   quando preenchida), Setor origem, Caso infeccao, Sepse. Não traz topografia. A Ficha é a chave
+   da linha no Tasy (vai para ID_Tasy). Linhas de "Paciente Teste" (registro de teste da TI)
+   ficam de fora. */
+function lerRegistroInfeccaoHospitalar(matriz) {
+  const linhas = (matriz || []);
+  let reconhecido = false, col = null;
+  const saida = [], problemas = [];
+  const dataDe = v => { const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+  for (const bruta of linhas) {
+    const cels = (bruta || []).map(c => String(c == null ? '' : c).trim());
+    const junto = normalizarTexto(cels.join(' '));
+    if (!junto) continue;
+    if (junto.includes('registrodeinfeccaohospitalar')) { reconhecido = true; continue; }
+    const norm = cels.map(c => normalizarTexto(c));
+    const iAt = norm.indexOf('atendimento');
+    if (iAt >= 0 && norm.includes('ficha')) {
+      const achar = t => { const j = norm.findIndex(t); return j < 0 ? null : j; };
+      col = { at: iAt, nome: achar(n => n === 'nome' || n === 'paciente'), ficha: achar(n => n === 'ficha'),
+        dtInf: achar(n => n.startsWith('dtinfec')), dtOrig: achar(n => n.startsWith('dtorigem')),
+        setor: achar(n => n.startsWith('setororigem') || n === 'setor'), caso: achar(n => n.startsWith('casoinfec')), sepse: achar(n => n === 'sepse') };
+      continue;
+    }
+    if (!col || /^de:|^ate:|impressoem|pagina|^total/.test(junto) || junto.includes('comissaodecontrole') || junto.includes('tipodedata') || junto === 'filtros') continue;
+    const at = (cels[col.at] || '').replace(/\D/g, '');
+    if (!/^\d{5,}$/.test(at)) continue;
+    const v = j => j == null ? '' : (cels[j] || '');
+    const nome = v(col.nome);
+    if (/paciente\s*teste/i.test(nome)) continue;
+    const dtInf = dataDe(v(col.dtInf)), dtOrig = dataDe(v(col.dtOrig));
+    if (!dtInf && !dtOrig) { problemas.push('registro sem data: atendimento ' + at); continue; }
+    saida.push({ Atendimento: at, NomePaciente: nome, Ficha: v(col.ficha).replace(/\D/g, ''),
+      DataInfeccao: dtOrig || dtInf, DataRegistro: dtInf, Setor: v(col.setor), Caso: v(col.caso), Sepse: v(col.sepse) });
+  }
+  if (!reconhecido || !col) return { reconhecido: false, linhas: [], problemas: [] };
+  return { reconhecido: true, linhas: saida, problemas };
+}
+
+/* ---- Consumo de antimicrobianos da farmácia (relatórios 2381 e 2380 do Tasy) ----------
+   2381 = dispensação por mês × centro de custo/setor × apresentação (desde 2023); 2380 = o mesmo
+   por atendimento/documento. Colunas: Dt mesano referencia, Ds setor consumo (2381) ou Ds setor
+   atendimento (2380), Ds medicamento, Ds material, Qt concentracao total, Cd unid med conc total,
+   Qt movimento (UNIDADES dispensadas), Vl movimento. Agrega por competência × setor × apresentação
+   — é a base do DDD por dispensação (o DOT das prescrições fica inflado por cursos sem fim). */
+function lerConsumoFarmacia(matriz) {
+  const linhas = (matriz || []);
+  let cab = -1, col = null, fonte = '';
+  for (let i = 0; i < linhas.length && i < 30; i++) {
+    const norm = (linhas[i] || []).map(c => normalizarTexto(String(c == null ? '' : c)));
+    const achar = t => { const j = norm.findIndex(t); return j < 0 ? null : j; };
+    const iMes = achar(n => n.startsWith('dtmesano')), iQt = achar(n => n === 'qtmovimento'), iMed = achar(n => n === 'dsmedicamento');
+    if (iMes != null && iQt != null && iMed != null) {
+      cab = i;
+      const iSetor = achar(n => n === 'dssetorconsumo'), iSetorAtd = achar(n => n === 'dssetoratendimento');
+      fonte = iSetor != null ? '2381' : '2380';
+      col = { mes: iMes, qt: iQt, med: iMed, setor: iSetor != null ? iSetor : iSetorAtd, material: achar(n => n === 'dsmaterial'),
+        conc: achar(n => n.startsWith('qtconcentracao')), unid: achar(n => n.startsWith('cdunidmedconc')), valor: achar(n => n === 'vlmovimento') };
+      break;
+    }
+  }
+  if (cab < 0) return { reconhecido: false, linhas: [], problemas: [] };
+  const num = v => { const t = String(v == null ? '' : v).trim().replace(/\s/g, ''); if (!t) return 0; const n = Number(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
+  const competencia = v => {
+    const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}`;
+    const iso = String(v).match(/^(\d{4})-(\d{2})/); if (iso) return iso[1] + '-' + iso[2];
+    if (v instanceof Date) return v.toISOString().slice(0, 7);
+    /* leitura crua do .xls: data como número serial do Excel */
+    if (typeof v === 'number' && v > 30000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 7);
+    return '';
+  };
+  const grupos = new Map(), problemas = [];
+  let lidas = 0;
+  for (const bruta of linhas.slice(cab + 1)) {
+    const l = bruta || [];
+    const v = j => j == null ? '' : String(l[j] == null ? '' : l[j]).trim();
+    const comp = competencia(l[col.mes]);
+    const med = v(col.med);
+    if (!comp || !med) continue;
+    lidas++;
+    const setor = v(col.setor), material = v(col.material) || med;
+    const k = comp + '|' + normalizarTexto(setor) + '|' + normalizarTexto(material);
+    let g = grupos.get(k);
+    if (!g) { g = { Competencia: comp, Setor: setor, Antibiotico: med, Apresentacao: material, ConcentracaoPorUnidade: num(v(col.conc)), UnidadeConcentracao: v(col.unid), Quantidade: 0, Valor: 0, Fonte: fonte }; grupos.set(k, g); }
+    g.Quantidade += num(v(col.qt)); g.Valor += num(v(col.valor));
+  }
+  const saida = [...grupos.values()].filter(g => g.Quantidade !== 0).map(g => ({ ...g, Quantidade: Math.round(g.Quantidade * 1000) / 1000, Valor: Math.round(g.Valor * 100) / 100 }));
+  return { reconhecido: true, linhas: saida, problemas, lidas, fonte };
+}
+
 /* ---- Movimentação de pacientes / transferências (relatório 2536 do Tasy) -------------
    "HNSC - Movimentação de pacientes": texto tabulado paginado, AGRUPADO POR UNIDADE — uma
    linha com o nome da unidade (setor) e, abaixo, uma linha por passagem: Paciente,
@@ -1440,8 +1532,12 @@ function lerMovimentacaoPacientes(matriz) {
     }
     const entrada = dataHora(val(l, col.entrada));
     if (!entrada) { problemas.push('passagem sem data de entrada: ' + val(l, col.paciente) + ' / ' + atend); continue; }
+    /* A coluna "Prontuário" do 2536 NÃO é o prontuário do 50023: é outro identificador do Tasy
+       (provável código da pessoa física; 100% diferente nos 4.186 atendimentos comuns aos dois
+       relatórios, 06/12/2026). Vai em CodigoPessoa; Prontuario fica vazio e a ligação com o
+       paciente é pelo Atendimento. */
     saida.push({
-      Atendimento: atend, Prontuario: normalizarProntuario(val(l, col.prontuario)),
+      Atendimento: atend, Prontuario: '', CodigoPessoa: normalizarProntuario(val(l, col.prontuario)),
       NomePaciente: val(l, col.paciente), Setor: setorAtual,
       EntradaSetor: entrada, SaidaSetor: dataHora(val(l, col.saida)),
       TipoAcomodacao: val(l, col.acomodacao), Convenio: val(l, col.convenio)
@@ -2169,11 +2265,20 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
     if (!String(p.SaidaSetor || '').trim()) abertas.set(normalizarProntuario(p.Atendimento), p);
   }
   const gerarID = proximoID(den.passagem_setor, 'ID_Passagem', 'PAS');
-  /* prontuário de cada atendimento, pelas passagens do 2536 (e pelo índice extra, se vier) */
+  /* prontuário de cada atendimento: pelas internações já conhecidas (censo 50023/391) e pelo
+     índice extra, se vier. As passagens do 2536 NÃO servem: a coluna "Prontuário" delas é o
+     código da pessoa, não o prontuário (06/12/2026) — usá-la criou 138 internações e 4.607
+     cadastros com o número errado. Atendimento que o censo ainda não trouxe entra com o
+     prontuário provisório "AT-<atendimento>", que a unificação resolve quando o censo chegar. */
   const prontuarioDe = new Map(bancos.prontuarioPorAtendimento || []);
+  for (const i of internacoes) {
+    const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario);
+    if (a && pr && !/^AT-/i.test(pr) && !prontuarioDe.has(a)) prontuarioDe.set(a, pr);
+  }
+  const codigoDe = new Map();
   for (const p of den.passagem_setor) {
-    const a = normalizarProntuario(p.Atendimento), pr = normalizarProntuario(p.Prontuario);
-    if (a && pr && !prontuarioDe.has(a)) prontuarioDe.set(a, pr);
+    const a = normalizarProntuario(p.Atendimento), c = normalizarProntuario(p.CodigoPessoa);
+    if (a && c && !codigoDe.has(a)) codigoDe.set(a, c);
   }
   const gerarIDInternacao = proximoID(internacoes, 'ID_Internacao', 'INT');
   const r = { internacoes: 0, setorAtualizado: 0, leitoAtualizado: 0, desconhecidos: 0, internacoesCriadas: 0, passagensNovas: 0, transferencias: 0, encerradas: 0 };
@@ -2183,8 +2288,8 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
     if (!atd || vistos.has(atd)) continue;
     vistos.add(atd);
     let i = porAtd.get(atd);
-    if (!i && prontuarioDe.has(atd)) {
-      i = { ID_Internacao: gerarIDInternacao(), Prontuario: prontuarioDe.get(atd), Atendimento: atd,
+    if (!i) {
+      i = { ID_Internacao: gerarIDInternacao(), Prontuario: prontuarioDe.get(atd) || ('AT-' + atd), Atendimento: atd,
         DataInternacao: f.DataInternacao || dia, DataAlta: '', SetorAtual: f.Setor, Leito: f.Leito || '',
         CriadoPor: (usuario || '') + ' (foto 2396)', CriadoEm: agora || '' };
       internacoes.push(i);
@@ -2203,7 +2308,7 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
     }
     if (aberta) { aberta.SaidaSetor = dia; r.transferencias++; }
     const nova = { ID_Passagem: gerarID(), Atendimento: atd, Setor: f.Setor, EntradaSetor: dia, SaidaSetor: '',
-      CriadoPor: usuario || '', CriadoEm: agora || '', Prontuario: prontuarioDe.get(atd) || '', Leito: f.Leito || '' };
+      CriadoPor: usuario || '', CriadoEm: agora || '', Prontuario: '', CodigoPessoa: codigoDe.get(atd) || '', Leito: f.Leito || '' };
     den.passagem_setor.push(nova);
     abertas.set(atd, nova);
     r.passagensNovas++;
@@ -2215,6 +2320,128 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
   }
   return r;
 }
+
+/* ---- Reparo do código de pessoa do 2536 gravado como prontuário (06/12/2026) ----
+   Até 06/12/2026 a coluna "Prontuário" do 2536 era lida como prontuário. Ela é OUTRO identificador
+   do Tasy (provável código da pessoa física): nos 4.186 atendimentos comuns ao 2536 e ao 50023 o
+   número era diferente em 100%. O engano entrou em passagem_setor.Prontuario, criou cadastro com
+   esse número, deixou a foto 2396 criar internações com ele e, pelo atendimento, culturas,
+   prescrições, IRAS e cirurgias herdaram o prontuário errado (banco de 04/12: 4.607 cadastros,
+   138 internações, 108 culturas, 226 prescrições, 9 IRAS, 38 cirurgias).
+   Reparo PURO, sobre os bancos em memória (o cartão de Configurações faz backup e grava):
+   1. passagem_setor: Prontuario → CodigoPessoa (toda passagem veio do 2536 ou da foto);
+   2. um número é CÓDIGO (e não prontuário) quando é código em alguma passagem e nunca foi
+      prontuário de internação vinda do censo (CriadoPor sem "foto 2396");
+   3. internação com código: outra internação do censo com o mesmo atendimento → funde nela;
+      senão recebe o prontuário resolvido ou o provisório AT-<atendimento>;
+   4. toda aba com coluna Prontuario (culturas, prescrições, IRAS, cirurgias, isolamentos, sepse,
+      dispositivos, evoluções…) segue para o prontuário resolvido: pelo atendimento do próprio
+      registro, ou pelo código → atendimentos das passagens → internação do censo;
+   5. cadastro com código: removido se o prontuário resolvido já tem cadastro (copia nome/sexo/
+      telefone que faltem), renumerado se não tem, mantido como PENDENTE se não resolveu —
+      a contagem de pendentes diz para rodar de novo depois de importar 50023/391.
+   Devolve contagens, `pendentes` e `exemplos` (só números, nunca nome). */
+function repararCodigoPessoa(bancos) {
+  const np = normalizarProntuario;
+  const pac = bancos.pacientes = bancos.pacientes || {};
+  pac.pacientes = pac.pacientes || []; pac.internacoes = pac.internacoes || [];
+  const den = bancos.denominadores = bancos.denominadores || {};
+  den.passagem_setor = den.passagem_setor || [];
+  const r = { passagensMovidas: 0, internacoesFundidas: 0, internacoesRenumeradas: 0, internacoesProvisorias: 0,
+    cadastrosRemovidos: 0, cadastrosRenumerados: 0, cadastrosPendentes: 0, registros: {}, registrosPendentes: 0, codigos: 0, exemplos: [] };
+  const ex = t => { if (r.exemplos.length < 12) r.exemplos.push(t); };
+  /* prontuários do censo (internações que não nasceram da foto) e o prontuário de cada atendimento */
+  const daFoto = i => /foto 2396/i.test(String(i.CriadoPor || ''));
+  const prontCenso = new Set(pac.internacoes.filter(i => !daFoto(i)).map(i => np(i.Prontuario)).filter(v => v && !/^AT-/i.test(v)));
+  const censoDoAtd = new Map();
+  for (const i of pac.internacoes) { const a = np(i.Atendimento), pr = np(i.Prontuario); if (a && pr && !daFoto(i) && !/^AT-/i.test(pr) && !censoDoAtd.has(a)) censoDoAtd.set(a, pr); }
+  /* 1. passagens: Prontuario é código quando difere do censo do mesmo atendimento, ou quando não
+     é prontuário de censo nenhum e a passagem é da era do 2536 (out/2026+). Passagens antigas
+     vindas dos PDFs de transferência trazem prontuário verdadeiro e ficam como estão. */
+  const eraDo2536 = p => String(p.CriadoEm || '').slice(0, 7) >= '2026-10' || String(p.EntradaSetor || '').slice(0, 7) >= '2026-10';
+  for (const p of den.passagem_setor) {
+    const v = np(p.Prontuario);
+    if (!v) continue;
+    const censo = censoDoAtd.get(np(p.Atendimento));
+    const ehCod = censo ? censo !== v : (!prontCenso.has(v) && eraDo2536(p));
+    if (ehCod) { if (!np(p.CodigoPessoa)) p.CodigoPessoa = v; p.Prontuario = ''; r.passagensMovidas++; }
+  }
+  /* 2. códigos = o que foi para CodigoPessoa e nunca foi prontuário do censo */
+  const codigos = new Set(den.passagem_setor.map(p => np(p.CodigoPessoa)).filter(v => v && !prontCenso.has(v)));
+  r.codigos = codigos.size;
+  if (!codigos.size) return r;
+  const ehCodigo = v => codigos.has(np(v));
+  /* atendimento → prontuário do censo; código → atendimentos */
+  const prontDoAtd = new Map();
+  for (const i of pac.internacoes) {
+    const a = np(i.Atendimento), pr = np(i.Prontuario);
+    if (a && pr && !ehCodigo(pr) && !/^AT-/i.test(pr) && !prontDoAtd.has(a)) prontDoAtd.set(a, pr);
+  }
+  const atdsDoCodigo = new Map();
+  const liga = (c, a) => { if (!c || !a) return; if (!atdsDoCodigo.has(c)) atdsDoCodigo.set(c, new Set()); atdsDoCodigo.get(c).add(a); };
+  for (const p of den.passagem_setor) if (ehCodigo(p.CodigoPessoa)) liga(np(p.CodigoPessoa), np(p.Atendimento));
+  for (const i of pac.internacoes) if (ehCodigo(i.Prontuario)) liga(np(i.Prontuario), np(i.Atendimento));
+  const resolvido = new Map();     /* código → prontuário do censo (único) ou '' */
+  for (const [c, atds] of atdsDoCodigo) {
+    const ps = new Set([...atds].map(a => prontDoAtd.get(a)).filter(Boolean));
+    resolvido.set(c, ps.size === 1 ? [...ps][0] : '');
+    if (ps.size > 1) ex(`código ${c} liga a ${ps.size} prontuários do censo (${[...ps].join(', ')}) — mantido pendente`);
+  }
+  /* provisório AT-<atendimento> (foto, cirurgia sem censo) resolve pelo próprio atendimento */
+  const provisorio = v => /^AT-\d+$/i.test(np(v));
+  const alvo = v => ehCodigo(v) || provisorio(v);
+  const prontDe = (v, atendimento) => prontDoAtd.get(np(atendimento)) || (provisorio(v) ? prontDoAtd.get(np(v).slice(3)) : resolvido.get(np(v))) || '';
+  /* 3. internações com código ou provisórias */
+  const porAtdCenso = new Map();
+  for (const i of pac.internacoes) { const a = np(i.Atendimento); if (a && !alvo(i.Prontuario)) porAtdCenso.set(a, i); }
+  const manter = [];
+  for (const i of pac.internacoes) {
+    if (!alvo(i.Prontuario)) { manter.push(i); continue; }
+    const a = np(i.Atendimento), real = porAtdCenso.get(a);
+    if (real) {
+      for (const k of ['SetorAtual', 'Leito']) if (!String(real[k] || '').trim() && String(i[k] || '').trim()) real[k] = i[k];
+      r.internacoesFundidas++; ex(`internação ${i.ID_Internacao} (atendimento ${a}) fundida na ${real.ID_Internacao}`);
+      continue;
+    }
+    const pr = prontDe(i.Prontuario, a);
+    if (pr) { r.internacoesRenumeradas++; i.Prontuario = pr; }
+    else if (a && !provisorio(i.Prontuario)) { r.internacoesProvisorias++; i.Prontuario = 'AT-' + a; }
+    manter.push(i);
+  }
+  pac.internacoes = manter;
+  /* 4. demais abas com Prontuario */
+  for (const [nomeBanco, banco] of Object.entries(bancos)) {
+    if (!banco || typeof banco !== 'object') continue;
+    for (const [aba, linhas] of Object.entries(banco)) {
+      if (!Array.isArray(linhas) || (nomeBanco === 'pacientes' && (aba === 'pacientes' || aba === 'internacoes')) || (nomeBanco === 'denominadores' && aba === 'passagem_setor')) continue;
+      if (!linhas.some(l => l && Object.prototype.hasOwnProperty.call(l, 'Prontuario'))) continue;
+      let n = 0;
+      for (const l of linhas) {
+        if (!l || !alvo(l.Prontuario)) continue;
+        const pr = prontDe(l.Prontuario, l.Atendimento);
+        if (pr) { l.Prontuario = pr; n++; } else if (ehCodigo(l.Prontuario)) r.registrosPendentes++;
+      }
+      if (n) r.registros[nomeBanco + '.' + aba] = n;
+    }
+  }
+  /* 5. cadastro */
+  const porPront = new Map(pac.pacientes.map(p => [np(p.Prontuario), p]));
+  const ficam = [];
+  for (const p of pac.pacientes) {
+    /* só cadastro nascido na era do 2536 (out/2026+) pode ser código; os antigos ficam */
+    if (!alvo(p.Prontuario) || (ehCodigo(p.Prontuario) && String(p.CriadoEm || '').slice(0, 7) < '2026-10')) { ficam.push(p); continue; }
+    const pr = prontDe(p.Prontuario, '');
+    if (!pr) { if (ehCodigo(p.Prontuario)) r.cadastrosPendentes++; ficam.push(p); continue; }
+    const real = porPront.get(pr);
+    if (real && real !== p) {
+      for (const k of ['Nome', 'Sexo', 'Telefone', 'DataNascimento']) if (!String(real[k] || '').trim() && String(p[k] || '').trim()) real[k] = p[k];
+      r.cadastrosRemovidos++;
+    } else { p.Prontuario = pr; porPront.set(pr, p); r.cadastrosRenumerados++; ficam.push(p); }
+  }
+  pac.pacientes = ficam;
+  return r;
+}
+
 
 /* ---- Reconciliação das INTERNAÇÕES pelas passagens (05/12/2026) ----
    Achado na auditoria do banco de 04/12/2026: 1.991 de 2.396 internações "abertas" não estavam
@@ -5471,7 +5698,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { reconciliarInternacoes, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

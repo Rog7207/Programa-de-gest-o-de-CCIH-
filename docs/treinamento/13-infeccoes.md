@@ -47,7 +47,7 @@ No alto há cinco sub-abas, e o número ao lado de cada uma é o tamanho da fila
 | Sub-aba | O que mostra | O que você faz ali |
 |---|---|---|
 | **A confirmar** | suspeitas aguardando a segunda assinatura | confirma ou descarta |
-| **A digitar no Tasy** | infecções confirmadas que ainda não foram digitadas no prontuário | digita no Tasy e clica "Já digitei" |
+| **A digitar no Tasy** | infecções confirmadas que ainda não foram digitadas no prontuário | digita no Tasy; o relatório 1186 marca como digitada sozinho ("Já digitei" só adianta) |
 | **Confirmadas e digitadas** | as IRAS oficiais | consulta; corrige agente ou cirurgia se precisar |
 | **Indicadores** | taxas, gráficos e tabelas do período | lê; usa na reunião |
 | **Evoluções com sinais** | o radar das evoluções | abre suspeita quando cabe |

@@ -327,7 +327,12 @@ async function montarAnaliseNoturna() {
       chaveInfo.textContent = 'chave cifrada para o consultório — copie o texto abaixo e envie (só a chave privada do consultório abre)';
     } catch (e) { chaveInfo.textContent = 'Erro ao cifrar: ' + e.message + ' (a chave pública está completa?)'; }
   };
-  const salvar = async () => { await iaLote.gravarMeta({ ia_lote_url: iUrl.value.trim(), ia_lote_segredo: iSeg.value.trim() }); status.className = 'texto-suave'; status.textContent = iaLoteConfigurada(await iaLote.config()) ? 'Salvo no config.xlsx.' : 'Salvo, mas incompleto: a URL precisa terminar em /exec e o segredo não pode ficar vazio.'; };
+  /* 07/12/2026: campo vazio NÃO apaga o que está salvo — "Testar" chama salvar, e um clique com os
+     campos ainda vazios apagava a URL e o segredo da CCIH */
+  const salvar = async () => { const atual = await iaLote.config(); const novos = {};
+    if (iUrl.value.trim() || !atual.url) novos.ia_lote_url = iUrl.value.trim() || atual.url;
+    if (iSeg.value.trim() || !atual.segredo) novos.ia_lote_segredo = iSeg.value.trim() || atual.segredo;
+    if (Object.keys(novos).length) await iaLote.gravarMeta(novos); status.className = 'texto-suave'; status.textContent = iaLoteConfigurada(await iaLote.config()) ? 'Salvo no config.xlsx.' : 'Salvo, mas incompleto: a URL precisa terminar em /exec e o segredo não pode ficar vazio.'; };
   const resultado = el('p', { class: 'texto-suave' });
   const rodar = async (fn, botao) => { botao.disabled = true; resultado.className = 'texto-suave'; try { const r = await fn(t => { resultado.textContent = t; }); resultado.textContent = r.mensagem; } catch (e) { resultado.className = 'aviso-erro-texto'; resultado.textContent = e.message; } botao.disabled = false; };
   return el('div', { class: 'cartao' },

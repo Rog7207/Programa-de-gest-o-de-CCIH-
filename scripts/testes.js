@@ -7666,6 +7666,23 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('cada uma recebe o rótulo de topografia da ficha', r[0].topografia.includes('IPCS') && r[2].topografia.includes('ISC'));
   }
 
+  console.log('\n== 123. Data de nascimento pela idade na entrada (50023, 07/12/2026) ==');
+  {
+    const r = [
+      { DataInternacao: '2026-10-01', IdadeAnos: '31', IdadeMeses: '3', IdadeDias: '24' },
+      { DataInternacao: '01/10/2026 02:30:42', IdadeAnos: '35', IdadeMeses: '11', IdadeDias: '8' },
+      { DataInternacao: '2026-03-31', IdadeAnos: '0', IdadeMeses: '1', IdadeDias: '0' },
+      { DataInternacao: '2026-10-01', IdadeAnos: '', IdadeMeses: '', IdadeDias: '' },
+      { DataInternacao: '2026-10-01', IdadeAnos: '50', DataNascimento: '1976-01-01' }];
+    const n = imp.preencherNascimentoPelaIdade(r);
+    verificar('nascimento = entrada − anos − meses − dias (conta do Tasy: 31a 3m 24d em 01/10/2026 → 07/06/1995; 35a 11m 8d → 23/10/1990)',
+      r[0].DataNascimento === '1995-06-07' && r[1].DataNascimento === '1990-10-23', [r[0].DataNascimento, r[1].DataNascimento]);
+    verificar('mês sem o dia (31/03 − 1 mês) fica no último dia de fevereiro; sem idade não inventa; data já presente não muda',
+      r[2].DataNascimento === '2026-02-28' && !r[3].DataNascimento && r[4].DataNascimento === '1976-01-01' && n === 3, r.map(x => x.DataNascimento));
+    const map = imp.sugerirMapeamento(['Data da entrada', 'Número do atendimento', 'Número do prontuário', 'Anos', 'Meses', 'Dias'], [], 'internacoes');
+    verificar('mapeamento do 50023 reconhece Anos/Meses/Dias', map.filter(m => m.destino).map(m => m.destino).join(',').includes('IdadeAnos,IdadeMeses,IdadeDias'), map.map(m => m.destino));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

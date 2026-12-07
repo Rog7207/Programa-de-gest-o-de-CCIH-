@@ -571,6 +571,9 @@ async function montarInfeccoes(conteudo) {
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-primario', onclick: salvar }, selCirurgia ? 'Salvar agente e cirurgia' : 'Salvar agente'),
         el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(caso.Prontuario); } }, 'Ver ficha do paciente')),
+      /* a análise da IA continua visível depois de confirmado/digitado (07/12/2026): antes só
+         aparecia na segunda análise, e o caso conciliado pelo 1186 parecia ter perdido a análise */
+      typeof areaAnaliseIA === 'function' ? areaAnaliseIA(caso) : null,
       msg));
   }
 

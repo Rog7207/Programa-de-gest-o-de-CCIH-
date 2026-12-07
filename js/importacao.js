@@ -2427,11 +2427,26 @@ function repararCodigoPessoa(bancos) {
   /* 5. cadastro */
   const porPront = new Map(pac.pacientes.map(p => [np(p.Prontuario), p]));
   const ficam = [];
+  /* prontuários referenciados em alguma aba (fora cadastro/internações): um cadastro-código sem
+     censo E sem nenhum registro ligado é só ruído da emergência/ambulatório — sai */
+  const referenciados = new Set();
+  for (const [nomeBanco, banco] of Object.entries(bancos)) {
+    if (!banco || typeof banco !== 'object') continue;
+    for (const [aba, linhas] of Object.entries(banco)) {
+      if (!Array.isArray(linhas) || (nomeBanco === 'pacientes' && aba === 'pacientes') || (nomeBanco === 'denominadores' && aba === 'passagem_setor')) continue;
+      for (const l of linhas) { const v = l && np(l.Prontuario); if (v) referenciados.add(v); }
+    }
+  }
+  r.cadastrosSemUso = 0;
   for (const p of pac.pacientes) {
     /* só cadastro nascido na era do 2536 (out/2026+) pode ser código; os antigos ficam */
     if (!alvo(p.Prontuario) || (ehCodigo(p.Prontuario) && String(p.CriadoEm || '').slice(0, 7) < '2026-10')) { ficam.push(p); continue; }
     const pr = prontDe(p.Prontuario, '');
-    if (!pr) { if (ehCodigo(p.Prontuario)) r.cadastrosPendentes++; ficam.push(p); continue; }
+    if (!pr) {
+      if (ehCodigo(p.Prontuario)) { if (referenciados.has(np(p.Prontuario))) { r.cadastrosPendentes++; ficam.push(p); } else r.cadastrosSemUso++; }
+      else ficam.push(p);
+      continue;
+    }
     const real = porPront.get(pr);
     if (real && real !== p) {
       for (const k of ['Nome', 'Sexo', 'Telefone', 'DataNascimento']) if (!String(real[k] || '').trim() && String(p[k] || '').trim()) real[k] = p[k];

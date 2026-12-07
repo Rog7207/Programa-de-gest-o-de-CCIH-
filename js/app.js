@@ -1197,7 +1197,7 @@ function montarRepararCodigoPessoa() {
       + 'O que ainda não tem censo fica pendente: importe o 50023 por período e o 391 e rode de novo.'),
     el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
   const resumo = r => `${fmtInt(r.codigos)} código(s) do 2536 · ${fmtInt(r.passagensMovidas)} passagem(ns) corrigida(s) · internações: ${fmtInt(r.internacoesFundidas)} fundida(s), ${fmtInt(r.internacoesRenumeradas)} renumerada(s), ${fmtInt(r.internacoesProvisorias)} provisória(s) AT- · `
-    + `cadastro: ${fmtInt(r.cadastrosRemovidos)} removido(s), ${fmtInt(r.cadastrosRenumerados)} renumerado(s), ${fmtInt(r.cadastrosPendentes)} pendente(s) · registros religados: ${Object.entries(r.registros).map(([k, v]) => k + ' ' + fmtInt(v)).join(', ') || 'nenhum'} · ${fmtInt(r.registrosPendentes)} pendente(s)`;
+    + `cadastro: ${fmtInt(r.cadastrosRemovidos)} removido(s), ${fmtInt(r.cadastrosRenumerados)} renumerado(s), ${fmtInt(r.cadastrosSemUso || 0)} sem uso retirado(s), ${fmtInt(r.cadastrosPendentes)} pendente(s) · registros religados: ${Object.entries(r.registros).map(([k, v]) => k + ' ' + fmtInt(v)).join(', ') || 'nenhum'} · ${fmtInt(r.registrosPendentes)} pendente(s)`;
   const lerTudo = async () => { const b = {}; for (const n of BANCOS) b[n] = await lerBanco(n).catch(() => null); for (const n of Object.keys(b)) if (!b[n]) delete b[n]; return b; };
   async function simular() {
     area.replaceChildren(el('p', {}, 'Lendo os bancos…'));

@@ -609,13 +609,17 @@ const TIPOS_RELATORIO = {
   internacoes: {
     rotulo: 'Internações (censo)',
     destino: 'pacientes',
+    exigeUmDe: ['Prontuario', 'Atendimento'],
     abaDestino: 'internacoes',
     prefixoID: 'INT',
     campoID: 'ID_Internacao',
     permiteAntibiograma: false,
     chaveNatural: ['Atendimento', 'Prontuario', 'DataInternacao'],
     campos: [
-      { id: 'Prontuario', rotulo: 'Prontuário', obrigatorio: true, tipo: 'texto', sinonimos: ['prontuario', 'numerodoprontuario', 'nprontuario', 'numprontuario', 'registro', 'matricula'] },
+      /* 07/12/2026: o 391 (IMAS, pacientes de alta) vem SEM prontuário — só atendimento + nome +
+         nascimento. O prontuário é resolvido pelo censo (atendimento) ou pelo nome único no
+         cadastro; quem não resolver entra como AT-<atendimento>, que a unificação funde depois. */
+      { id: 'Prontuario', rotulo: 'Prontuário', tipo: 'texto', sinonimos: ['prontuario', 'numerodoprontuario', 'nprontuario', 'numprontuario', 'registro', 'matricula'] },
       { id: 'NomePaciente', rotulo: 'Nome do paciente', tipo: 'texto', paraPacientes: true, sinonimos: ['nome', 'paciente', 'nomepaciente', 'nomedopaciente'] },
       { id: 'Sexo', rotulo: 'Sexo', tipo: 'texto', paraPacientes: true, sinonimos: ['sexo'] },
       { id: 'DataNascimento', rotulo: 'Data de nascimento', tipo: 'data', paraPacientes: true, sinonimos: ['datanascimento', 'datanasc', 'dtnascimento', 'nascimento', 'datadenascimento'] },

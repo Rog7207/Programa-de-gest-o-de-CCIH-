@@ -9,7 +9,7 @@
    arquivo que o botão "Analisar com IA" do modo servidor grava; os cartões mostram igual.
    O mapa código → ID fica só aqui (ia/lote-<dia>.json). Funciona no modo Excel e no servidor. */
 
-const IA_LOTE_APP = { diasJanelaAntes: 3, caracteresJanela: 30000, revalidarAvaliacaoDias: 7 };
+const IA_LOTE_APP = { diasJanelaAntes: 3, caracteresJanela: 30000, revalidarAvaliacaoDias: 7, culturasDias: 20 };
 
 function configIALote(meta) {
   const valor = chave => { const l = (meta || []).find(x => x.Chave === chave); return l ? String(l.Valor || '').trim() : ''; };
@@ -119,6 +119,37 @@ const iaLote = {
     return { casos: saida, mapa };
   },
 
+  /* culturas positivas PENDENTES de revisão dos últimos 20 dias (pedido de 07/12/2026): cada uma
+     vira um caso sintético (ID CUL-<id>) e passa pelo mesmo fluxograma da topografia do material;
+     a resposta vai para ia/CUL-<id>.json e aparece como "sugestão da IA" na revisão da cultura.
+     Nada é classificado sozinho: quem revisa continua decidindo. */
+  async casosCulturas(bancos, sal) {
+    const saida = [], mapa = {};
+    const hoje = hojeISO();
+    const lista = culturasParaOLote(((bancos.culturas || {}).culturas) || [], hoje, IA_LOTE_APP.culturasDias);
+    for (const { cultura, ficha, topografia } of lista) {
+      if (!FLUXOS_ANVISA[ficha]) continue;
+      const achada = internacaoNaColeta(cultura.Prontuario, cultura.DataColeta, (bancos.pacientes || {}).internacoes || []);
+      if (!achada || achada.situacao !== 'internado') continue;
+      const id = 'CUL-' + String(cultura.ID_Cultura);
+      const caso = { ID_IRAS: id, Prontuario: cultura.Prontuario, DataInfeccao: String(cultura.DataColeta).slice(0, 10), DataDeteccao: String(cultura.DataColeta).slice(0, 10),
+        Topografia: topografia, ID_CulturaAgente: cultura.ID_Cultura, ID_CirurgiaAssociada: '' };
+      const b = this._bancosDoAtendimento(bancos, achada.internacao.Atendimento);
+      let entrada; try { entrada = montarEntradaIA(b, caso, achada.internacao); } catch (e) { entrada = null; }
+      if (!entrada) continue;
+      const d = entrada.dossie;
+      const agente = (d.culturas || []).find(c => String(c.id) === String(cultura.ID_Cultura)) || {};
+      const triagem = triagemTemporal(ficha, entrada.fatos);
+      const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
+        { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
+      const janela = desidentificarTexto(textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento), { nomePaciente: this._nome(bancos, cultura.Prontuario) });
+      const codigo = await codigoDoCaso(sal, id);
+      saida.push(casoDoLote(codigo, 'iras', this._faixaClinica(d, achada.internacao, entrada.fatos), ctx, janela, { ficha }));
+      mapa[codigo] = { tipo: 'cultura', id, idCultura: cultura.ID_Cultura, topografia, ficha, referencia: entrada.referencia, faixa: entrada.fatos.faixa, faixaFonte: entrada.fatos.faixaFonte };
+    }
+    return { casos: saida, mapa };
+  },
+
   /* cursos de antibiótico na fila de avaliação (mesma regra da aba Antibióticos) */
   async casosATB(bancos, sal) {
     const hoje = hojeISO();
@@ -161,7 +192,9 @@ const iaLote = {
     const iras = await this.casosIRAS(bancos, chave);
     avisar('Montando os cursos de antibiótico…');
     const atb = await this.casosATB(bancos, chave);
-    const casos = iras.casos.concat(atb.casos);
+    avisar('Montando as culturas pendentes…');
+    const cul = await this.casosCulturas(bancos, chave);
+    const casos = iras.casos.concat(atb.casos, cul.casos);
     if (!casos.length) return { enviados: 0, mensagem: 'Nenhuma pendência com internação aberta para enviar.' };
     const pacote = pacoteDoLote(casos, 'hnsc');
     const problemas = conferirPacoteLimpo(pacote);
@@ -174,10 +207,10 @@ const iaLote = {
     /* mapa código → caso fica só aqui */
     const dir = await pasta.subpasta('ia');
     const w = await (await dir.getFileHandle(`lote-${nome}.json`, { create: true })).createWritable();
-    await w.write(JSON.stringify({ dia: pacote.dia, mapa: { ...iras.mapa, ...atb.mapa } })); await w.close();
+    await w.write(JSON.stringify({ dia: pacote.dia, mapa: { ...iras.mapa, ...atb.mapa, ...cul.mapa } })); await w.close();
     const quando = new Date().toISOString().slice(0, 16).replace('T', ' ');
     await this.gravarMeta({ ia_lote_enviado_em: quando });
-    return { enviados: casos.length, iras: iras.casos.length, atb: atb.casos.length, mensagem: `${casos.length} caso(s) enviado(s) (${iras.casos.length} IRAS, ${atb.casos.length} antibióticos), cifrados, às ${quando.split(' ')[1]}.` };
+    return { enviados: casos.length, iras: iras.casos.length, atb: atb.casos.length, culturas: cul.casos.length, mensagem: `${casos.length} caso(s) enviado(s) (${iras.casos.length} IRAS, ${cul.casos.length} cultura(s) pendente(s), ${atb.casos.length} antibióticos), cifrados, às ${quando.split(' ')[1]}.` };
   },
 
   /* ---- Banco inteiro para o consultório (04/12/2026) ----
@@ -265,6 +298,7 @@ const iaLote = {
       if (rel.fase === 'erro') decisao.avaliacao = 'A CCIH decide', decisao.recomendacao = 'Manter', decisao.achados = [{ avaliacao: 'A CCIH decide', recomendacao: 'Manter', texto: 'a análise noturna falhou: ' + rel.erro }];
       return { ...base, chave: m.id, antibiotico: m.antibiotico, prontuario: m.prontuario, inicio: m.inicio, fatos: { faixa: m.faixa }, decisao };
     }
+    if (m.tipo === 'cultura') base.ID_Cultura = m.idCultura;
     if (rel.fase !== 'fluxograma') return { ...base, ID_IRAS: m.id, topografia: m.topografia, ficha: m.ficha, rotuloFicha: '', fase: 'triagem', fatos: { faixa: m.faixa, faixaFonte: m.faixaFonte }, referencia: m.referencia, votada: {}, rodadas: 0,
       decisao: { decisao: 'incerto', motivo: rel.motivo || rel.erro || 'sem análise', passos: [] } };
     return { ...base, ID_IRAS: m.id, topografia: m.topografia, ficha: rel.ficha || m.ficha, rotuloFicha: rel.rotuloFicha || '', fase: 'fluxograma', fatos: { faixa: m.faixa, faixaFonte: m.faixaFonte }, referencia: m.referencia,

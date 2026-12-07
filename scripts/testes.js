@@ -7644,6 +7644,25 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && b.pacientes.pacientes.map(p => p.Prontuario).join(',') === 'P2,P3' && b.pacientes.internacoes.length === 1 && b.antibioticos.prescricoes.length === 1, [rr, b.pacientes.pacientes]);
   }
 
+  console.log('\n== 122. Culturas pendentes para o lote noturno (07/12/2026) ==');
+  {
+    const lote = require(path.join(__dirname, '..', 'js', 'ia-lote.js'));
+    const cul = [
+      { ID_Cultura: 'C1', StatusRevisao: 'pendente', Microrganismo: 'Klebsiella pneumoniae', Material: 'Hemocultura', DataColeta: '2026-12-01' },
+      { ID_Cultura: 'C2', StatusRevisao: 'pendente', Microrganismo: 'Escherichia coli', Material: 'Urocultura', DataColeta: '2026-11-10' },   /* 27 d: fora */
+      { ID_Cultura: 'C3', StatusRevisao: 'avaliada', Microrganismo: 'Escherichia coli', Material: 'Urocultura', DataColeta: '2026-12-02' },   /* já avaliada */
+      { ID_Cultura: 'C4', StatusRevisao: 'pendente', Microrganismo: '', Material: 'Hemocultura', DataColeta: '2026-12-02' },                  /* sem germe */
+      { ID_Cultura: 'C5', StatusRevisao: 'pendente', Microrganismo: 'MRSA', Material: 'Swab nasal', DataColeta: '2026-12-02' },                /* vigilância */
+      { ID_Cultura: 'C6', StatusRevisao: 'pendente', Microrganismo: 'Pseudomonas', Material: 'Secreção traqueal', DataColeta: '2026-12-03' },
+      { ID_Cultura: 'C7', StatusRevisao: 'pendente', Microrganismo: 'S. aureus', Material: 'Secreção de ferida operatória', DataColeta: '2026-11-20' },
+      { ID_Cultura: 'C8', StatusRevisao: 'pendente', Microrganismo: 'Candida', Material: 'Líquor', DataColeta: '2026-12-03' }                  /* sem fluxograma */
+    ];
+    const r = lote.culturasParaOLote(cul, '2026-12-07', 20);
+    verificar('entram só pendentes com germe, dos últimos 20 dias, de material com fluxograma (C1 IPCS, C6 respiratória, C7 ISC)',
+      r.map(x => x.cultura.ID_Cultura + ':' + x.ficha).join(',') === 'C1:ipcs,C6:respiratoria,C7:isc', r.map(x => x.cultura.ID_Cultura + ':' + x.ficha));
+    verificar('cada uma recebe o rótulo de topografia da ficha', r[0].topografia.includes('IPCS') && r[2].topografia.includes('ISC'));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

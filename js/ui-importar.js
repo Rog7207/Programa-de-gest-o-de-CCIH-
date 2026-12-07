@@ -1774,6 +1774,14 @@ function aplicarPerfil(perfil) {
   const salvo = JSON.parse(perfil.MapeamentoJSON || '[]');
   /* casa por título E ordem de ocorrência (títulos repetidos, como as duas "Telefone" do 2550) */
   imp.mapeamento = mapeamentoDoPerfil(imp.cabecalhos, salvo, imp.bruto.linhas.slice(imp.linhaCabecalho + 1, imp.linhaCabecalho + 40), perfil.Tipo);
+  /* Perfil antigo que mandava "Nr atendimento" para Prontuário (2365, até 06/12/2026) criava um
+     cadastro sem nome por atendimento: se o tipo tem o campo Atendimento, a coluna vai para lá. */
+  const def = TIPOS_RELATORIO[perfil.Tipo] || { campos: [] };
+  if (def.campos.some(c => c.id === 'Atendimento') && !imp.mapeamento.some(m => m.destino === 'Atendimento')) {
+    for (const m of imp.mapeamento) {
+      if (m.destino === 'Prontuario' && /^(nr|numero|numerodo|n)?atendimento$/.test(normalizarTexto(m.cabecalho))) m.destino = 'Atendimento';
+    }
+  }
   irParaPasso(2);
 }
 

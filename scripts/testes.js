@@ -7590,6 +7590,13 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('DDD das prescrições continua null sem dose, e o DOT zero (não depende do consumo)', nov.ddd === null && nov.dot === 0, nov);
   }
 
+  console.log('\n== 120. Foto 2396 não confunde prescrições (2365) nem consumo (2380) ==');
+  verificar('2365 (Nr atendimento + Ds setor atendimento + Nr prescricao) NÃO é foto do dia',
+    imp.lerFotoInternados([['Cd cnpj', 'Cd setor atendimento', 'Ds setor atendimento', 'Nr atendimento', 'Nr prescricao', 'Dt liberacao', 'Ds medicamento'], ['x', '511', 'UTI', '1515651', '10648404', '03/12/2026', 'Azitromicina']]).reconhecido === false);
+  verificar('2380 (Dt mesano referencia + Nr atendimento + Ds setor atendimento) NÃO é foto do dia',
+    imp.lerFotoInternados([['Dt mesano referencia', 'Nr atendimento', 'Ds setor atendimento', 'Ds material', 'Qt movimento'], ['01/11/2026', '1497397', 'Unidade 05', 'Amoxicilina 500mg', '2']]).reconhecido === false);
+  verificar('2396 continua reconhecido', imp.lerFotoInternados([['Nr atendimento', 'Ie tipo atendimento', 'Dt entrada', 'Cd setor atendimento', 'Ds setor atendimento', 'Cd unidade basica'], ['1501487', '1', '18/11/2026', '443', 'CLINICA CIRURGICA', '107-02']]).reconhecido === true);
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

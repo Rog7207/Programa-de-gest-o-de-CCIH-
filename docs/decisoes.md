@@ -342,3 +342,19 @@ da CCIH como caixa de correio no Drive (POST envia, GET busca; o script só vê 
 decifra em memória, roda os fluxogramas e devolve cifrado; nada fica lá. De manhã o aplicativo busca e
 guarda em ia/<ID>.json; os cartões mostram. Conferência automática antes de cifrar recusa pacote com
 identificação. Mesmo assim é dado clínico saindo do hospital: só com o de acordo da direção/TI.
+
+## Digitação no Tasy sem fila que não esvazia; 1186 como fonte da conciliação (06/12/2026)
+
+Decisão dele: o processo de conciliação precisa ser simples — a enfermeira estava digitando direto no
+Tasy, fora do aplicativo, porque a fila de digitação não esvaziava (o 2485 vinha vazio e não havia
+botão para marcar como digitado) e as mesmas infecções reapareciam a cada reimportação.
+- Aba Infecções: botão **"Já digitei"** por caso e **"Marcar selecionadas como digitadas"**; a ficha
+  impressa passa a ser opcional.
+- O relatório **1186 "Registro de Infecção Hospitalar" (CCIH)** substitui o 2485 na rotina semanal:
+  conciliação por atendimento ou nome, ≤ 3 dias (ou ≤ 45 dias quando o paciente tem um só caso — a
+  data do Tasy é a do registro, não a clínica); a Ficha vai para `ID_Tasy`. O que foi digitado no
+  Tasy sem passar pelo app entra como suspeita "em investigação" com a ficha no critério.
+- **Idempotência por ficha**: caso que já carrega `ID_Tasy` nunca é reaberto nem recriado pela
+  reimportação — descartar uma digitação indevida é definitivo.
+- Achado de 06/12: no 1186 havia 16 IRAS de jul–ago (fichas sequenciais 128923–128947, 6 do Centro
+  Obstétrico) digitadas sem passar pelo app, e 5 marcadas "digitado" no app que não constam no Tasy.

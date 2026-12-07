@@ -274,6 +274,20 @@ async function montarInfeccoes(conteudo) {
       navegar('iras');
     } catch (e) { alert('Não foi possível salvar: ' + e.message); }
   };
+  /* "Já digitei": a enfermeira digita no Tasy e marca aqui na hora, sem esperar a conciliação
+     semanal (06/12/2026 — a fila que nunca esvaziava fazia a digitação sair do aplicativo). O 1186
+     depois só confirma e guarda o nº da ficha. */
+  const marcarDigitados = async (ids) => {
+    if (!ids.length) return;
+    try {
+      await comTrava(['iras'], async () => {
+        const b = await lerBanco('iras');
+        for (const c of (b.casos || [])) if (ids.includes(c.ID_IRAS) && c.StatusInvestigacao === 'confirmado') { c.StatusInvestigacao = 'digitado'; c.DigitadoPor = app.usuario; c.DigitadoEm = hojeISO(); }
+        await gravarBanco('iras', b);
+      });
+      navegar('iras');
+    } catch (e) { alert('Não foi possível salvar: ' + e.message); }
+  };
   function desenharDigitacao() {
     const desde = config.conciliacaoDesde || '';
     const noPrazo = k => k.StatusInvestigacao === 'confirmado' && String(k.DataInfeccao || '').slice(0, 10) >= desde;
@@ -318,19 +332,21 @@ async function montarInfeccoes(conteudo) {
     areaDigitacao.replaceChildren(el('div', { class: 'cartao' },
       el('h2', {}, `Digitação no Tasy — ${fmtInt(aguardando.length)} confirmada(s) aguardando, ${fmtInt(digitadas)} digitada(s)`),
       el('p', { class: 'texto-suave' },
-        `Desde ${desde.split('-').reverse().join('/')} só a infecção DIGITADA no Tasy conta nos relatórios. Fluxo: imprimir as fichas `
-        + '(2 por página; o arquivo fica em fichas/ na pasta de dados), digitar no Tasy e importar o export do Tasy '
-        + '(aba Importar, tipo "IRAS digitadas no Tasy") — a conciliação marca cada caso como digitado. '
-        + 'Casos com ficha já impressa mostram a data.'),
+        `Desde ${desde.split('-').reverse().join('/')} só a infecção DIGITADA no Tasy conta nos relatórios. Digite no Tasy e clique "Já digitei" `
+        + '(ou marque várias e use o botão abaixo). A ficha impressa (2 por página; fica em fichas/) é opcional, para quem prefere digitar do papel. '
+        + 'O relatório 1186 do Tasy, importado na rotina semanal, confirma o que foi digitado e guarda o nº da ficha — e traz como suspeita o que foi digitado lá sem passar por aqui.'),
       aguardando.length ? el('table', { class: 'tabela' },
         el('thead', {}, el('tr', {}, el('th', {}), ['Data', 'Paciente', 'Topografia', 'Setor', 'Agente', 'Ficha impressa', ''].map(c => el('th', {}, c)))),
         el('tbody', {}, aguardando.map((k, i) => el('tr', {},
           el('td', {}, caixas[i]),
           ...[k.DataInfeccao, nomes.get(normalizarProntuario(k.Prontuario)) || k.Prontuario, k.Topografia, k.Setor, k.Microrganismo, k.FichaEm]
             .map(v => el('td', {}, String(v || ''))),
-          el('td', {}, el('button', { class: 'botao-secundario', title: 'Tirar da fila de digitação (reversível)', onclick: () => mudarForaDigitacao(k.ID_IRAS, true) }, 'Excluir')))))) : null,
+          el('td', {},
+            el('button', { class: 'botao-primario', title: 'Digitei esta infecção no Tasy: sai da fila e passa a contar nos relatórios', onclick: () => marcarDigitados([k.ID_IRAS]) }, 'Já digitei'), ' ',
+            el('button', { class: 'botao-secundario', title: 'Tirar da fila de digitação (reversível)', onclick: () => mudarForaDigitacao(k.ID_IRAS, true) }, 'Excluir')))))) : null,
       aguardando.length ? el('div', { class: 'linha-botoes' },
-        el('button', { class: 'botao-primario', onclick: imprimir }, 'Imprimir fichas selecionadas')) : null,
+        el('button', { class: 'botao-primario', onclick: () => marcarDigitados(aguardando.filter((k, i) => caixas[i].checked).map(k => k.ID_IRAS)) }, 'Marcar selecionadas como digitadas'),
+        el('button', { class: 'botao-secundario', onclick: imprimir }, 'Imprimir fichas selecionadas')) : null,
       excluidos.length ? el('details', { style: 'margin-top:.6em' },
         el('summary', {}, `Excluídos da digitação (${fmtInt(excluidos.length)}) — reversível`),
         el('table', { class: 'tabela' }, el('tbody', {}, excluidos.map(k => el('tr', {},

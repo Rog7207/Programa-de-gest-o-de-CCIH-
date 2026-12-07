@@ -375,7 +375,10 @@ CIRURGICA/MEDICA", "PRONTO SOCORRO HDJ"). Regras:
   emergência" em Configurações (config.meta `vigiar_observacao`, padrão desligado — igual ao IMAS/
   Anvisa); berçário, ambulatório, apoio e outro estabelecimento nunca contam. **Sala Vermelha**
   (paciente crítico esperando CTI, já com tubo/cateter) é categoria própria "emergência crítica"
-  e conta SEMPRE, como setor próprio — não se mistura ao CTI (equipes e NISS diferentes).
+  e conta SEMPRE, como setor próprio — não se mistura ao CTI (equipes e NISS diferentes). Entra na
+  aba UTI (visita leito a leito, checklist de dispositivos, miniapp) e na retenção longa de
+  evoluções, como as UTIs (`ehSetorDeUTI`); os indicadores "UTI adulto (CTI)" seguem só com o CTI.
+  Pendente: conversa dele com o médico da Sala Vermelha para a visita com checklist.
 - **Outro estabelecimento sai do banco**: cartão "🏥 Pacientes de outro estabelecimento" em
   Configurações (`removerOutroEstabelecimento`) retira passagens, internações, prescrições e cadastros
   sem outra referência; as importações novas já ignoram esses setores. Setores com o MESMO nome nos

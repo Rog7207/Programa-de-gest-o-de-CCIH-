@@ -572,8 +572,14 @@ const TIPOS_RELATORIO = {
     campoID: 'ID_Prescricao',
     permiteAntibiograma: false,
     chaveNatural: ['Prontuario', 'Antibiotico', 'DataInicio'],
+    /* 06/12/2026: o "Nr atendimento" do 2365 ia para Prontuario e criava um cadastro SEM NOME por
+       atendimento (3.176 no banco). Agora vai para Atendimento e o prontuário é resolvido pelo
+       censo; quem não resolver fica com prontuário vazio até o censo chegar. */
+    exigeUmDe: ['Prontuario', 'Atendimento'],
+    resolvePorAtendimento: true,
     campos: [
-      { id: 'Prontuario', rotulo: 'Prontuário', obrigatorio: true, tipo: 'texto', sinonimos: ['prontuario', 'pront', 'nprontuario', 'numprontuario', 'registro', 'matricula', 'codigopaciente', 'codpaciente', 'atendimento'] },
+      { id: 'Prontuario', rotulo: 'Prontuário', tipo: 'texto', sinonimos: ['prontuario', 'pront', 'nprontuario', 'numprontuario', 'registro', 'matricula', 'codigopaciente', 'codpaciente'] },
+      { id: 'Atendimento', rotulo: 'Nº do atendimento', tipo: 'texto', sinonimos: ['nratendimento', 'atendimento', 'numerodoatendimento', 'atend'] },
       { id: 'NomePaciente', rotulo: 'Nome do paciente', tipo: 'texto', paraPacientes: true, sinonimos: ['nome', 'paciente', 'nomepaciente', 'nomedopaciente'] },
       { id: 'Antibiotico', rotulo: 'Antibiótico', obrigatorio: true, tipo: 'vocab', vocab: 'antibioticos', sinonimos: ['antibiotico', 'antimicrobiano', 'atb', 'medicamento', 'droga', 'farmaco', 'item'] },
       { id: 'Dose', rotulo: 'Dose', tipo: 'texto', sinonimos: ['dose', 'dosagem'] },

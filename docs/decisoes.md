@@ -373,7 +373,9 @@ CIRURGICA/MEDICA", "PRONTO SOCORRO HDJ"). Regras:
 - **Categoria de setor** (`categoriaDoSetor`, importacao.js): internação, UTI, obstétrico e cirúrgico
   contam pacientes-dia e DOT; **emergência (observação) só com o interruptor** "Vigiar a observação da
   emergência" em Configurações (config.meta `vigiar_observacao`, padrão desligado — igual ao IMAS/
-  Anvisa); berçário, ambulatório, apoio e outro estabelecimento nunca contam.
+  Anvisa); berçário, ambulatório, apoio e outro estabelecimento nunca contam. **Sala Vermelha**
+  (paciente crítico esperando CTI, já com tubo/cateter) é categoria própria "emergência crítica"
+  e conta SEMPRE, como setor próprio — não se mistura ao CTI (equipes e NISS diferentes).
 - **Outro estabelecimento sai do banco**: cartão "🏥 Pacientes de outro estabelecimento" em
   Configurações (`removerOutroEstabelecimento`) retira passagens, internações, prescrições e cadastros
   sem outra referência; as importações novas já ignoram esses setores. Setores com o MESMO nome nos

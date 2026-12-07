@@ -1574,14 +1574,17 @@ function categoriaDoSetor(setor) {
   if (_CAT_OUTRO.test(s)) return 'outro-estabelecimento';
   if (/\b(cti|uti)\b/.test(s)) return 'uti';
   if (/bercario/.test(s)) return 'bercario';
-  if (/emergencia|pronto atendimento|sala vermelha|acolhimento|triagem|isolamento pa\b|pa \((adulto|pediatria)\)/.test(s)) return 'emergencia';
+  /* Sala Vermelha (07/12/2026): paciente crítico esperando vaga de CTI, já com tubo e cateter —
+     conta SEMPRE (pacientes-dia, dispositivo-dia, DOT), como setor próprio, fora do interruptor */
+  if (/sala vermelha/.test(s)) return 'emergencia-critica';
+  if (/emergencia|pronto atendimento|acolhimento|triagem|isolamento pa\b|pa \((adulto|pediatria)\)/.test(s)) return 'emergencia';
   if (/centro obstet|alojamento conjunto|obstetric/.test(s)) return 'obstetrico';
   if (/centro cirurgico|pre operatorio|pos operatoria|sala de preparo|recuperacao pos anestesica/.test(s)) return 'cirurgico';
   if (/ambulator|laborator|transfus|imagem|radiol|hemodin|eletrocard|banco de leite|medicina do trabalho|sala de gesso|estorno|central de|departamento|farmacia|quimio|hemodial|fisioter|nutri/.test(s)) return 'apoio';
   if (/^unidade \d|enfermaria|pediatria|internacao|isolamento|clinica/.test(s)) return 'internacao';
   return 'internacao';
 }
-const CATEGORIAS_QUE_CONTAM = new Set(['internacao', 'uti', 'obstetrico', 'cirurgico']);
+const CATEGORIAS_QUE_CONTAM = new Set(['internacao', 'uti', 'obstetrico', 'cirurgico', 'emergencia-critica']);
 function contaComoInternacao(setor, opcoes) {
   const cat = categoriaDoSetor(setor);
   if (CATEGORIAS_QUE_CONTAM.has(cat)) return true;

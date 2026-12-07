@@ -763,8 +763,13 @@ if (typeof module !== 'undefined' && module.exports) {
    chegar com os pontos críticos na mão. Pacientes aparecem como iniciais + leito — o texto
    viaja num aplicativo de mensagens, não carrega nome inteiro nem prontuário. */
 
+/* UTI/CTI e, desde 07/12/2026, a Sala Vermelha da Emergência (paciente crítico esperando CTI, com
+   tubo e cateter): entra na visita leito a leito, no checklist de dispositivos, na prioridade das
+   pendências e na retenção longa de evoluções. Os indicadores "UTI adulto (CTI)" da Reunião e dos
+   benchmarks têm regra própria (relatorios.js) e NÃO a incluem. */
 function ehSetorDeUTI(setor) {
-  return /\b(uti|cti)\b/i.test(String(setor || ''));
+  const s = String(setor || '');
+  return /\b(uti|cti)\b/i.test(s) || /sala vermelha/i.test(s);
 }
 
 function iniciaisDe(nome) {

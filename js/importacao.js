@@ -1716,7 +1716,7 @@ function lerEvolucoesTasy(matriz) {
 
 /* Mesma regra de ehSetorDeUTI (alertas.js) — repetida aqui porque a leitura e a retenção
    das evoluções rodam antes de alertas.js carregar e também em Node, sozinhas. */
-const SETOR_UTI_RE = /\b(uti|cti)\b/i;
+const SETOR_UTI_RE = /\b(uti|cti)\b|sala vermelha/i;   /* + Sala Vermelha (07/12/2026) */
 const EVOLUCAO_UTI_HORAS = 48;
 
 /* ---- Sinais vitais no texto da evolução (pedido de 02/10/2026) ----

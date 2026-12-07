@@ -265,6 +265,7 @@ async function montarCulturas(conteudo) {
       /* Formulário compartilhado (ui-formularios.js): o mesmo da tela de pendências por paciente. */
       const form = formularioClassificacaoCultura(amostras);
       const msg = el('p', { class: 'aviso-erro-texto' });
+      if (typeof areaAnaliseIACultura === 'function') cartao.append(areaAnaliseIACultura(c));
       cartao.append(form.no, el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-primario', onclick: async () => {
           try {

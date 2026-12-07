@@ -152,6 +152,7 @@ async function montarPendencias(conteudo) {
         el('div', {}, el('p', { class: 'texto-suave' }, `coleta ${c.cultura.DataColeta} · ${c.cultura.Setor || ''}` + (c.grupo ? ` · ${c.grupo.Quantidade} amostras (${c.grupo.Inicio} a ${c.grupo.Fim})` : '')
           + (c.cultura.TriagemRegra ? ` · ${c.cultura.TriagemRegra}` : '')),
           (sensPorCultura.get(c.cultura.ID_Cultura) || []).length ? gradeSIR(sensPorCultura.get(c.cultura.ID_Cultura)) : null,
+          typeof areaAnaliseIACultura === 'function' ? areaAnaliseIACultura(c.cultura) : null,
           formCultura(c)),
         irCulturas(c.cultura.Prontuario))),
       ...p.pendencias.antibioticos.map(a => bloco('💊 Antibiótico a avaliar: ' + a.rotulo,

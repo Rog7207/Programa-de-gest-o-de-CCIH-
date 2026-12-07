@@ -324,6 +324,19 @@ function relatorioIANaTela(rel) {
 
 /* Área com o botão e o relatório, para o cartão de segunda análise. Botão só no modo servidor;
    no modo Excel mostra a análise que a rodada noturna trouxe (ia/<ID>.json) e avisa o que falta. */
+/* Sugestão da IA para uma cultura pendente (lote noturno, 07/12/2026): só mostra o que chegou em
+   ia/CUL-<id>.json; não há botão de análise local — a cultura não é um caso ainda. */
+function areaAnaliseIACultura(cultura) {
+  const saida = el('div', {});
+  analiseIAGuardada('CUL-' + String(cultura.ID_Cultura)).then(rel => {
+    if (!rel) return;
+    saida.replaceChildren(el('details', { open: '' }, el('summary', {}, `🤖 Sugestão da análise noturna (${rel.topografia || ''}) — decisão: ${(rel.decisao || {}).decisao || '?'}`),
+      el('p', { class: 'texto-suave' }, 'A IA percorreu o fluxograma da Anvisa com o dossiê do paciente; é uma sugestão para quem revisa, não uma classificação.'),
+      relatorioIANaTela(rel)));
+  });
+  return saida;
+}
+
 function areaAnaliseIA(caso) {
   const servidor = typeof window !== 'undefined' && !!window.CCIH_SERVIDOR;
   if (!servidor) {

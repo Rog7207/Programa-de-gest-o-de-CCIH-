@@ -104,6 +104,35 @@ function casoDoLote(codigo, tipo, faixaClinica, fatos, janela, extras) {
   if (!['iras', 'atb'].includes(tipo)) throw new Error('tipo do caso: iras ou atb');
   return { codigo, tipo, faixa: faixaClinica, fatos: fatosParaOLote(fatos), janela: String(janela || ''), ...(extras || {}) };
 }
+/* ---- Culturas pendentes para o lote (pedido de 07/12/2026) ----
+   Cultura positiva que a triagem automática não resolveu (StatusRevisao "pendente"), colhida nos
+   últimos `dias`, de material que tem fluxograma (sangue → IPCS, urina → ITU, respiratório →
+   PAV/pneumonia, ferida operatória → ISC). Devolve [{ cultura, ficha, topografia }]; a ficha é a
+   que o fluxograma usa; a topografia é só o rótulo do caso sintético. Swab de vigilância e
+   materiais sem sítio ficam de fora. */
+const FICHA_DO_MATERIAL = [
+  [/hemocult|sangue|ponta de cateter/, 'ipcs', 'Corrente sanguínea (IPCS)'],
+  [/urocult|urina/, 'itu', 'Trato urinário (ITU)'],
+  [/traqueal|escarro|broncoalveolar|aspirado|pleural|pulmon/, 'respiratoria', 'Respiratória (PAV/pneumonia)'],
+  [/ferida operat|incis|sitio cirurg|secrecao de ferida|ferida/, 'isc', 'Sítio cirúrgico (ISC)']
+];
+function culturasParaOLote(culturas, hoje, dias) {
+  const limite = new Date(Date.parse(String(hoje).slice(0, 10) + 'T00:00:00Z') - (dias || 20) * 864e5).toISOString().slice(0, 10);
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const saida = [];
+  for (const c of culturas || []) {
+    if (String(c.StatusRevisao || '') !== 'pendente' || !String(c.Microrganismo || '').trim()) continue;
+    const d = String(c.DataColeta || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < limite || d > String(hoje).slice(0, 10)) continue;
+    const t = norm((c.Material || '') + ' ' + (c.Sitio || ''));
+    if (/swab|vigilancia|leite|agua/.test(t)) continue;
+    const f = FICHA_DO_MATERIAL.find(([re]) => re.test(t));
+    if (!f) continue;
+    saida.push({ cultura: c, ficha: f[1], topografia: f[2] });
+  }
+  return saida;
+}
+
 /* Pacote inteiro; `casos` já sem identificação. A data é só o dia (sem hora) para não carimbar. */
 function pacoteDoLote(casos, instalacao) {
   return { v: IA_LOTE_VERSAO, instalacao: String(instalacao || 'ccih'), dia: new Date().toISOString().slice(0, 10), casos: casos || [] };
@@ -155,5 +184,5 @@ function respostaDoLote(codigo, tipo, relatorio) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, chaveDeSenha, cifrarBytes, decifrarBytes, PEDACO_BANCO, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
+  module.exports = { culturasParaOLote, FICHA_DO_MATERIAL, IA_LOTE_VERSAO, gerarChaveLote, cifrarLote, decifrarLote, codigoDoCaso, fatosParaOLote, fatosDoLote, casoDoLote, pacoteDoLote, conferirPacoteLimpo, respostaDoLote, CAMPOS_FATOS_PERMITIDOS, chaveDeSenha, cifrarBytes, decifrarBytes, PEDACO_BANCO, cifrarChaveParaConsultorio, gerarParConsultorio, abrirChaveNoConsultorio };
 }

@@ -1510,7 +1510,8 @@ function lerConsumoFarmacia(matriz) {
     g.Quantidade += num(v(col.qt)); g.Valor += num(v(col.valor));
   }
   const saida = [...grupos.values()].filter(g => g.Quantidade !== 0).map(g => ({ ...g, Quantidade: Math.round(g.Quantidade * 1000) / 1000, Valor: Math.round(g.Valor * 100) / 100 }));
-  return { reconhecido: true, linhas: saida, problemas, lidas, fonte };
+  const deFora = saida.filter(g => categoriaDoSetor(g.Setor) === 'outro-estabelecimento').length;
+  return { reconhecido: true, linhas: saida.filter(g => categoriaDoSetor(g.Setor) !== 'outro-estabelecimento'), problemas, lidas, fonte, deFora };
 }
 
 /* ---- Movimentação de pacientes / transferências (relatório 2536 do Tasy) -------------
@@ -1613,7 +1614,10 @@ function categoriaDoSetor(setor) {
   if (/emergencia|pronto atendimento|acolhimento|triagem|isolamento pa\b|pa \((adulto|pediatria)\)/.test(s)) return 'emergencia';
   if (/centro obstet|alojamento conjunto|obstetric/.test(s)) return 'obstetrico';
   if (/centro cirurgico|pre operatorio|pos operatoria|sala de preparo|recuperacao pos anestesica/.test(s)) return 'cirurgico';
-  if (/ambulator|laborator|transfus|imagem|radiol|hemodin|eletrocard|banco de leite|medicina do trabalho|sala de gesso|estorno|central de|departamento|farmacia|quimio|hemodial|fisioter|nutri/.test(s)) return 'apoio';
+  /* ambulatório de outra casa do mesmo Tasy (HNSN, HRFL) — 07/12/2026 */
+  if (/ambulatorio - (hnsn|hrfl)/.test(s)) return 'outro-estabelecimento';
+  /* exames e serviços sem leito: tomografia, ressonância, endoscopia… não são internação (07/12/2026) */
+  if (/ambulator|laborator|transfus|imagem|radiol|hemodin|eletrocard|banco de leite|medicina do trabalho|sala de gesso|estorno|central de|departamento|farmacia|quimio|hemodial|fisioter|nutri|tomografia|ressonancia|medicina nuclear|endoscopia|radioterapia|ultrassonografia|fonoaudiologia|alta complexidade|faturamento|terceirizado|^procedimento:|atend \/ setor/.test(s)) return 'apoio';
   if (/^unidade \d|enfermaria|pediatria|internacao|isolamento|clinica/.test(s)) return 'internacao';
   return 'internacao';
 }
@@ -1653,6 +1657,13 @@ function removerOutroEstabelecimento(bancos) {
   }
   const atb = bancos.antibioticos || {};
   if (atb.prescricoes) { const antes = atb.prescricoes.length; atb.prescricoes = atb.prescricoes.filter(p => !outro(p.Setor)); r.prescricoes = antes - atb.prescricoes.length; }
+  /* evoluções, sinais vitais e consumo da farmácia do outro hospital também saem (07/12/2026: as
+     evoluções da "UTI" de lá punham pacientes de fora no radar de infecção e na aba UTI) */
+  r.outros = 0;
+  for (const [banco, abas] of [['antibioticos', ['consumo_farmacia']], ['evolucoes', ['evolucoes', 'sinais_vitais']], ['evolucoes_historico', ['evolucoes']]]) {
+    const bb = bancos[banco]; if (!bb) continue;
+    for (const aba of abas) if (Array.isArray(bb[aba])) { const antes = bb[aba].length; bb[aba] = bb[aba].filter(l => !outro(l.Setor)); r.outros += antes - bb[aba].length; }
+  }
   /* cadastro só sai se nada mais o referencia (culturas, outras internações, IRAS…) */
   if (pac.pacientes && prontsDeFora.size) {
     const ref = new Set();
@@ -1744,7 +1755,9 @@ function lerEvolucoesTasy(matriz) {
   for (const lista of porAtendimento.values()) for (const e of lista) todas.push({ ...e });
   evolucoes.forEach(e => { delete e._ordem; });
   todas.forEach(e => { delete e._ordem; });
-  return { reconhecido: true, evolucoes, todas, problemas, atendimentos: porAtendimento.size };
+  /* setor de outro estabelecimento do mesmo Tasy fica de fora (07/12/2026) */
+  const fora = e => categoriaDoSetor(e.Setor) === 'outro-estabelecimento';
+  return { reconhecido: true, evolucoes: evolucoes.filter(e => !fora(e)), todas: todas.filter(e => !fora(e)), problemas, atendimentos: porAtendimento.size, deFora: todas.filter(fora).length };
 }
 
 /* Mesma regra de ehSetorDeUTI (alertas.js) — repetida aqui porque a leitura e a retenção
@@ -1826,6 +1839,7 @@ function lerSinaisVitaisTasy(matriz) {
     });
   }
   const datas = medidas.map(m => m.DataMedida).sort();
+  { const nDentro = medidas.filter(m => categoriaDoSetor(m.Setor) !== 'outro-estabelecimento'); medidas.length = 0; medidas.push(...nDentro); }   /* outro estabelecimento fora (07/12/2026) */
   return { reconhecido: true, medidas, problemas, atendimentos: new Set(medidas.map(m => m.Atendimento)).size,
     periodo: datas.length ? { de: datas[0], ate: datas[datas.length - 1] } : null };
 }

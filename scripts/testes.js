@@ -6153,7 +6153,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && /secreção purulenta/.test(h.evolucoes.find(e => /Tax 38/.test(e.Texto)).SinaisInfeccao), novaH);
     verificar('lerEvolucoesTasy devolve também TODAS as evoluções do recorte (todas ≥ retidas)', (() => {
       const m = [['Nr atendimento', 'Ds setor atendimento', 'Ie evolucao clinica', 'Dt evolucao', 'Nm pessoa evolucao', 'Ds evolucao', 'Cd evolucao', 'Dt inativacao'],
-        ['5001', 'UTI', 'E', '15/10/2026', 'A', 'primeira', '1', ''], ['5001', 'UTI', 'E', '16/10/2026', 'B', 'segunda', '2', ''], ['5001', 'UTI', 'ENF', '16/10/2026', 'C', 'enf', '3', '']];
+        ['5001', 'CTI', 'E', '15/10/2026', 'A', 'primeira', '1', ''], ['5001', 'CTI', 'E', '16/10/2026', 'B', 'segunda', '2', ''], ['5001', 'CTI', 'ENF', '16/10/2026', 'C', 'enf', '3', '']];
       const r = imp.lerEvolucoesTasy(m);
       return r.reconhecido && r.todas.length === 3 && r.evolucoes.length <= 3 && r.todas.every(e => e._ordem === undefined);
     })());
@@ -7690,6 +7690,22 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       denominadores: { passagem_setor: [{ Atendimento: 'A1', Setor: 'CTI - Dr. Joaquim David Ferreira Lima', EntradaSetor: '2026-12-03 10:00:00', SaidaSetor: '', Leito: '07' }] } };
     const l = imp.internadosAgora(b);
     verificar('internadosAgora: setor E leito da passagem aberta (CTI leito 07, não o 32 de entrada na emergência)', l.length === 1 && l[0].SetorAtual.startsWith('CTI') && l[0].Leito === '07', l);
+  }
+
+  console.log('\n== 125. Outro estabelecimento fora de evoluções, vitais, consumo e da aba UTI; exames não são internação (07/12/2026) ==');
+  {
+    const cat = imp.categoriaDoSetor;
+    verificar('Tomografia, Ressonância, Endoscopia, Radioterapia, Alta Complexidade = apoio; Ambulatório HNSN/HRFL = outro estabelecimento',
+      ['Tomografia HNSC', 'Ressonancia Magnetica HNSC', 'Endoscopia HNSC', 'Radioterapia HNSC', 'Alta Complexidade - 01', 'Faturamento SUS'].every(s => cat(s) === 'apoio')
+      && cat('Ambulatório - HNSN') === 'outro-estabelecimento' && cat('Ambulatório - HRFL') === 'outro-estabelecimento' && cat('Unidade 05 - Dr Otto') === 'internacao');
+    const m = [['Nr atendimento', 'Ds setor atendimento', 'Ie evolucao clinica', 'Dt evolucao', 'Nm pessoa evolucao', 'Ds evolucao', 'Cd evolucao', 'Dt inativacao'],
+      ['7001', 'UTI', 'E', '16/10/2026', 'A', 'de fora', '1', ''], ['7002', 'CTI - Dr. Joaquim David Ferreira Lima', 'E', '16/10/2026', 'B', 'nossa', '2', '']];
+    const r = imp.lerEvolucoesTasy(m);
+    verificar('2394: evolução da "UTI" do outro hospital fica de fora (só a do CTI entra)', r.todas.length === 1 && r.todas[0].Atendimento === '7002' && r.deFora === 1, r.todas);
+    const b = { evolucoes: { evolucoes: [{ Setor: 'UTI' }, { Setor: 'CTI' }], sinais_vitais: [{ Setor: 'Unidade 02 - Prainha' }] }, evolucoes_historico: { evolucoes: [{ Setor: 'Pronto Socorro - SUS' }, { Setor: 'Emergência' }] },
+      antibioticos: { prescricoes: [], consumo_farmacia: [{ Setor: 'UTI' }, { Setor: 'CTI - Dr. Joaquim David Ferreira Lima' }] } };
+    const rr = imp.removerOutroEstabelecimento(b);
+    verificar('reparo 🏥 tira também evoluções, sinais vitais, histórico e consumo do outro hospital', rr.outros === 4 && b.evolucoes.evolucoes.length === 1 && b.evolucoes.sinais_vitais.length === 0 && b.evolucoes_historico.evolucoes.length === 1 && b.antibioticos.consumo_farmacia.length === 1, rr);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

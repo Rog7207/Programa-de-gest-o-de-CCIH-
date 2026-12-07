@@ -250,7 +250,13 @@ function buscarRespostasIAEmSegundoPlano() {
       const cfg = await iaLote.config();
       if (typeof iaLoteConfigurada !== 'function' || !iaLoteConfigurada(cfg)) return;
       const r = await iaLote.buscarRespostas();
-      if (r && r.recebidas && typeof avisar === 'function') avisar(`🤖 ${r.recebidas} análise(s) da IA recebida(s) — veja os cartões em Infecções e Antibióticos.`);
+      if (r && r.recebidas) {
+        /* faixa discreta no alto da tela, que some ao clicar */
+        const faixa = el('div', { class: 'cartao', style: 'position:fixed;top:8px;right:8px;z-index:50;max-width:420px;cursor:pointer;background:#e3eef1', onclick: () => faixa.remove() },
+          `🤖 ${r.recebidas} análise(s) da IA recebida(s) — veja os cartões em Infecções e Antibióticos.`);
+        document.body.append(faixa);
+        setTimeout(() => faixa.remove(), 60000);
+      }
     } catch (e) { /* sem rede ou sem chave: tenta na próxima */ }
   };
   setTimeout(tentar, 20000);

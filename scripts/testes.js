@@ -1290,6 +1290,7 @@ console.log('\n== 84b. Classificador ligado à importação, à dedup e ao vocab
   verificar('2536: passagem sem data de saída fica com saída vazia (não quebra)', mov.linhas[2].SaidaSetor === '', mov.linhas[2].SaidaSetor);
   verificar('2536: sem o título próprio, não reconhece (não colide com outros)',
     imp.lerMovimentacaoPacientes([['Censo diário de Invasividade - NISS'], ['', 'Referência', 'Pacientes']]).reconhecido === false);
+  verificar('2536: a coluna "Básica" vira o leito da passagem', mov.linhas[2].Leito === '02' && m0.Leito === '02', [m0.Leito, mov.linhas[2].Leito]);
   verificar('2536: captura o Tipo de acomodação (leito vs sem acomodação)',
     m0.TipoAcomodacao === 'Setor sem acomodação' && mov.linhas[2].TipoAcomodacao === 'Leito', [m0.TipoAcomodacao, mov.linhas[2].TipoAcomodacao]);
   verificar('2536: internação = com leito; "Setor sem acomodação" não conta pacientes-dia',
@@ -7681,6 +7682,14 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       r[2].DataNascimento === '2026-02-28' && !r[3].DataNascimento && r[4].DataNascimento === '1976-01-01' && n === 3, r.map(x => x.DataNascimento));
     const map = imp.sugerirMapeamento(['Data da entrada', 'Número do atendimento', 'Número do prontuário', 'Anos', 'Meses', 'Dias'], [], 'internacoes');
     verificar('mapeamento do 50023 reconhece Anos/Meses/Dias', map.filter(m => m.destino).map(m => m.destino).join(',').includes('IdadeAnos,IdadeMeses,IdadeDias'), map.map(m => m.destino));
+  }
+
+  console.log('\n== 124. Aba UTI: leito da foto/2536 vence o leito velho da internação (07/12/2026) ==');
+  {
+    const b = { pacientes: { internacoes: [{ ID_Internacao: 'I1', Prontuario: 'P1', Atendimento: 'A1', DataInternacao: '2026-12-01', DataAlta: '', SetorAtual: 'Emergência', Leito: '32' }] },
+      denominadores: { passagem_setor: [{ Atendimento: 'A1', Setor: 'CTI - Dr. Joaquim David Ferreira Lima', EntradaSetor: '2026-12-03 10:00:00', SaidaSetor: '', Leito: '07' }] } };
+    const l = imp.internadosAgora(b);
+    verificar('internadosAgora: setor E leito da passagem aberta (CTI leito 07, não o 32 de entrada na emergência)', l.length === 1 && l[0].SetorAtual.startsWith('CTI') && l[0].Leito === '07', l);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

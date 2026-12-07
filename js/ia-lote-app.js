@@ -319,13 +319,21 @@ async function montarAnaliseNoturna() {
   /* chave do lote cifrada com a chave pública do consultório: pode ir por chat/e-mail */
   const iPublica = el('input', { type: 'text', placeholder: 'chave pública do consultório (base64)', style: 'min-width:420px' });
   const saidaCifrada = el('textarea', { readonly: true, rows: 3, style: 'width:100%;display:none;font-family:monospace;font-size:0.8em' });
+  /* 07/12/2026: o aviso aparecia lá em cima (ao lado de "Gerar chave") e o texto cifrado abaixo do
+     quadro fechado — quem clicava achava que nada tinha acontecido. Agora a resposta sai ao lado do
+     botão; e a chave pública colada com quebras de linha/espaços (copiada de um chat) é limpa. */
+  const avisoCifrar = el('p', { class: 'texto-suave' });
   const cifrarParaConsultorio = async () => {
+    avisoCifrar.className = 'texto-suave'; avisoCifrar.textContent = 'Cifrando…';
     try {
+      const publica = iPublica.value.replace(/[^A-Za-z0-9+/=]/g, '');
+      if (publica.length < 300) throw new Error('a chave pública parece incompleta (' + publica.length + ' caracteres; a do consultório tem cerca de 390)');
       const c = await iaLote.chave(true);
-      saidaCifrada.value = await cifrarChaveParaConsultorio(c, iPublica.value.trim());
+      saidaCifrada.value = await cifrarChaveParaConsultorio(c, publica);
       saidaCifrada.style.display = ''; saidaCifrada.select();
-      chaveInfo.textContent = 'chave cifrada para o consultório — copie o texto abaixo e envie (só a chave privada do consultório abre)';
-    } catch (e) { chaveInfo.textContent = 'Erro ao cifrar: ' + e.message + ' (a chave pública está completa?)'; }
+      avisoCifrar.textContent = '✓ Chave cifrada para o consultório: copie o texto que apareceu logo abaixo e envie (só a chave privada do consultório abre).';
+      chaveInfo.textContent = 'chave de cifra: gerada (ia/chave.txt)';
+    } catch (e) { avisoCifrar.className = 'aviso-erro-texto'; avisoCifrar.textContent = 'Erro ao cifrar: ' + e.message; }
   };
   /* 07/12/2026: campo vazio NÃO apaga o que está salvo — "Testar" chama salvar, e um clique com os
      campos ainda vazios apagava a URL e o segredo da CCIH */
@@ -358,8 +366,8 @@ async function montarAnaliseNoturna() {
         catch (e) { chaveInfo.textContent = 'Erro: ' + e.message; }
       } }, '🔑 Definir senha do lote'),
       el('details', { style: 'margin-left:8px' }, el('summary', { class: 'texto-suave' }, 'alternativa: cifrar a chave com a chave pública do consultório'),
-        el('div', { class: 'linha-botoes' }, iPublica, el('button', { class: 'botao-secundario', onclick: cifrarParaConsultorio }, '🔐 Cifrar a chave para o consultório')))),
-    saidaCifrada,
+        el('div', { class: 'linha-botoes' }, iPublica, el('button', { class: 'botao-secundario', onclick: cifrarParaConsultorio }, '🔐 Cifrar a chave para o consultório')),
+        avisoCifrar, saidaCifrada)),
     el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-primario', onclick: e => rodar(p => iaLote.enviarPendencias(p), e.target) }, '📤 Enviar pendências para análise'),
       el('button', { class: 'botao-secundario', onclick: e => rodar(p => iaLote.buscarRespostas(p), e.target) }, '📥 Buscar respostas'),

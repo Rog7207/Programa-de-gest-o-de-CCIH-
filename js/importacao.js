@@ -1536,7 +1536,9 @@ function lerMovimentacaoPacientes(matriz) {
         paciente: achar(n => n === 'paciente'), atendimento: iAtend,
         prontuario: achar(n => n.startsWith('prontuario')), entrada: iEntrada,
         saida: achar(n => n.includes('saidaunidade') || n.includes('dtsaida')),
-        acomodacao: achar(n => n.includes('acomodacao')), convenio: achar(n => n.includes('convenio'))
+        acomodacao: achar(n => n.includes('acomodacao')), convenio: achar(n => n.includes('convenio')),
+        /* "Básica" = unidade básica = o LEITO (07/12/2026: sem ele a aba UTI mostrava o leito velho da internação) */
+        leito: achar(n => n === 'basica' || n === 'unidadebasica' || n === 'leito')
       };
       break;
     }
@@ -1571,7 +1573,7 @@ function lerMovimentacaoPacientes(matriz) {
       Atendimento: atend, Prontuario: '', CodigoPessoa: normalizarProntuario(val(l, col.prontuario)),
       NomePaciente: val(l, col.paciente), Setor: setorAtual,
       EntradaSetor: entrada, SaidaSetor: dataHora(val(l, col.saida)),
-      TipoAcomodacao: val(l, col.acomodacao), Convenio: val(l, col.convenio)
+      TipoAcomodacao: val(l, col.acomodacao), Convenio: val(l, col.convenio), Leito: val(l, col.leito)
     });
   }
   return { reconhecido: true, linhas: saida, problemas };
@@ -2783,7 +2785,10 @@ function internadosAgora(bancos) {
         SetorAtual: String(p.Setor || '').trim(), Leito: String(p.Leito || '').trim(), _semInternacao: true });
       continue;
     }
-    saida.push({ ...i, SetorAtual: String(p.Setor || i.SetorAtual || '').trim(), Leito: String(i.Leito || p.Leito || '').trim() });
+    /* leito da PASSAGEM aberta (foto do dia) vence o da internação: o 50023 por período e o 391
+       regravam na internação o leito de ENTRADA (emergência) ou o da alta — na aba UTI apareciam
+       leitos que não existem (07/12/2026) */
+    saida.push({ ...i, SetorAtual: String(p.Setor || i.SetorAtual || '').trim(), Leito: String(p.Leito || i.Leito || '').trim() });
   }
   return saida;
 }

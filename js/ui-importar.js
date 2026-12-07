@@ -959,19 +959,20 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
                ignorar a linha como repetida (18/10/2026). */
             const porChave = new Map(bDen.passagem_setor.map(p => [p.Atendimento + '|' + normalizarTexto(p.Setor) + '|' + p.EntradaSetor, p]));
             const gerar = proximoID(bDen.passagem_setor, 'ID_Passagem', 'PSS');
-            let novos = 0, saidasAtualizadas = 0;
+            let novos = 0, saidasAtualizadas = 0, leitosAtualizados = 0;
             for (const l of internacoes) {
               const chave = l.Atendimento + '|' + normalizarTexto(l.Setor) + '|' + l.EntradaSetor;
               const ja = porChave.get(chave);
               if (ja) {
                 if (String(l.SaidaSetor || '').trim() && String(ja.SaidaSetor || '') !== String(l.SaidaSetor)) { ja.SaidaSetor = l.SaidaSetor; saidasAtualizadas++; }
                 if (l.CodigoPessoa && !String(ja.CodigoPessoa || '').trim()) ja.CodigoPessoa = l.CodigoPessoa;
+                if (l.Leito && String(ja.Leito || '') !== l.Leito) { ja.Leito = l.Leito; leitosAtualizados++; }
                 continue;
               }
               /* CodigoPessoa (a coluna "Prontuário" do 2536) vai junto como identificador de pessoa
                  do Tasy; Prontuario fica vazio — não é o prontuário (06/12/2026) */
               const nova = { ID_Passagem: gerar(), Atendimento: l.Atendimento, Setor: l.Setor,
-                EntradaSetor: l.EntradaSetor, SaidaSetor: l.SaidaSetor, CriadoPor: app.usuario, CriadoEm: agora, Prontuario: '', CodigoPessoa: l.CodigoPessoa || '' };
+                EntradaSetor: l.EntradaSetor, SaidaSetor: l.SaidaSetor, CriadoPor: app.usuario, CriadoEm: agora, Prontuario: '', CodigoPessoa: l.CodigoPessoa || '', Leito: l.Leito || '' };
               bDen.passagem_setor.push(nova);
               porChave.set(chave, nova);
               novos++;
@@ -981,7 +982,7 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
                cobre saem, as abertas esquecidas fecham (reconciliarPassagens). */
             const rec = reconciliarPassagens(bDen.passagem_setor, bPac.internacoes || []);
             bDen.passagem_setor = rec.passagens;
-            const mudouPassagens = saidasAtualizadas + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
+            const mudouPassagens = saidasAtualizadas + leitosAtualizados + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
             /* altas e datas de internação inferidas pelas passagens (05/12/2026) */
             const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
             bPac.internacoes = ri.internacoes;

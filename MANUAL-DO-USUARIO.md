@@ -202,17 +202,26 @@ semanal).
    avaliação, o app avisa que veio vazio — confira período e filtro de setor no Tasy.
 9. **Análise de antibióticos (Tasy 2362)** — vem por atendimento, por isso **depois** do censo. Traz só as prescrições iniciadas nos últimos 2 dias, com o fim **previsto**.
 10. **Prescrições diárias de antimicrobianos (Tasy 2365)** — tipo "Antibióticos prescritos" (perfil "Antibióticos (1)"), mapeando também "Nr dia util" → "Dia de terapia (Tasy)". Uma linha por prescrição do dia, com dose: é o que diz quando um esquema **parou** e corta o fim previsto do 2362. Sem ele, um antibiótico suspenso e reiniciado dias depois aparece como um curso só, e a aba Antibióticos avisa que o diário está parado.
-11. **IRAS para conciliação (Tasy 2485)** — por último: casa com os pacientes e casos já carregados.
 
-**No primeiro dia do mês, acrescente:**
+**Uma vez por semana, acrescente:**
 
-- **Cirurgias + telefones (Tasy 2550)** — para a vigilância pós-alta.
-- **Profilaxia cirúrgica (Tasy 1714)** — depois das cirurgias.
-- **Óbitos (Tasy 836)** — atualiza o desfecho das internações.
-- **Invasividade — NISS (Tasy 3066)** — é **independente** (denominador por setor, não liga a paciente); pode entrar a qualquer hora. Puxe **um relatório para a CTI e outro para a UTI neonatal**.
+- **Pacientes de alta — IMAS (391)**, últimos 30 dias — traz a **alta real** e a **data de
+  nascimento**. Importe como tipo **"Internações (censo)"**; no mapeamento, "Unidade" → *Leito*.
+- **Registro de Infecção Hospitalar (Tasy 1186)** — concilia o que a CCIH digitou no Tasy: marca
+  os casos como digitados e traz como suspeita o que foi digitado lá sem passar pelo app.
+  (O 2485 vem vazio e saiu da rotina.)
+- **Cirurgias + telefones (Tasy 2550)**, **Profilaxia cirúrgica (Tasy 1714)** e **Óbitos (Tasy 836)**.
 
-> Resumindo a dependência: **50023 → 2396 → (tudo que se liga ao paciente)**. O 3066
-> (invasividade) é o único que não depende de ninguém.
+**Uma vez por mês, acrescente:**
+
+- **Invasividade — NISS (Tasy 3066)** — **um relatório para o CTI e outro para a UTI neonatal**;
+  independente, pode entrar a qualquer hora.
+- **Consumo de antimicrobianos da farmácia (Tasy 2381)** — base do DDD por dispensação.
+- **SINAN — export NINDINET** (.dbf).
+
+> Resumindo a dependência: **50023 → 2536 → 2396 → (tudo que se liga ao paciente)**. O 3066 e
+> o 2381 não dependem de ninguém. Internação só nasce do censo (50023/391): a foto e o 2536 não
+> criam internação; setores de outro estabelecimento do mesmo Tasy são ignorados na entrada.
 
 ### Atualizações e reimportação — pode repetir sem medo
 

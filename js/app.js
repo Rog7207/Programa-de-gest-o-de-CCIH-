@@ -1266,13 +1266,13 @@ function montarRepararCodigoPessoa() {
    até a TI filtrar, o app retira do banco o que entrou com setor de outro hospital. */
 function montarRemoverOutroEstabelecimento() {
   const area = el('div', {});
-  const BANCOS = ['pacientes', 'denominadores', 'antibioticos', 'culturas', 'iras', 'cirurgias', 'isolamentos', 'sepse', 'dispositivos', 'evolucoes', 'uti', 'sinan'];
+  const BANCOS = ['pacientes', 'denominadores', 'antibioticos', 'culturas', 'iras', 'cirurgias', 'isolamentos', 'sepse', 'dispositivos', 'evolucoes', 'evolucoes_historico', 'uti', 'sinan'];
   const carta = el('div', { class: 'cartao' },
     el('h2', {}, '🏥 Pacientes de outro estabelecimento'),
     el('p', { class: 'texto-suave' }, 'O 2536, a foto 2396 e o 2365 trazem também os outros hospitais do mesmo Tasy ("Unidade 01 - Guarita", "UTI", "Pronto Socorro - SUS", "CLINICA CIRURGICA"…). '
       + 'Este reparo retira passagens, internações e prescrições com setor de outro estabelecimento, e o cadastro desses pacientes quando nada mais os referencia. As importações novas já deixam esses setores de fora.'),
     el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
-  const resumo = r => `${fmtInt(r.passagens)} passagem(ns), ${fmtInt(r.internacoes)} internação(ões), ${fmtInt(r.prescricoes)} prescrição(ões) e ${fmtInt(r.cadastros)} cadastro(s) retirados (${fmtInt(r.cadastrosMantidos)} cadastro(s) mantidos por terem outros registros)`;
+  const resumo = r => `${fmtInt(r.passagens)} passagem(ns), ${fmtInt(r.internacoes)} internação(ões), ${fmtInt(r.prescricoes)} prescrição(ões), ${fmtInt(r.outros || 0)} evolução(ões)/sinais vitais/consumo e ${fmtInt(r.cadastros)} cadastro(s) retirados (${fmtInt(r.cadastrosMantidos)} cadastro(s) mantidos por terem outros registros)`;
   const lerTudo = async () => { const b = {}; for (const n of BANCOS) b[n] = await lerBanco(n).catch(() => null); for (const n of Object.keys(b)) if (!b[n]) delete b[n]; return b; };
   async function simular() {
     area.replaceChildren(el('p', {}, 'Lendo os bancos…'));
@@ -1288,11 +1288,12 @@ function montarRemoverOutroEstabelecimento() {
     if (!confirm('Retirar do banco os registros de outro estabelecimento? Confirme que mais ninguém está gravando no aplicativo.')) return;
     area.replaceChildren(el('p', {}, 'Aplicando… não feche a página.'));
     try {
-      const r = await comTrava(['pacientes', 'denominadores', 'antibioticos'], async () => {
+      const GRAVA = ['pacientes', 'denominadores', 'antibioticos', 'evolucoes', 'evolucoes_historico'];
+      const r = await comTrava(GRAVA, async () => {
         const b = await lerTudo();
         const rr = removerOutroEstabelecimento(b);
-        await salvarBackup(['pacientes', 'denominadores', 'antibioticos'], 'outro-estabelecimento', { operacao: 'retirar outro estabelecimento', por: app.usuario, em: agoraCurto(), contagem: { ...rr, exemplos: undefined } });
-        for (const n of ['pacientes', 'denominadores', 'antibioticos']) if (b[n]) await gravarBanco(n, b[n]);
+        await salvarBackup(GRAVA, 'outro-estabelecimento', { operacao: 'retirar outro estabelecimento', por: app.usuario, em: agoraCurto(), contagem: { ...rr, exemplos: undefined } });
+        for (const n of GRAVA) if (b[n]) await gravarBanco(n, b[n]);
         return rr;
       });
       area.replaceChildren(el('p', {}, 'Aplicado: ' + resumo(r) + '. Backup em backups/outro-estabelecimento/.'));

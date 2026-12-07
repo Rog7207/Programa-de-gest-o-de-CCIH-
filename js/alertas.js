@@ -769,6 +769,8 @@ if (typeof module !== 'undefined' && module.exports) {
    benchmarks têm regra própria (relatorios.js) e NÃO a incluem. */
 function ehSetorDeUTI(setor) {
   const s = String(setor || '');
+  /* a "UTI" do outro estabelecimento do mesmo Tasy não é nossa (07/12/2026) */
+  if (typeof categoriaDoSetor === 'function' && categoriaDoSetor(s) === 'outro-estabelecimento') return false;
   return /\b(uti|cti)\b/i.test(s) || /sala vermelha/i.test(s);
 }
 

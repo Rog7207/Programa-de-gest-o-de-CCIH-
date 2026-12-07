@@ -108,8 +108,12 @@ function pacientesDiaDasPassagens(bancos, inicio, fim, setoresEscopo) {
   if (!isFinite(a) || !isFinite(b)) return null;
   let total = 0;
   const meses = new Set();
+  const vigiar = { vigiarObservacao: typeof vigiarObservacaoConfigurado === 'function' && vigiarObservacaoConfigurado() };
   for (const p of passagens) {
     if (!relEscopo(p.Setor, setoresEscopo)) continue;
+    /* só setor que é internação para o IMAS (07/12/2026): observação da emergência, berçário,
+       apoio e outro estabelecimento não entram, salvo o interruptor da CCIH para a emergência */
+    if (typeof contaComoInternacao === 'function' && !contaComoInternacao(p.Setor, vigiar)) continue;
     const e = Date.parse(String(p.EntradaSetor || '').slice(0, 10) + 'T00:00:00Z');
     const sTexto = String(p.SaidaSetor || '').slice(0, 10);
     const saida = sTexto ? Date.parse(sTexto + 'T00:00:00Z') : null;
@@ -1784,9 +1788,13 @@ function consumoAntibioticosMensal(bancos, meses, opcoes) {
     const mesIni = ini.slice(0, 7);
     const a0 = acc.get(mesIni);
     if (a0) { if (String(p.Dose || '').trim()) a0.comDose++; else a0.semDose++; if (ddd === null && String(p.Dose || '').trim()) a0.naoConvertida.set(motivo, (a0.naoConvertida.get(motivo) || 0) + 1); }
+    const vigiarObs = { vigiarObservacao: typeof vigiarObservacaoConfigurado === 'function' && vigiarObservacaoConfigurado() };
     for (let dia = ini < inicioSerie ? inicioSerie : ini; dia <= fim && dia <= fimSerie; dia = addDias(dia, 1)) {
       const a = acc.get(dia.slice(0, 7));
       if (!a) continue;
+      /* dia de terapia fora de setor de internação (observação da emergência, outro hospital) não
+         conta — mesma população dos pacientes-dia (07/12/2026) */
+      if (typeof contaComoInternacao === 'function' && !contaComoInternacao(setorNoDia(p, dia), vigiarObs)) continue;
       const k = chaveAtb + '|' + dia;
       a.dot.add(k);
       if (ddd !== null) a.ddd.set(k, Math.max(a.ddd.get(k) || 0, ddd));

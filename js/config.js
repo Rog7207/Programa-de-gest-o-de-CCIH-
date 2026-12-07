@@ -25,6 +25,9 @@ const config = {
      caso DIGITADO no Tasy conta nos relatórios; antes dela, o confirmado vale. Guardada na aba
      meta do config.xlsx (chave conciliacao_desde). */
   conciliacaoDesde: '2026-07-01',
+  /* Observação da emergência (decisão de 07/12/2026): leito de observação na Emergência/PA não é
+     internação para o IMAS; só conta pacientes-dia e DOT se a CCIH ligar aqui (meta vigiar_observacao). */
+  vigiarObservacao: false,
 
   async carregar() {
     const dados = await lerBanco('config');
@@ -47,6 +50,8 @@ const config = {
     }
     const metaConciliacao = (dados.meta || []).find(l => l.Chave === 'conciliacao_desde');
     if (metaConciliacao && /^\d{4}-\d{2}-\d{2}$/.test(String(metaConciliacao.Valor || ''))) this.conciliacaoDesde = String(metaConciliacao.Valor);
+    const metaObs = (dados.meta || []).find(l => l.Chave === 'vigiar_observacao');
+    this.vigiarObservacao = !!metaObs && String(metaObs.Valor || '').trim().toUpperCase() === 'S';
     this.garantirCategoriasDeProcedimento();
   },
 
@@ -107,6 +112,9 @@ const config = {
     const linhaConciliacao = meta.find(l => l.Chave === 'conciliacao_desde');
     if (linhaConciliacao) linhaConciliacao.Valor = this.conciliacaoDesde;
     else meta.push({ Chave: 'conciliacao_desde', Valor: this.conciliacaoDesde });
+    const linhaObs = meta.find(l => l.Chave === 'vigiar_observacao');
+    if (linhaObs) linhaObs.Valor = this.vigiarObservacao ? 'S' : 'N';
+    else meta.push({ Chave: 'vigiar_observacao', Valor: this.vigiarObservacao ? 'S' : 'N' });
     const abas = { perfis: this.perfis, aliases: this.aliases, procedimentos_nhsn: this.procedimentosNHSN,
       antimicrobianos: this.antimicrobianos, meta,
       atb_avaliados: this.rotina.atbAvaliados.map(n => ({ Nome: n })),

@@ -18,6 +18,8 @@ global.germeDaCultura = imp.germeDaCultura;
 global.prescricaoAtiva = imp.prescricaoAtiva;
 global.cursosDeAntibiotico = imp.cursosDeAntibiotico;
 global.grupoTopografia = imp.grupoTopografia;
+global.contaComoInternacao = imp.contaComoInternacao;
+global.vigiarObservacaoConfigurado = () => typeof global.config !== 'undefined' && !!global.config && global.config.vigiarObservacao === true;
 global.sitioDoSwab = require(path.join(__dirname, '..', 'js', 'colonizacao.js')).sitioDoSwab;
 
 const pastaAmostras = path.join(__dirname, '..', 'amostras');
@@ -1558,8 +1560,8 @@ console.log('\n== 87. Foto dos internados (Tasy 2396): setor atual e passagem po
   verificar('transferência: passagem antiga de 1002 (Emergência) fecha na data da foto e abre a nova',
     pas.find(p => p.ID_Passagem === 'PAS-1').SaidaSetor === '2026-09-18' && pas.some(p => p.Atendimento === '1002' && p.Setor === 'Unidade 19 - Sao Vicente de Paula' && !p.SaidaSetor) && r.transferencias === 1);
   verificar('quem sumiu da foto (9999) tem a passagem encerrada', pas.find(p => p.ID_Passagem === 'PAS-2').SaidaSetor === '2026-09-18' && r.encerradas === 1);
-  verificar('atendimento sem internação no banco (1003) ganha internação provisória AT-1003 e passagem (06/12/2026)',
-    r.desconhecidos === 0 && r.internacoesCriadas === 1 && bancos.pacientes.internacoes.some(i => i.Atendimento === '1003' && i.Prontuario === 'AT-1003') && pas.some(p => p.Atendimento === '1003'), r);
+  verificar('atendimento sem internação no banco (1003) NÃO ganha internação (só o censo cria, 07/12/2026), mas ganha passagem',
+    r.desconhecidos === 1 && r.internacoesCriadas === 0 && !bancos.pacientes.internacoes.some(i => i.Atendimento === '1003') && pas.some(p => p.Atendimento === '1003'), r);
   verificar('passagens novas abertas na data da foto: 1001, 1002, 1003', r.passagensNovas === 3 && pas.filter(p => p.EntradaSetor === '2026-09-18').length === 3);
   /* Reaplicar a MESMA foto não muda nada. */
   const r2 = imp.aplicarFotoInternados(f.linhas, '2026-09-18', bancos, 'Enf', '2026-09-18 09:00');
@@ -1787,15 +1789,14 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
       { Atendimento: '950', DataInternacao: '2026-11-26', Setor: 'CTI', Leito: '14' }];
     const r = imp.aplicarFotoInternados(foto, '2026-11-27', b, 'teste', '');
     const criada = b.pacientes.internacoes.find(i => i.Atendimento === '900');
-    verificar('foto cria a internação que o censo não trouxe com prontuário provisório AT- (nunca o código do 2536) e a entrada da foto',
-      r.internacoesCriadas === 2 && r.desconhecidos === 0 && criada && criada.Prontuario === 'AT-900' && criada.DataInternacao === '2026-11-20'
-      && criada.Leito === '12' && criada.ID_Internacao === 'INT-000002', JSON.stringify([r, criada]));
+    verificar('foto NÃO cria internação para atendimento fora do censo (07/12/2026): conta como desconhecido e fica só a passagem',
+      r.internacoesCriadas === 0 && r.desconhecidos === 2 && !criada && b.denominadores.passagem_setor.some(p => p.Atendimento === '950'), JSON.stringify([r, criada]));
     verificar('a passagem nova da foto carrega o CodigoPessoa da passagem do 2536 e Prontuario vazio',
       b.denominadores.passagem_setor.filter(p => p.Atendimento === '900').every(p => p.Prontuario === '' && p.CodigoPessoa === 'C9'), b.denominadores.passagem_setor);
     const lista = imp.internadosAgora(b);
     const sem = lista.find(i => i.Atendimento === '950');
-    verificar('internadosAgora lista o atendimento que só a foto viu, com o leito da foto e prontuário provisório',
-      lista.length === 3 && sem && sem.Prontuario === 'AT-950' && sem.Leito === '14' && sem.SetorAtual === 'CTI', JSON.stringify(lista));
+    verificar('internadosAgora lista o atendimento que só a foto viu, com o leito da foto, marcado sem internação',
+      lista.length === 3 && sem && sem._semInternacao && sem.Leito === '14' && sem.SetorAtual === 'CTI', JSON.stringify(lista));
   }
   const prepFoto = alertas.prepararVisitaUTI(bancosFoto, '', hoje);
   verificar('visita à UTI segue a última foto: P2 (agora na enfermaria) e P7 (passagem encerrada) saem; ficam P1 e P3',
@@ -7596,6 +7597,51 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
   verificar('2380 (Dt mesano referencia + Nr atendimento + Ds setor atendimento) NÃO é foto do dia',
     imp.lerFotoInternados([['Dt mesano referencia', 'Nr atendimento', 'Ds setor atendimento', 'Ds material', 'Qt movimento'], ['01/11/2026', '1497397', 'Unidade 05', 'Amoxicilina 500mg', '2']]).reconhecido === false);
   verificar('2396 continua reconhecido', imp.lerFotoInternados([['Nr atendimento', 'Ie tipo atendimento', 'Dt entrada', 'Cd setor atendimento', 'Ds setor atendimento', 'Cd unidade basica'], ['1501487', '1', '18/11/2026', '443', 'CLINICA CIRURGICA', '107-02']]).reconhecido === true);
+
+  console.log('\n== 121. Categoria de setor, observação da emergência e outro estabelecimento (07/12/2026) ==');
+  {
+    const cat = imp.categoriaDoSetor;
+    verificar('categorias: unidades, UTI, obstétrico, cirúrgico, emergência, berçário, apoio',
+      cat('Unidade 05 - Dr Otto') === 'internacao' && cat('CTI - Dr. Joaquim David Ferreira Lima') === 'uti' && cat('UTI Neonatal / Pediátrica') === 'uti'
+      && cat('Unidade de Espera Centro Obstetrico') === 'obstetrico' && cat('Unidade 01 - Alojamento Conjunto') === 'obstetrico'
+      && cat('Unidade de Espera Sala de Preparo') === 'cirurgico' && cat('Centro Cirúrgico') === 'cirurgico'
+      && cat('Emergência') === 'emergencia' && cat('Unidade de Espera de Leitos - Emergência') === 'emergencia' && cat('Pronto Atendimento') === 'emergencia' && cat('Unidade de Espera - Sala Vermelha') === 'emergencia'
+      && cat('Berçário RN') === 'bercario' && cat('Laboratório de Analises Clinicas') === 'apoio' && cat('Ambulatório 01 - Ambulatório SUS') === 'apoio' && cat('Agencia Transfusional') === 'apoio',
+      ['Unidade 05 - Dr Otto', 'CTI - Dr. Joaquim David Ferreira Lima', 'Unidade de Espera Centro Obstetrico', 'Unidade de Espera Sala de Preparo', 'Emergência', 'Berçário RN', 'Laboratório de Analises Clinicas'].map(cat));
+    verificar('outro estabelecimento pelo nome das unidades (Guarita, Prainha, Privado, Maternidade, Saúde Mental, UTI sem nome, Pronto Socorro, CLINICA CIRURGICA, HDJ)',
+      ['Unidade 01 - Guarita', 'Unidade 02 - Prainha', 'Unidade 03 - Privado', 'Unidade 04 - Maternidade', 'Unidade 05 - Saúde Mental', 'UTI', 'Pronto Socorro - SUS', 'Pronto Socorro - Privado', 'CLINICA CIRURGICA', 'CLINICA MEDICA', 'PRONTO SOCORRO HDJ', 'Unidade de Internacao - Adulto'].every(s => cat(s) === 'outro-estabelecimento'));
+    verificar('nomes iguais nos dois hospitais ficam com o HNSC (Centro Cirúrgico, Sala Vermelha) — até a TI filtrar o estabelecimento',
+      cat('Centro Cirúrgico') !== 'outro-estabelecimento' && cat('Unidade de Espera - Sala Vermelha') !== 'outro-estabelecimento');
+    const conta = imp.contaComoInternacao;
+    verificar('contam pacientes-dia: internação, UTI, obstétrico, cirúrgico; emergência só com o interruptor; berçário/apoio/outro nunca',
+      conta('Unidade 05 - Dr Otto') && conta('CTI') && conta('Centro Obstétrico') && conta('Unidade Pré Operatório Centro Cirúrgico')
+      && !conta('Emergência') && conta('Emergência', { vigiarObservacao: true }) && !conta('Berçário RN', { vigiarObservacao: true }) && !conta('Laboratório') && !conta('Unidade 01 - Guarita', { vigiarObservacao: true }));
+    /* pacientes-dia pelas passagens: emergência fora por padrão */
+    const relS = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
+    const bancosPD = { denominadores: { passagem_setor: [
+      { Atendimento: 'A1', Setor: 'Unidade 05 - Dr Otto', EntradaSetor: '2026-11-01', SaidaSetor: '2026-11-11' },
+      { Atendimento: 'A2', Setor: 'Emergência', EntradaSetor: '2026-11-01', SaidaSetor: '2026-11-06' },
+      { Atendimento: 'A3', Setor: 'Unidade 01 - Guarita', EntradaSetor: '2026-11-01', SaidaSetor: '2026-11-04' },
+      { Atendimento: 'A4', Setor: 'Berçário RN', EntradaSetor: '2026-11-01', SaidaSetor: '2026-11-03' }] } };
+    const pd = relS.pacientesDiaDasPassagens(bancosPD, '2026-11-01', '2026-11-30', null);
+    verificar('pacientes-dia pelas passagens: só a unidade conta (10 dias); emergência, outro hospital e berçário ficam fora', pd && pd.dias === 10, pd);
+    global.config = { vigiarObservacao: true };
+    const pd2 = relS.pacientesDiaDasPassagens(bancosPD, '2026-11-01', '2026-11-30', null);
+    verificar('com "vigiar observação da emergência" ligado, a emergência entra (10 + 5 = 15)', pd2 && pd2.dias === 15, pd2);
+    delete global.config;
+    /* remover outro estabelecimento */
+    const b = { pacientes: { pacientes: [{ Prontuario: 'P1', Nome: 'A' }, { Prontuario: 'P2', Nome: 'B' }, { Prontuario: 'P3', Nome: 'C' }],
+        internacoes: [{ ID_Internacao: 'I1', Prontuario: 'P1', Atendimento: 'A1', SetorAtual: 'Unidade 01 - Guarita', DataAlta: '' },
+          { ID_Internacao: 'I2', Prontuario: 'P2', Atendimento: 'A2', SetorAtual: 'UTI', DataAlta: '' },
+          { ID_Internacao: 'I3', Prontuario: 'P3', Atendimento: 'A3', SetorAtual: 'CTI - Dr. Joaquim David Ferreira Lima', DataAlta: '' }] },
+      denominadores: { passagem_setor: [{ Atendimento: 'A1', Setor: 'Unidade 01 - Guarita', EntradaSetor: '2026-11-01' }, { Atendimento: 'A3', Setor: 'CTI - Dr. Joaquim David Ferreira Lima', EntradaSetor: '2026-11-01' }] },
+      antibioticos: { prescricoes: [{ Prontuario: 'P1', Setor: 'Unidade 01 - Guarita', Antibiotico: 'X' }, { Prontuario: 'P3', Setor: 'CTI', Antibiotico: 'Y' }] },
+      culturas: { culturas: [{ Prontuario: 'P2', Material: 'Sangue' }] } };
+    const rr = imp.removerOutroEstabelecimento(b);
+    verificar('retira passagens, internações e prescrições de outro hospital; cadastro sai se nada mais o referencia (P1), fica se tem cultura (P2); HNSC intacto (P3)',
+      rr.passagens === 1 && rr.internacoes === 2 && rr.prescricoes === 1 && rr.cadastros === 1 && rr.cadastrosMantidos === 1
+      && b.pacientes.pacientes.map(p => p.Prontuario).join(',') === 'P2,P3' && b.pacientes.internacoes.length === 1 && b.antibioticos.prescricoes.length === 1, [rr, b.pacientes.pacientes]);
+  }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);

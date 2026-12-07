@@ -623,6 +623,11 @@ const TIPOS_RELATORIO = {
       { id: 'NomePaciente', rotulo: 'Nome do paciente', tipo: 'texto', paraPacientes: true, sinonimos: ['nome', 'paciente', 'nomepaciente', 'nomedopaciente'] },
       { id: 'Sexo', rotulo: 'Sexo', tipo: 'texto', paraPacientes: true, sinonimos: ['sexo'] },
       { id: 'DataNascimento', rotulo: 'Data de nascimento', tipo: 'data', paraPacientes: true, sinonimos: ['datanascimento', 'datanasc', 'dtnascimento', 'nascimento', 'datadenascimento'] },
+      /* 50023: não traz nascimento, traz a IDADE na entrada em anos/meses/dias — dá a data de
+         nascimento exata (entrada − idade), preenchida no cadastro (07/12/2026) */
+      { id: 'IdadeAnos', rotulo: 'Idade na entrada — anos', tipo: 'texto', paraPacientes: true, sinonimos: ['anos', 'idadeanos'] },
+      { id: 'IdadeMeses', rotulo: 'Idade na entrada — meses', tipo: 'texto', paraPacientes: true, sinonimos: ['meses', 'idademeses'] },
+      { id: 'IdadeDias', rotulo: 'Idade na entrada — dias', tipo: 'texto', paraPacientes: true, sinonimos: ['dias', 'idadedias'] },
       { id: 'Atendimento', rotulo: 'Nº do atendimento', tipo: 'texto', sinonimos: ['atendimento', 'numerodoatendimento', 'nratendimento', 'atend'] },
       { id: 'DataInternacao', rotulo: 'Data de entrada', obrigatorio: true, tipo: 'data', sinonimos: ['datadaentrada', 'dataentrada', 'dtentrada', 'datainternacao', 'entrada', 'admissao'] },
       { id: 'DataAlta', rotulo: 'Data da alta', tipo: 'data', sinonimos: ['datadaalta', 'dataalta', 'dtalta', 'alta', 'saida'] },

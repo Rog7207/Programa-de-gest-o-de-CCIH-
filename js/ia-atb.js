@@ -12,6 +12,42 @@ function _chaveCursoIA(curso) {
   return ('atb-' + normalizarProntuario(curso.Prontuario) + '-' + normalizarTexto(curso.Antibiotico) + '-' + String(curso.inicio)).replace(/[^a-z0-9-]/gi, '_');
 }
 
+/* Análise guardada de um curso (07/12/2026). A chave leva o prontuário e o início do curso; quando o
+   prontuário da prescrição muda (o 2365 gravava o nº do ATENDIMENTO como prontuário até 06/12; a
+   unificação e o reparo do código de pessoa trocam o número) ou o início anda, a análise continua
+   em ia/ mas a chave não a acha mais. Então, se a chave exata falhar, procura o mesmo antibiótico,
+   com início dentro do curso, guardado sob o prontuário OU o atendimento das prescrições do curso. */
+let _listaIA = null, _listaIAEm = 0, _codigosPorAtd = null;
+async function _arquivosIA() {
+  if (_listaIA && Date.now() - _listaIAEm < 60000) return _listaIA;
+  const nomes = [];
+  try { const dir = await pasta.handle.getDirectoryHandle('ia'); for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /^atb-/.test(n)) nomes.push(n); } catch (e) { /* sem pasta ia */ }
+  _listaIA = nomes; _listaIAEm = Date.now();
+  return nomes;
+}
+async function analiseIAGuardadaCurso(curso) {
+  const exata = await analiseIAGuardada(_chaveCursoIA(curso));
+  if (exata) return exata;
+  const limpa = s => String(s).replace(/[^a-z0-9-]/gi, '_');
+  const quem = new Set([curso.Prontuario, curso.Atendimento, (curso.ultima || {}).Atendimento, (curso.ultima || {}).Prontuario]
+    .map(v => limpa(normalizarProntuario(v || ''))).filter(Boolean));
+  /* o 2536 deixou prontuários que eram CÓDIGO DE PESSOA (reparados em 06/12): o código do
+     atendimento do curso também vale */
+  try {
+    if (!_codigosPorAtd) { _codigosPorAtd = new Map(); for (const p of ((await lerBanco('denominadores')).passagem_setor || [])) { const a = normalizarProntuario(p.Atendimento), c = normalizarProntuario(p.CodigoPessoa); if (a && c) { if (!_codigosPorAtd.has(a)) _codigosPorAtd.set(a, new Set()); _codigosPorAtd.get(a).add(c); } } }
+    for (const a of [curso.Atendimento, (curso.ultima || {}).Atendimento]) for (const c of (_codigosPorAtd.get(normalizarProntuario(a || '')) || [])) quem.add(limpa(c));
+  } catch (e) { /* sem passagens */ }
+  const droga = limpa(normalizarTexto(curso.Antibiotico));
+  const fim = String(curso.fim || curso.inicio);
+  for (const n of await _arquivosIA()) {
+    const m = /^atb-(.+)-([^-]+)-(\d{4}-\d{2}-\d{2})\.json$/.exec(n);
+    if (!m || m[2] !== droga || !quem.has(m[1]) || m[3] < String(curso.inicio) || m[3] > fim) continue;
+    const rel = await analiseIAGuardada(n.replace(/\.json$/, ''));
+    if (rel) return rel;
+  }
+  return null;
+}
+
 /* Fatos do curso para o fluxograma — a mesma receita de scripts/revisar-atb.js. */
 function fatosDoCursoIA(bancos, curso, internacao, todosCursos, hoje, dossie) {
   const pront = normalizarProntuario(curso.Prontuario);
@@ -135,7 +171,7 @@ function relatorioATBNaTela(rel) {
 function areaAnaliseATB(curso) {
   if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) {
     const saidaLote = el('div', {});
-    analiseIAGuardada(_chaveCursoIA(curso)).then(rel => {
+    analiseIAGuardadaCurso(curso).then(rel => {
       if (rel) { curso._ia = rel; saidaLote.replaceChildren(relatorioATBNaTela(rel)); }
       else if (typeof iaLote !== 'undefined') iaLote.config().then(cfg => { if (iaLoteConfigurada(cfg)) saidaLote.replaceChildren(el('p', { class: 'texto-suave' }, '🤖 Sem análise de IA ainda: entra no próximo envio da análise noturna (Configurações).')); });
     });
@@ -156,6 +192,6 @@ function areaAnaliseATB(curso) {
     } catch (erro) { estado.textContent = ''; saida.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Análise não concluída: ' + erro.message)); }
     botao.disabled = false;
   } }, '🤖 Analisar com IA');
-  analiseIAGuardada(_chaveCursoIA(curso)).then(rel => { if (rel && !saida.childNodes.length) { curso._ia = rel; saida.replaceChildren(relatorioATBNaTela(rel)); botao.textContent = '🤖 Analisar de novo'; } });
+  analiseIAGuardadaCurso(curso).then(rel => { if (rel && !saida.childNodes.length) { curso._ia = rel; saida.replaceChildren(relatorioATBNaTela(rel)); botao.textContent = '🤖 Analisar de novo'; } });
   return el('div', { style: 'margin-top:8px' }, el('div', {}, botao, estado), saida);
 }

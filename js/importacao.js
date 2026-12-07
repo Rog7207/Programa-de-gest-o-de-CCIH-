@@ -254,6 +254,37 @@ function pareceData(valor) {
    2º com o 2º); um título repetido sem destino herda o destino que outra ocorrência dele tem;
    e campo que o perfil não mapeou e a sugestão automática reconhece (perfil salvo já com o
    defeito) é preenchido pela sugestão, se ninguém mais o usa. */
+/* Data de nascimento pela idade na entrada (50023: colunas Anos/Meses/Dias, 07/12/2026):
+   nascimento = data de entrada − anos − meses − dias. Só preenche quando o relatório não trouxe a
+   data e os três números (ou ao menos os anos) são válidos. */
+function preencherNascimentoPelaIdade(registros) {
+  let preenchidos = 0;
+  const iso = v => { const s = String(v || '').trim(); let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return [+m[1], +m[2], +m[3]];
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); return m ? [+m[3], +m[2], +m[1]] : null; };
+  const num = v => { const t = String(v == null ? '' : v).trim(); return /^\d{1,3}$/.test(t) ? Number(t) : null; };
+  for (const r of registros || []) {
+    if (String(r.DataNascimento || '').trim()) continue;
+    const e = iso(r.DataInternacao); const a = num(r.IdadeAnos);
+    if (!e || a === null || a > 130) continue;
+    const m = num(r.IdadeMeses) || 0, d = num(r.IdadeDias) || 0;
+    /* meses: volta pelo calendário e, se o dia não existe no mês de chegada, fica no último dia */
+    let ano = e[0] - a, mes = e[1] - m;
+    while (mes < 1) { mes += 12; ano--; }
+    const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+    const base = Date.UTC(ano, mes - 1, Math.min(e[2], ultimo)) - d * 864e5;
+    /* O Tasy conta a idade "pra frente" (anos, meses e os dias emprestados do mês anterior à
+       entrada); voltar pelo calendário erra 1 dia em 1/4 dos casos. Procura, perto da estimativa,
+       a data cuja idade na entrada é exatamente a informada (98% de acerto contra o 391). */
+    const idade = t => { const b = new Date(t); let A = e[0] - b.getUTCFullYear(), M = e[1] - (b.getUTCMonth() + 1), D = e[2] - b.getUTCDate();
+      if (D < 0) { M--; D += new Date(Date.UTC(e[0], e[1] - 1, 0)).getUTCDate(); } if (M < 0) { A--; M += 12; } return A === a && M === m && D === d; };
+    let achada = null;
+    for (const k of [0, -1, 1, -2, 2, -3, 3, -4, 4]) { if (idade(base + k * 864e5)) { achada = base + k * 864e5; break; } }
+    r.DataNascimento = new Date(achada === null ? base : achada).toISOString().slice(0, 10);
+    preenchidos++;
+  }
+  return preenchidos;
+}
+
 function mapeamentoDoPerfil(cabecalhos, salvo, linhasDados, tipo) {
   const ocorrenciasSalvas = new Map();
   for (const m of (salvo || [])) {
@@ -5801,7 +5832,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

@@ -139,6 +139,7 @@ async function importarArquivoAutomatico(arquivo) {
   /* Relatório mensal agregado não traz data na tabela — o mês está no nome do arquivo.
      Preenchido aqui, ANTES da validação e da deduplicação, que dependem dele. */
   preencherCompetencia(registros, tipo, bruto.nomeArquivo);
+  if (tipo === 'internacoes') preencherNascimentoPelaIdade(registros);
   const validacao = validar(registros, tipo, config.vocabulario);
   const linhasComErro = new Set(validacao.erros.map(e => e.linha));
   let validos = registros.filter(r => !linhasComErro.has(r._linha));
@@ -1848,6 +1849,7 @@ async function renderPasso3() {
   imp.area.append(el('p', { class: 'texto-suave' }, 'Processando…'));
   const resultado = normalizarLinhas(imp.bruto.linhas, imp.linhaCabecalho, imp.mapeamento, imp.tipo, config.aliases);
   preencherCompetencia(resultado.registros, imp.tipo, imp.bruto.nomeArquivo);
+  if (imp.tipo === 'internacoes') preencherNascimentoPelaIdade(resultado.registros);
   imp.normalizado = resultado;
   imp.validacao = validar(resultado.registros, imp.tipo, config.vocabulario);
   try {

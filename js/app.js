@@ -872,6 +872,13 @@ async function montarConfiguracoes(conteudo) {
             msgConciliacao.textContent = `Salvo: conciliação desde ${campoConciliacao.value.split('-').reverse().join('/')}.`;
           } catch (e) { msgConciliacao.textContent = e.message; }
         } }, 'Salvar'), msgConciliacao)),
+    el('div', { class: 'secao-termos' },
+      el('h3', {}, 'Observação da emergência'),
+      el('p', { class: 'texto-suave' }, 'Leito de observação na Emergência/Pronto Atendimento não é internação para o IMAS (50023) e, por padrão, não conta pacientes-dia nem DOT — o app conta o mesmo que o Tasy. '
+        + 'Ligue aqui para incluir esses leitos na vigilância (quem espera vaga por dias e adquire infecção passa a contar).'),
+      el('label', {}, (() => { const cb = el('input', { type: 'checkbox' }); if (config.vigiarObservacao) cb.checked = true;
+        cb.addEventListener('change', async () => { try { config.vigiarObservacao = cb.checked; await config.salvar(); } catch (e) { alert('Não foi possível salvar: ' + e.message); } });
+        return cb; })(), ' Vigiar a observação da emergência (contar nos denominadores)')),
     grupoRotina('Antibióticos avaliados rotineiramente',
       'Só os marcados entram na fila de avaliação e na página remota dos médicos. Os demais seguem nos indicadores de uso normalmente.',
       (config.vocabulario.antibioticos || []).slice().sort(),
@@ -1053,6 +1060,7 @@ async function montarConfiguracoes(conteudo) {
   conteudo.append(montarArquivoMorto());
   conteudo.append(montarReconciliarInternacoes());
   conteudo.append(montarRepararCodigoPessoa());
+  conteudo.append(montarRemoverOutroEstabelecimento());
   if (typeof montarAnaliseNoturna === 'function') conteudo.append(await montarAnaliseNoturna());
   conteudo.append(await montarPlanilhaGoogle());
   conteudo.append(montarMiniappsNaPasta());
@@ -1224,6 +1232,45 @@ function montarRepararCodigoPessoa() {
         return rr;
       });
       area.replaceChildren(el('p', {}, 'Aplicado: ' + resumo(r) + '. Backup em backups/reparar-codigo-pessoa/.'));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não aplicado: ' + e.message)); }
+  }
+  return carta;
+}
+
+/* Outro estabelecimento (07/12/2026): o Tasy atende três hospitais e os relatórios vêm sem filtro;
+   até a TI filtrar, o app retira do banco o que entrou com setor de outro hospital. */
+function montarRemoverOutroEstabelecimento() {
+  const area = el('div', {});
+  const BANCOS = ['pacientes', 'denominadores', 'antibioticos', 'culturas', 'iras', 'cirurgias', 'isolamentos', 'sepse', 'dispositivos', 'evolucoes', 'uti', 'sinan'];
+  const carta = el('div', { class: 'cartao' },
+    el('h2', {}, '🏥 Pacientes de outro estabelecimento'),
+    el('p', { class: 'texto-suave' }, 'O 2536, a foto 2396 e o 2365 trazem também os outros hospitais do mesmo Tasy ("Unidade 01 - Guarita", "UTI", "Pronto Socorro - SUS", "CLINICA CIRURGICA"…). '
+      + 'Este reparo retira passagens, internações e prescrições com setor de outro estabelecimento, e o cadastro desses pacientes quando nada mais os referencia. As importações novas já deixam esses setores de fora.'),
+    el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
+  const resumo = r => `${fmtInt(r.passagens)} passagem(ns), ${fmtInt(r.internacoes)} internação(ões), ${fmtInt(r.prescricoes)} prescrição(ões) e ${fmtInt(r.cadastros)} cadastro(s) retirados (${fmtInt(r.cadastrosMantidos)} cadastro(s) mantidos por terem outros registros)`;
+  const lerTudo = async () => { const b = {}; for (const n of BANCOS) b[n] = await lerBanco(n).catch(() => null); for (const n of Object.keys(b)) if (!b[n]) delete b[n]; return b; };
+  async function simular() {
+    area.replaceChildren(el('p', {}, 'Lendo os bancos…'));
+    try {
+      const r = removerOutroEstabelecimento(JSON.parse(JSON.stringify(await lerTudo())));
+      area.replaceChildren(el('p', {}, 'Faria: ' + resumo(r) + '.'),
+        r.exemplos.length ? el('details', {}, el('summary', {}, 'Exemplos'), el('ul', { class: 'texto-suave' }, r.exemplos.map(x => el('li', {}, x)))) : null,
+        el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-primario', onclick: executar }, 'Aplicar agora (com backup)'),
+          el('button', { class: 'botao-secundario', onclick: () => area.replaceChildren() }, 'Cancelar')));
+    } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Erro: ' + e.message)); }
+  }
+  async function executar() {
+    if (!confirm('Retirar do banco os registros de outro estabelecimento? Confirme que mais ninguém está gravando no aplicativo.')) return;
+    area.replaceChildren(el('p', {}, 'Aplicando… não feche a página.'));
+    try {
+      const r = await comTrava(['pacientes', 'denominadores', 'antibioticos'], async () => {
+        const b = await lerTudo();
+        const rr = removerOutroEstabelecimento(b);
+        await salvarBackup(['pacientes', 'denominadores', 'antibioticos'], 'outro-estabelecimento', { operacao: 'retirar outro estabelecimento', por: app.usuario, em: agoraCurto(), contagem: { ...rr, exemplos: undefined } });
+        for (const n of ['pacientes', 'denominadores', 'antibioticos']) if (b[n]) await gravarBanco(n, b[n]);
+        return rr;
+      });
+      area.replaceChildren(el('p', {}, 'Aplicado: ' + resumo(r) + '. Backup em backups/outro-estabelecimento/.'));
     } catch (e) { area.replaceChildren(el('p', { class: 'aviso-erro-texto' }, 'Não aplicado: ' + e.message)); }
   }
   return carta;

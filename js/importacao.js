@@ -1554,6 +1554,86 @@ function ehAcomodacaoInternacao(tipo) {
   return !!t && t !== 'setorsemacomodacao';
 }
 
+/* ---- Categoria de setor (decisão da CCIH, 07/12/2026) ----
+   O Tasy do HNSC atende três estabelecimentos (HNSC = 13; outro hospital = 25, com "Unidade 01 -
+   Guarita", "UTI", "Pronto Socorro - SUS"…; e um terceiro = 9, "CLINICA CIRURGICA"), e os relatórios
+   vêm sem filtro. Além disso, leito de observação da emergência, berçário e apoio não são
+   internação para o IMAS (50023), que só conta tipo "Internado". A categoria do setor diz o que
+   entra em pacientes-dia/DOT: internação, UTI, obstétrico e cirúrgico contam; emergência conta só
+   se a CCIH ligar "vigiar observação da emergência" (config); berçário, ambulatório, apoio e
+   outro estabelecimento nunca contam. Setores com o MESMO nome nos dois hospitais ("Centro
+   Cirúrgico", "Unidade de Espera - Sala Vermelha") ficam com o HNSC até a TI filtrar o
+   estabelecimento nos relatórios. */
+const _CAT_OUTRO = /^(unidade 0[1-5] - (guarita|prainha|privado|maternidade|saude mental)|uti|pronto socorro( - (sus|privado))?|pronto socorro hdj|clinica (medica|cirurgica)|unidade de internacao - adulto|farmacia)$/;
+function _setorSimples(setor) {
+  return String(setor == null ? '' : setor).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function categoriaDoSetor(setor) {
+  const s = _setorSimples(setor);
+  if (!s) return 'internacao';   /* sem setor (prescrição antiga, cadastro) → não se exclui nada */
+  if (_CAT_OUTRO.test(s)) return 'outro-estabelecimento';
+  if (/\b(cti|uti)\b/.test(s)) return 'uti';
+  if (/bercario/.test(s)) return 'bercario';
+  if (/emergencia|pronto atendimento|sala vermelha|acolhimento|triagem|isolamento pa\b|pa \((adulto|pediatria)\)/.test(s)) return 'emergencia';
+  if (/centro obstet|alojamento conjunto|obstetric/.test(s)) return 'obstetrico';
+  if (/centro cirurgico|pre operatorio|pos operatoria|sala de preparo|recuperacao pos anestesica/.test(s)) return 'cirurgico';
+  if (/ambulator|laborator|transfus|imagem|radiol|hemodin|eletrocard|banco de leite|medicina do trabalho|sala de gesso|estorno|central de|departamento|farmacia|quimio|hemodial|fisioter|nutri/.test(s)) return 'apoio';
+  if (/^unidade \d|enfermaria|pediatria|internacao|isolamento|clinica/.test(s)) return 'internacao';
+  return 'internacao';
+}
+const CATEGORIAS_QUE_CONTAM = new Set(['internacao', 'uti', 'obstetrico', 'cirurgico']);
+function contaComoInternacao(setor, opcoes) {
+  const cat = categoriaDoSetor(setor);
+  if (CATEGORIAS_QUE_CONTAM.has(cat)) return true;
+  if (cat === 'emergencia') return !!(opcoes && opcoes.vigiarObservacao);
+  return false;
+}
+/* o interruptor da CCIH (config.xlsx, meta vigiar_observacao) — lido do objeto config quando existe */
+function vigiarObservacaoConfigurado() {
+  return typeof config !== 'undefined' && !!config && config.vigiarObservacao === true;
+}
+
+/* ---- Outro estabelecimento no banco (07/12/2026) ----
+   Retira o que entrou de outro hospital pelo 2536/foto/2365: passagens e internações em setor de
+   outro estabelecimento, prescrições com esse setor, e o cadastro desses pacientes quando nada mais
+   os referencia. Puro; o cartão de Configurações faz backup e grava. */
+function removerOutroEstabelecimento(bancos) {
+  const np = normalizarProntuario;
+  const r = { passagens: 0, internacoes: 0, prescricoes: 0, cadastros: 0, cadastrosMantidos: 0, exemplos: [] };
+  const outro = s => categoriaDoSetor(s) === 'outro-estabelecimento';
+  const den = bancos.denominadores || {};
+  if (den.passagem_setor) { const antes = den.passagem_setor.length; den.passagem_setor = den.passagem_setor.filter(p => !outro(p.Setor)); r.passagens = antes - den.passagem_setor.length; }
+  const pac = bancos.pacientes || {};
+  const prontsDeFora = new Set();
+  if (pac.internacoes) {
+    const atdHNSC = new Set((den.passagem_setor || []).map(p => np(p.Atendimento)));
+    const antes = pac.internacoes.length;
+    pac.internacoes = pac.internacoes.filter(i => {
+      if (!outro(i.SetorAtual) || atdHNSC.has(np(i.Atendimento))) return true;
+      prontsDeFora.add(np(i.Prontuario)); if (r.exemplos.length < 10) r.exemplos.push(`internação ${i.ID_Internacao || ''} (atendimento ${i.Atendimento}) em "${i.SetorAtual}"`);
+      return false;
+    });
+    r.internacoes = antes - pac.internacoes.length;
+  }
+  const atb = bancos.antibioticos || {};
+  if (atb.prescricoes) { const antes = atb.prescricoes.length; atb.prescricoes = atb.prescricoes.filter(p => !outro(p.Setor)); r.prescricoes = antes - atb.prescricoes.length; }
+  /* cadastro só sai se nada mais o referencia (culturas, outras internações, IRAS…) */
+  if (pac.pacientes && prontsDeFora.size) {
+    const ref = new Set();
+    for (const [nb, banco] of Object.entries(bancos)) {
+      if (!banco || typeof banco !== 'object') continue;
+      for (const [aba, linhas] of Object.entries(banco)) {
+        if (!Array.isArray(linhas) || (nb === 'pacientes' && aba === 'pacientes')) continue;
+        for (const l of linhas) { const v = l && np(l.Prontuario); if (v && prontsDeFora.has(v)) ref.add(v); }
+      }
+    }
+    const antes = pac.pacientes.length;
+    pac.pacientes = pac.pacientes.filter(p => { const v = np(p.Prontuario); if (!prontsDeFora.has(v)) return true; if (ref.has(v)) { r.cadastrosMantidos++; return true; } return false; });
+    r.cadastros = antes - pac.pacientes.length;
+  }
+  return r;
+}
+
 /* ---- Evoluções do Tasy (foto operacional) --------------------------------------------
    Export diário das evoluções em texto livre. Não é histórico: por atendimento ficam só a
    ÚLTIMA evolução e a última MÉDICA (categoria E), texto aparado — contexto para revisar
@@ -2282,22 +2362,17 @@ function aplicarFotoInternados(foto, dataFoto, bancos, usuario, agora) {
     const a = normalizarProntuario(p.Atendimento), c = normalizarProntuario(p.CodigoPessoa);
     if (a && c && !codigoDe.has(a)) codigoDe.set(a, c);
   }
-  const gerarIDInternacao = proximoID(internacoes, 'ID_Internacao', 'INT');
   const r = { internacoes: 0, setorAtualizado: 0, leitoAtualizado: 0, desconhecidos: 0, internacoesCriadas: 0, passagensNovas: 0, transferencias: 0, encerradas: 0 };
   const vistos = new Set();
   for (const f of foto || []) {
     const atd = normalizarProntuario(f.Atendimento);
     if (!atd || vistos.has(atd)) continue;
+    if (categoriaDoSetor(f.Setor) === 'outro-estabelecimento') { r.outroEstabelecimento = (r.outroEstabelecimento || 0) + 1; continue; }
     vistos.add(atd);
     let i = porAtd.get(atd);
-    if (!i) {
-      i = { ID_Internacao: gerarIDInternacao(), Prontuario: prontuarioDe.get(atd) || ('AT-' + atd), Atendimento: atd,
-        DataInternacao: f.DataInternacao || dia, DataAlta: '', SetorAtual: f.Setor, Leito: f.Leito || '',
-        CriadoPor: (usuario || '') + ' (foto 2396)', CriadoEm: agora || '' };
-      internacoes.push(i);
-      porAtd.set(atd, i);
-      r.internacoesCriadas++;
-    }
+    /* 07/12/2026: internação só nasce do censo (50023/391) — a foto não cria mais internação para
+       atendimento que o censo não trouxe (observação da emergência, RN, outro hospital); a passagem
+       fica, para a localização, e o atendimento aparece como "sem internação" até o censo chegar */
     if (i) {
       r.internacoes++;
       if (String(i.SetorAtual || '').trim() !== f.Setor) { i.SetorAtual = f.Setor; r.setorAtualizado++; }
@@ -2666,7 +2741,7 @@ function internadosAgora(bancos) {
   const vistos = new Set();
   for (const p of abertas) {
     const a = normalizarProntuario(p.Atendimento);
-    if (!a || vistos.has(a)) continue;
+    if (!a || vistos.has(a) || categoriaDoSetor(p.Setor) === 'outro-estabelecimento') continue;
     vistos.add(a);
     const i = porAtd.get(a);
     if (!i) {
@@ -5723,7 +5798,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

@@ -358,3 +358,25 @@ botão para marcar como digitado) e as mesmas infecções reapareciam a cada rei
   reimportação — descartar uma digitação indevida é definitivo.
 - Achado de 06/12: no 1186 havia 16 IRAS de jul–ago (fichas sequenciais 128923–128947, 6 do Centro
   Obstétrico) digitadas sem passar pelo app, e 5 marcadas "digitado" no app que não constam no Tasy.
+
+## Internação = o que o IMAS conta; categoria de setor; outro estabelecimento fora (07/12/2026)
+
+Decisão dele, depois do ensaio com os relatórios de 06/12: dos 52.258 atendimentos do 2536 (out–dez),
+47.928 não têm prontuário no censo — ambulatório/exames (36.088), observação com leito só na
+Emergência/PA (10.994, igual todo mês), RN no berçário (379), Centro Obstétrico (349) e unidades de
+OUTRO hospital do mesmo Tasy (estabelecimento 25: "Unidade 01 - Guarita", "Prainha", "Privado",
+"Maternidade", "Saúde Mental", "UTI", "Pronto Socorro - SUS/Privado"; estabelecimento 9: "CLINICA
+CIRURGICA/MEDICA", "PRONTO SOCORRO HDJ"). Regras:
+- **Internação só nasce do censo** (50023 por período, 391, foto só atualiza). A foto 2396 e o 2536
+  não criam internação nem cadastro; atendimento fora do censo aparece "sem internação" até o censo
+  chegar. Nada de provisório `AT-` por inferência.
+- **Categoria de setor** (`categoriaDoSetor`, importacao.js): internação, UTI, obstétrico e cirúrgico
+  contam pacientes-dia e DOT; **emergência (observação) só com o interruptor** "Vigiar a observação da
+  emergência" em Configurações (config.meta `vigiar_observacao`, padrão desligado — igual ao IMAS/
+  Anvisa); berçário, ambulatório, apoio e outro estabelecimento nunca contam.
+- **Outro estabelecimento sai do banco**: cartão "🏥 Pacientes de outro estabelecimento" em
+  Configurações (`removerOutroEstabelecimento`) retira passagens, internações, prescrições e cadastros
+  sem outra referência; as importações novas já ignoram esses setores. Setores com o MESMO nome nos
+  dois hospitais ("Centro Cirúrgico", "Unidade de Espera - Sala Vermelha") ficam com o HNSC até a TI
+  filtrar o estabelecimento — pedido acrescentado ao documento da TI: todos os relatórios só com
+  estabelecimento = HNSC (13).

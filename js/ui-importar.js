@@ -909,7 +909,9 @@ async function telaChecklistsTasy(arquivo, leitura) {
    cadastro. As passagens "Setor sem acomodação" (apoio, ambulatório, triagem, exames) ficam
    de fora: não são internação e inflariam o volume (estouravam a memória ao gravar). */
 async function telaMovimentacaoPacientes(arquivo, leitura) {
-  const internacoes = leitura.linhas.filter(l => ehAcomodacaoInternacao(l.TipoAcomodacao));
+  /* fora: passagens de outro estabelecimento (o 2536 vem sem filtro de hospital, 07/12/2026) */
+  const deFora = leitura.linhas.filter(l => categoriaDoSetor(l.Setor) === 'outro-estabelecimento').length;
+  const internacoes = leitura.linhas.filter(l => ehAcomodacaoInternacao(l.TipoAcomodacao) && categoriaDoSetor(l.Setor) !== 'outro-estabelecimento');
   /* 06/12/2026: a coluna "Prontuário" do 2536 é o CÓDIGO DA PESSOA, não o prontuário — criar
      cadastro por ela gerou 4.607 pacientes com número errado. O nome agora completa o cadastro
      pelo ATENDIMENTO → internação → prontuário verdadeiro; nenhum cadastro novo nasce daqui. */
@@ -934,7 +936,8 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
   imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
     el('h2', {}, 'Movimentação de pacientes (passagem por setores)'),
     el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.linhas.length)} passagem(ns) no total; `
-      + `${fmtInt(internacoes.length)} de INTERNAÇÃO (com leito), em ${fmtInt(setores.length)} setor(es), de ${datas[0] || '—'} a ${datas[datas.length - 1] || '—'}.`),
+      + `${fmtInt(internacoes.length)} de INTERNAÇÃO (com leito), em ${fmtInt(setores.length)} setor(es), de ${datas[0] || '—'} a ${datas[datas.length - 1] || '—'}.`
+      + (deFora ? ` ${fmtInt(deFora)} passagem(ns) de OUTRO estabelecimento ficam de fora.` : '')),
     el('p', { class: 'texto-suave' }, 'Grava as passagens de INTERNAÇÃO (com leito) na passagem por setores — base dos pacientes-dia '
       + 'por setor quando o censo NISS não cobre — e completa os nomes no cadastro. As passagens em "Setor sem '
       + 'acomodação" (apoio, ambulatório, triagem, exames) ficam de fora: não são internação e inflariam o volume.'),
@@ -986,23 +989,12 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const atuais = new Map((bPac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
             const prontDoAtd = new Map();
             for (const i of bPac.internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !/^AT-/i.test(pr) && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
-            let nomes = 0, provisorios = 0;
-            /* só quem está INTERNADO AGORA numa unidade de internação (passagem com leito ainda aberta,
-               fora de emergência/pronto atendimento/espera/ambulatório): é quem a foto 2396 vai listar.
-               Criar para toda passagem com leito gerava 12 mil cadastros de observação da emergência. */
-            const atdInternacao = new Set(internacoes.filter(l => !String(l.SaidaSetor || '').trim() && !/emerg|pronto|espera|ambulat|triagem/i.test(String(l.Setor || '')))
-              .map(l => normalizarProntuario(l.Atendimento)));
+            let nomes = 0;
+            /* 07/12/2026: nenhum cadastro nasce do 2536 — internação (e cadastro) só vêm do censo */
             for (const [atd, nome] of nomePorAtendimento) {
               const ex = atuais.get(prontDoAtd.get(atd));
-              if (ex) { if (!String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; } continue; }
-              /* internado (com leito) que o censo ainda não trouxe: cadastro provisório AT-<atendimento>
-                 com o nome, para a foto/culturas/prescrições não ficarem sem nome; a unificação
-                 ("registro provisório com o mesmo nome") funde no prontuário quando o censo chegar */
-              if (!prontDoAtd.has(atd) && atdInternacao.has(atd) && !atuais.has('AT-' + atd)) {
-                const n = { Prontuario: 'AT-' + atd, Nome: nome, CriadoPor: app.usuario, CriadoEm: agora }; bPac.pacientes.push(n); atuais.set('AT-' + atd, n); provisorios++;
-              }
+              if (ex && !String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; }
             }
-            nomes += provisorios;
             if (novos || mudouPassagens) await gravarBanco('denominadores', bDen);
             if (nomes || mudouInternacoes) await gravarBanco('pacientes', bPac);
             return { novos, nomes, rec, saidasAtualizadas, ri };

@@ -984,11 +984,19 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const atuais = new Map((bPac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
             const prontDoAtd = new Map();
             for (const i of bPac.internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !/^AT-/i.test(pr) && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
-            let nomes = 0;
+            let nomes = 0, provisorios = 0;
+            const atdInternacao = new Set(internacoes.map(l => normalizarProntuario(l.Atendimento)));
             for (const [atd, nome] of nomePorAtendimento) {
               const ex = atuais.get(prontDoAtd.get(atd));
-              if (ex && !String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; }
+              if (ex) { if (!String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; } continue; }
+              /* internado (com leito) que o censo ainda não trouxe: cadastro provisório AT-<atendimento>
+                 com o nome, para a foto/culturas/prescrições não ficarem sem nome; a unificação
+                 ("registro provisório com o mesmo nome") funde no prontuário quando o censo chegar */
+              if (!prontDoAtd.has(atd) && atdInternacao.has(atd) && !atuais.has('AT-' + atd)) {
+                const n = { Prontuario: 'AT-' + atd, Nome: nome, CriadoPor: app.usuario, CriadoEm: agora }; bPac.pacientes.push(n); atuais.set('AT-' + atd, n); provisorios++;
+              }
             }
+            nomes += provisorios;
             if (novos || mudouPassagens) await gravarBanco('denominadores', bDen);
             if (nomes || mudouInternacoes) await gravarBanco('pacientes', bPac);
             return { novos, nomes, rec, saidasAtualizadas, ri };

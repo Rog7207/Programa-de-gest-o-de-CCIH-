@@ -5372,7 +5372,13 @@ function sugerirUnificacoes(pacientes, internacoes, culturas) {
       }
     }
   }
-  return sugestoes;
+  /* nome: do registro duplicado ou, quando ele nasceu sem nome (prescrição do 2365 identificada só
+     pelo atendimento), do cadastro verdadeiro — a tela não pode mostrar linha em branco */
+  const nomePorPront = new Map((pacientes || []).map(p => [normalizarProntuario(p.Prontuario), String(p.Nome || '').trim()]));
+  for (const sg of sugestoes) if (!String(sg.nome || '').trim()) sg.nome = nomePorPront.get(normalizarProntuario(sg.para)) || nomePorPront.get(normalizarProntuario(sg.de)) || '';
+  /* unificar um provisório em OUTRO provisório sem nome (AT-<atendimento> criado pela foto) não
+     ajuda ninguém: quando o censo trouxer o prontuário, os dois caem na mesma unificação */
+  return sugestoes.filter(sg => !(ehPseudoProntuario(sg.para) && !String(sg.nome || '').trim()));
 }
 
 /* "Não é paciente internado": o registro provisório (pseudo-prontuário do laboratório ou

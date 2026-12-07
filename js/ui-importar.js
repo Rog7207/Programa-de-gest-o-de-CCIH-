@@ -169,7 +169,9 @@ async function importarArquivoAutomatico(arquivo) {
     if (TIPOS_RELATORIO[tipo].resolvePorAtendimento) {
       resolverProntuarioPorAtendimento(validos, bancoPac.internacoes || []);
     }
-    if (tipo === 'cirurgias') {
+    /* cirurgias (2550) e internações sem prontuário (391): resolve pelo atendimento, depois pelo
+       nome único no cadastro; o resto entra como AT-<atendimento> */
+    if (tipo === 'cirurgias' || tipo === 'internacoes') {
       resolverProntuarioPorAtendimento(validos, bancoPac.internacoes || []);
       resolverProntuarioPorNome(validos, bancoPac.pacientes || []);
       for (const r of validos) {
@@ -985,7 +987,11 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const prontDoAtd = new Map();
             for (const i of bPac.internacoes || []) { const a = normalizarProntuario(i.Atendimento), pr = normalizarProntuario(i.Prontuario); if (a && pr && !/^AT-/i.test(pr) && !prontDoAtd.has(a)) prontDoAtd.set(a, pr); }
             let nomes = 0, provisorios = 0;
-            const atdInternacao = new Set(internacoes.map(l => normalizarProntuario(l.Atendimento)));
+            /* só quem está INTERNADO AGORA numa unidade de internação (passagem com leito ainda aberta,
+               fora de emergência/pronto atendimento/espera/ambulatório): é quem a foto 2396 vai listar.
+               Criar para toda passagem com leito gerava 12 mil cadastros de observação da emergência. */
+            const atdInternacao = new Set(internacoes.filter(l => !String(l.SaidaSetor || '').trim() && !/emerg|pronto|espera|ambulat|triagem/i.test(String(l.Setor || '')))
+              .map(l => normalizarProntuario(l.Atendimento)));
             for (const [atd, nome] of nomePorAtendimento) {
               const ex = atuais.get(prontDoAtd.get(atd));
               if (ex) { if (!String(ex.Nome || '').trim()) { ex.Nome = nome; nomes++; } continue; }
@@ -2146,11 +2152,20 @@ async function renderPasso5() {
       if (resultado.atualizadas) await gravarBanco('pacientes', banco);
       anotar(`Altas aplicadas: ${fmtInt(resultado.atualizadas)} internações atualizadas, ${fmtInt(resultado.semCorrespondencia)} sem correspondência, ${fmtInt(resultado.semMudanca)} já em dia.`);
     }
-    if (imp.tipo === 'cirurgias' || imp.tipo === 'dispositivos') {
+    if (imp.tipo === 'cirurgias' || imp.tipo === 'dispositivos' || imp.tipo === 'internacoes') {
       const bancoPac = await lerBanco('pacientes');
-      if (imp.tipo === 'cirurgias') {
-        const resolvidos = resolverProntuarioPorAtendimento(imp.dedup.novos, bancoPac.internacoes || []);
+      if (imp.tipo === 'cirurgias' || imp.tipo === 'internacoes') {
+        const todos = imp.dedup.novos.concat(imp.dedup.duplicados || []);
+        const resolvidos = resolverProntuarioPorAtendimento(todos, bancoPac.internacoes || []);
         if (resolvidos) anotar(`${fmtInt(resolvidos)} prontuários resolvidos pelo nº de atendimento.`);
+        /* 391 (pacientes de alta) vem sem prontuário: depois do atendimento, tenta o nome único no
+           cadastro; o resto entra como AT-<atendimento>, que a unificação funde quando o censo chegar */
+        if (imp.tipo === 'internacoes') {
+          const porNome = resolverProntuarioPorNome(todos, bancoPac.pacientes || []);
+          let provisorios = 0;
+          for (const r of todos) if (!String(r.Prontuario || '').trim()) { const a = String(r.Atendimento || '').replace(/\D/g, ''); if (a) { r.Prontuario = 'AT-' + a; provisorios++; } }
+          if (porNome || provisorios) anotar(`${fmtInt(porNome)} prontuário(s) resolvido(s) pelo nome; ${fmtInt(provisorios)} provisório(s) AT-<atendimento> (sem censo ainda).`);
+        }
       } else {
         const resolvidos = resolverProntuarioPorNome(imp.dedup.novos, bancoPac.pacientes || []);
         if (resolvidos) anotar(`${fmtInt(resolvidos)} prontuários resolvidos pelo nome do paciente.`);
@@ -2248,7 +2263,9 @@ async function renderPasso5() {
     const bancoPacientes = await lerBanco('pacientes');
     const porProntuario = new Map(bancoPacientes.pacientes.map(p => [normalizarProntuario(p.Prontuario), p]));
     let pacientesNovos = 0, pacientesAtualizados = 0;
-    for (const registro of novos.concat(imp.dedup.duplicados || [])) {
+    /* cadastro: TODA linha válida completa nome/nascimento/sexo/telefone que faltem (não só as
+       novas — o 391 reimportado traz o nascimento de quem já está no banco, 07/12/2026) */
+    for (const registro of imp.dedup.novos.concat(imp.dedup.duplicados || [])) {
       const prontuario = normalizarProntuario(registro.Prontuario);
       if (!prontuario) continue;
       const existente = porProntuario.get(prontuario);

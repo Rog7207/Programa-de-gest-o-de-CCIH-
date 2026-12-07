@@ -1124,8 +1124,13 @@ async function telaRegistroIH(arquivo, leitura) {
       const prontsPessoa = new Set([normalizarProntuario(pront), ...(prontsDoNome.get(normalizarTexto(o.NomePaciente)) || [])]);
       const cands = [...prontsPessoa].flatMap(k => porPront.get(k) || []);
       const porFicha = o.Ficha ? casos.find(c => String(c.ID_Tasy || '') === o.Ficha) : null;
-      const perto = porFicha || cands.filter(c => /^\d{4}-/.test(String(c.DataInfeccao || '')) && (dias(c.DataInfeccao, o.DataInfeccao) <= 3 || (o.DataRegistro && dias(c.DataInfeccao, o.DataRegistro) <= 3)))
+      const comData = cands.filter(c => /^\d{4}-/.test(String(c.DataInfeccao || '')));
+      let perto = porFicha || comData.filter(c => dias(c.DataInfeccao, o.DataInfeccao) <= 3 || (o.DataRegistro && dias(c.DataInfeccao, o.DataRegistro) <= 3))
         .sort((a, b) => dias(a.DataInfeccao, o.DataInfeccao) - dias(b.DataInfeccao, o.DataInfeccao))[0];
+      /* A data do Tasy costuma ser a do REGISTRO, não a clínica (no 1186 de 06/12/2026, 7 casos
+         digitados estavam lá com 4–35 dias de diferença). Se o paciente tem UM só caso a até 45
+         dias, é ele; com mais de um, não arrisca — vira suspeita para a CCIH decidir. */
+      if (!perto) { const janela = comData.filter(c => dias(c.DataInfeccao, o.DataInfeccao) <= 45); if (janela.length === 1) perto = janela[0]; }
       if (perto) {
         const st = normalizarTexto(perto.StatusInvestigacao);
         if (gravar) {
@@ -1166,7 +1171,7 @@ async function telaRegistroIH(arquivo, leitura) {
   imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
     el('h2', {}, 'Registro de Infecção Hospitalar do Tasy (1186 — o que a CCIH digitou)'),
     el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.linhas.length)} registro(s), de ${datas[0] || '—'} a ${datas[datas.length - 1] || '—'}.`),
-    el('p', { class: 'texto-suave' }, 'Cada registro procura o caso do mesmo paciente (pelo atendimento) com data de infecção a até 3 dias: o caso vira "digitado" e guarda o nº da ficha do Tasy. '
+    el('p', { class: 'texto-suave' }, 'Cada registro procura o caso do mesmo paciente (pelo atendimento ou pelo nome) com data de infecção a até 3 dias — ou a até 45 dias, quando é o único caso do paciente: o caso vira "digitado" e guarda o nº da ficha do Tasy. '
       + 'O relatório não traz a topografia — ela continua a do aplicativo.'),
     el('label', { style: 'display:block;margin:.3em 0' }, campoCriar, ' Registros sem par entram como suspeitas ("em investigação"), com a ficha no critério'),
     previa, listaSemPar,

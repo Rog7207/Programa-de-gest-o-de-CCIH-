@@ -1133,6 +1133,10 @@ async function telaRegistroIH(arquivo, leitura) {
       if (!perto) { const janela = comData.filter(c => dias(c.DataInfeccao, o.DataInfeccao) <= 45); if (janela.length === 1) perto = janela[0]; }
       if (perto) {
         const st = normalizarTexto(perto.StatusInvestigacao);
+        /* Caso que JÁ carrega esta ficha foi conciliado numa importação anterior: a decisão da
+           CCIH sobre ele (inclusive descartar uma digitação indevida) fica de pé — reimportar o
+           1186 toda semana não pode reabrir nem recriar nada (pedido de 06/12/2026). */
+        if (porFicha) { if (st === 'digitado') r.jaDigitados++; continue; }
         if (gravar) {
           if (o.Ficha && !String(perto.ID_Tasy || '').trim()) { perto.ID_Tasy = o.Ficha; r.fichasPorID++; }
           if (st !== 'digitado') {

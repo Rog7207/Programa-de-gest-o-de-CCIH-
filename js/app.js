@@ -236,6 +236,25 @@ async function aposConectar() {
   const pedida = abaDoEndereco(location.hash);
   if (pedida) { app.abaAtual = pedida.aba; if (pedida.paciente) app.pacienteAberto = pedida.paciente; }
   navegar(app.abaAtual, { historico: 'substituir' });
+  buscarRespostasIAEmSegundoPlano();
+}
+
+/* Análise noturna (07/12/2026): as respostas do consultório são buscadas sozinhas — 20 s depois
+   de abrir o app e a cada 30 min — sem precisar do botão "Buscar respostas". Só quando a análise
+   está configurada; silencioso quando não há nada; avisa quando chegou algo. */
+function buscarRespostasIAEmSegundoPlano() {
+  if (typeof iaLote === 'undefined' || app._buscaIA) return;
+  app._buscaIA = true;
+  const tentar = async () => {
+    try {
+      const cfg = await iaLote.config();
+      if (typeof iaLoteConfigurada !== 'function' || !iaLoteConfigurada(cfg)) return;
+      const r = await iaLote.buscarRespostas();
+      if (r && r.recebidas && typeof avisar === 'function') avisar(`🤖 ${r.recebidas} análise(s) da IA recebida(s) — veja os cartões em Infecções e Antibióticos.`);
+    } catch (e) { /* sem rede ou sem chave: tenta na próxima */ }
+  };
+  setTimeout(tentar, 20000);
+  setInterval(tentar, 30 * 60000);
 }
 
 /* Lê "#aba" ou "#paciente=prontuario" do endereço; só abas existentes e ativas. */

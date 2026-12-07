@@ -21,12 +21,30 @@ const raiz = path.join(__dirname, '..');
 
 /* ambiente: servidor/dados/ia-lote.env (fora do git) sobrepõe o que não estiver no ambiente */
 const envArq = path.join(__dirname, 'dados', 'ia-lote.env');
-if (fs.existsSync(envArq)) for (const l of fs.readFileSync(envArq, 'utf-8').split('\n')) {
-  const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+/* O arquivo é relido a cada rodada (07/12/2026): trocar a frase pela página /lote passa a valer na
+   noite seguinte, sem reiniciar o serviço. O que veio do ambiente de verdade continua vencendo. */
+const doAmbiente = new Set(Object.keys(process.env));
+function lerEnv() {
+  if (!fs.existsSync(envArq)) return;
+  for (const l of fs.readFileSync(envArq, 'utf-8').split('\n')) {
+    const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && !doAmbiente.has(m[1])) process.env[m[1]] = m[2];
+  }
 }
-const URL = process.env.IA_LOTE_URL || '', SEGREDO = process.env.IA_LOTE_SEGREDO || '';
+lerEnv();
+let URL = process.env.IA_LOTE_URL || '', SEGREDO = process.env.IA_LOTE_SEGREDO || '';
 let CHAVE = process.env.IA_LOTE_CHAVE || '';
 const CHAVES = [];   /* ou IA_LOTE_SENHA: a mesma frase definida no app (chave derivada) */
+async function prepararChaves() {
+  lerEnv();
+  URL = process.env.IA_LOTE_URL || ''; SEGREDO = process.env.IA_LOTE_SEGREDO || ''; CHAVE = process.env.IA_LOTE_CHAVE || '';
+  CHAVES.length = 0;
+  if (CHAVE) CHAVES.push(CHAVE);
+  if (process.env.IA_LOTE_SENHA) {
+    CHAVES.push(await lote.chaveDeSenha(process.env.IA_LOTE_SENHA));
+    const s = process.env.IA_LOTE_SENHA.trim();
+    if (/^[A-Za-z0-9+/]{43}=$/.test(s)) CHAVES.push(s);   /* a frase É a chave mostrada pelo app */
+  }
+}
 const MODELO = process.env.IA_LOTE_MODELO || 'qwen3.5:9b', HORA = process.env.IA_LOTE_HORA || '02:00', OLLAMA = process.env.OLLAMA || 'http://127.0.0.1:11434';
 if (!URL || !SEGREDO || (!CHAVE && !process.env.IA_LOTE_SENHA)) { console.error('Configure IA_LOTE_URL, IA_LOTE_SEGREDO e IA_LOTE_CHAVE ou IA_LOTE_SENHA (ambiente ou servidor/dados/ia-lote.env).'); process.exit(2); }
 
@@ -105,6 +123,7 @@ async function analisarCaso(caso) {
 }
 
 async function rodarUmaVez() {
+  await prepararChaves();
   const lista = (await api({ acao: 'listar', tipo: 'pendentes' })).arquivos;
   if (!lista.length) { log('nenhuma pendência no Drive'); return; }
   for (const arq of lista) {
@@ -133,12 +152,6 @@ async function rodarUmaVez() {
 }
 
 (async () => {
-  if (CHAVE) CHAVES.push(CHAVE);
-  if (process.env.IA_LOTE_SENHA) {
-    CHAVES.push(await lote.chaveDeSenha(process.env.IA_LOTE_SENHA));
-    const s = process.env.IA_LOTE_SENHA.trim();
-    if (/^[A-Za-z0-9+/]{43}=$/.test(s)) CHAVES.push(s);   /* a frase É a chave mostrada pelo app */
-  }
   if (!process.argv.includes('--vigiar')) { await rodarUmaVez(); return; }
   log(`vigiando; roda todo dia às ${HORA}`);
   for (;;) {

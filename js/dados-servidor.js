@@ -93,18 +93,54 @@
      manda a versão que tem; se nada mudou, o servidor responde 304 sem os dados. Cada tela recebe
      uma CÓPIA, para poder alterar à vontade. */
   const cache = new Map();
-  window.lerBanco = async function (nomeEsquema, opcoes) {
-    const com = opcoes && opcoes.comArquivo && ESQUEMAS[nomeEsquema].arquivoMorto ? 1 : 0;
+  /* ---- Pré-aquecimento (06/12/2026) ----
+     Pelo Tailscale, a PRIMEIRA abertura de cada aba baixava os bancos que ela usa (20–28 MB cada);
+     as seguintes são instantâneas (304 + cache). Então, assim que a primeira tela começa a ler,
+     baixamos em segundo plano, um por vez e só quando nenhuma tela está lendo, os bancos de uso
+     frequente — ao clicar na aba, já estão aqui. A cada 3 min reconfere a versão dos que estão
+     na cache (304 quando nada mudou), para quem deixa o app aberto o dia inteiro. */
+  const FREQUENTES = ['pacientes', 'culturas', 'antibioticos', 'iras', 'denominadores', 'cirurgias', 'evolucoes',
+    'config', 'dispositivos', 'isolamentos', 'sepse', 'uti', 'sinan', 'cargas', 'higiene_maos', 'surtos'];
+  let lendoAgora = 0, preaquecendo = false, ultimaLeitura = 0;
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  async function preaquecer() {
+    if (preaquecendo) return;
+    preaquecendo = true;
+    try {
+      for (const nome of FREQUENTES) {
+        if (!ESQUEMAS[nome] || cache.has(nome + '|0')) continue;
+        /* dá a vez à tela: só baixa quando nada está lendo há 1,5 s */
+        while (lendoAgora > 0 || performance.now() - ultimaLeitura < 1500) await espera(500);
+        try { await buscar(nome, 0); } catch (e) { /* sem rede agora: a tela pedirá depois */ }
+      }
+    } finally { preaquecendo = false; }
+  }
+  setInterval(async () => {
+    if (lendoAgora > 0 || !cache.size) return;
+    for (const chave of [...cache.keys()]) {
+      const [nome, com] = chave.split('|');
+      try { await buscar(nome, Number(com)); } catch (e) { /* tenta na próxima */ }
+      if (lendoAgora > 0) break;
+    }
+  }, 180000);
+  /* baixa (ou revalida) um banco e devolve os dados guardados na cache */
+  async function buscar(nomeEsquema, com) {
     const chave = nomeEsquema + '|' + com;
     const guardado = cache.get(chave);
     const r = await fetch(`/api/bancos/${encodeURIComponent(nomeEsquema)}?comArquivo=${com}`,
       { cache: 'no-store', headers: guardado ? { 'If-None-Match': guardado.etag } : {} });
-    if (r.status === 304 && guardado) return structuredClone(guardado.dados);
+    if (r.status === 304 && guardado) return guardado.dados;
     const dados = await json(r);
     for (const aba of Object.keys(ESQUEMAS[nomeEsquema].abas)) dados[aba] = dados[aba] || [];
     const etag = r.headers.get('ETag');
     if (etag) cache.set(chave, { etag, dados });
-    return structuredClone(dados);
+    return dados;
+  }
+  window.lerBanco = async function (nomeEsquema, opcoes) {
+    const com = opcoes && opcoes.comArquivo && ESQUEMAS[nomeEsquema].arquivoMorto ? 1 : 0;
+    lendoAgora++; ultimaLeitura = performance.now();
+    try { return structuredClone(await buscar(nomeEsquema, com)); }
+    finally { lendoAgora--; ultimaLeitura = performance.now(); setTimeout(preaquecer, 2000); }
   };
   window.gravarBanco = async function (nomeEsquema, abas) {
     const corpo = {};

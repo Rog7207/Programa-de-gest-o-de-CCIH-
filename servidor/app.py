@@ -28,6 +28,11 @@ DB = AQUI / "dados" / "ccih.sqlite"
 ESQUEMAS = json.loads((AQUI / "esquemas.json").read_text(encoding="utf-8"))
 
 app = FastAPI(title="CCIH — servidor de teste", version="0.1")
+# Compressão (06/12/2026): um banco inteiro em JSON tem 20–28 MB (pacientes, culturas, antibióticos,
+# denominadores); pelo Tailscale isso levava segundos a cada primeira abertura de aba. Gzip reduz
+# 6–8× e o navegador descompacta sem custo perceptível.
+from fastapi.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # nível 5: ~3× mais rápido que o 9, poucos % maior
 
 # ---- Senha (02/12/2026): autenticação básica do navegador em TODAS as rotas, inclusive /docs.
 # Usuário "ccih"; a senha fica em dados/senha.txt (fora do git, só o dono lê) — gerada na 1ª

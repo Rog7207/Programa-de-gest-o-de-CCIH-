@@ -7605,7 +7605,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       cat('Unidade 05 - Dr Otto') === 'internacao' && cat('CTI - Dr. Joaquim David Ferreira Lima') === 'uti' && cat('UTI Neonatal / Pediátrica') === 'uti'
       && cat('Unidade de Espera Centro Obstetrico') === 'obstetrico' && cat('Unidade 01 - Alojamento Conjunto') === 'obstetrico'
       && cat('Unidade de Espera Sala de Preparo') === 'cirurgico' && cat('Centro Cirúrgico') === 'cirurgico'
-      && cat('Emergência') === 'emergencia' && cat('Unidade de Espera de Leitos - Emergência') === 'emergencia' && cat('Pronto Atendimento') === 'emergencia' && cat('Unidade de Espera - Sala Vermelha') === 'emergencia'
+      && cat('Emergência') === 'emergencia' && cat('Unidade de Espera de Leitos - Emergência') === 'emergencia' && cat('Pronto Atendimento') === 'emergencia' && cat('Unidade de Espera - Sala Vermelha') === 'emergencia-critica'
       && cat('Berçário RN') === 'bercario' && cat('Laboratório de Analises Clinicas') === 'apoio' && cat('Ambulatório 01 - Ambulatório SUS') === 'apoio' && cat('Agencia Transfusional') === 'apoio',
       ['Unidade 05 - Dr Otto', 'CTI - Dr. Joaquim David Ferreira Lima', 'Unidade de Espera Centro Obstetrico', 'Unidade de Espera Sala de Preparo', 'Emergência', 'Berçário RN', 'Laboratório de Analises Clinicas'].map(cat));
     verificar('outro estabelecimento pelo nome das unidades (Guarita, Prainha, Privado, Maternidade, Saúde Mental, UTI sem nome, Pronto Socorro, CLINICA CIRURGICA, HDJ)',
@@ -7615,7 +7615,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const conta = imp.contaComoInternacao;
     verificar('contam pacientes-dia: internação, UTI, obstétrico, cirúrgico; emergência só com o interruptor; berçário/apoio/outro nunca',
       conta('Unidade 05 - Dr Otto') && conta('CTI') && conta('Centro Obstétrico') && conta('Unidade Pré Operatório Centro Cirúrgico')
-      && !conta('Emergência') && conta('Emergência', { vigiarObservacao: true }) && !conta('Berçário RN', { vigiarObservacao: true }) && !conta('Laboratório') && !conta('Unidade 01 - Guarita', { vigiarObservacao: true }));
+      && !conta('Emergência') && conta('Emergência', { vigiarObservacao: true }) && !conta('Berçário RN', { vigiarObservacao: true }) && !conta('Laboratório') && !conta('Unidade 01 - Guarita', { vigiarObservacao: true })
+      && conta('Unidade de Espera - Sala Vermelha') /* crítico esperando CTI: conta sempre */);
     /* pacientes-dia pelas passagens: emergência fora por padrão */
     const relS = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
     const bancosPD = { denominadores: { passagem_setor: [

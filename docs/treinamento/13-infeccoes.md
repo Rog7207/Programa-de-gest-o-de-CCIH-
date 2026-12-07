@@ -102,24 +102,29 @@ duplicatas** no topo da aba resolve.
 ## Parte 5 — Digitar no Tasy
 
 Confirmada, a infecção vai para a sub-aba **A digitar no Tasy**. O registro oficial é o do
-prontuário eletrônico, então alguém precisa digitá-la lá. O caminho:
+prontuário eletrônico, então alguém precisa digitá-la lá — como já se faz hoje. O aplicativo
+não exige mais nada de você depois disso:
 
-1. Digite a infecção no Tasy (ficha de infecção hospitalar), como já se faz.
-2. Volte ao aplicativo e clique **"Já digitei"** na linha do caso — ou marque várias e use
-   **"Marcar selecionadas como digitadas"**. A infecção sai da fila e passa a contar nos
-   relatórios.
-3. Se preferir digitar a partir do papel, **Imprimir fichas** gera 2 fichas por página com tudo
-   que a ficha do Tasy pede (o arquivo fica guardado na pasta `fichas/`). É opcional.
+1. Digite a infecção no Tasy (ficha de infecção hospitalar).
+2. **O aplicativo marca o caso como "digitado" sozinho** quando a CCIH importa o relatório
+   **1186** do Tasy ("Registro de Infecção Hospitalar"), na rotina semanal da aba Importar. Ele
+   reconhece a infecção pelo paciente e pela data, guarda o número da ficha do Tasy no caso e
+   tira o caso da fila. Reimportar o mesmo relatório não repete nada.
+3. Se não quiser esperar a importação da semana — por exemplo, para a infecção já contar no
+   relatório de hoje — clique **"Já digitei"** na linha do caso (ou marque várias e use
+   **"Marcar selecionadas como digitadas"**). É um atalho, não uma obrigação: o resultado é o
+   mesmo que o 1186 faria.
+4. Se preferir digitar a partir do papel, **Imprimir fichas** gera 2 fichas por página com tudo
+   que a ficha do Tasy pede (o arquivo fica guardado na pasta `fichas/`). Também opcional.
 
-Uma vez por semana a CCIH importa o relatório **1186 do Tasy** ("Registro de Infecção
-Hospitalar"), na aba Importar. Ele faz duas conferências: marca como digitado o que você
-esqueceu de marcar (e guarda o número da ficha do Tasy no caso) e traz, como suspeita, o que
-foi digitado lá **sem passar pelo aplicativo** — aí basta pôr a topografia e confirmar, ou
-descartar se foi digitação indevida. Reimportar o mesmo relatório não repete nada.
+O mesmo relatório 1186 faz a conferência no sentido inverso: o que foi digitado no Tasy **sem
+passar pelo aplicativo** aparece aqui como suspeita, com o número da ficha no critério — aí
+basta pôr a topografia e confirmar, ou descartar se foi digitação indevida (e o aplicativo
+nunca mais a traz de volta).
 
 **Regra que vale para os relatórios:** desde 01/07/2026, só a infecção **digitada** conta
-nas taxas. Confirmada mas não digitada fica na fila, e não conta. É o que mantém o aplicativo
-e o Tasy dizendo a mesma coisa.
+nas taxas. Confirmada mas ainda não digitada fica na fila, e não conta. É o que mantém o
+aplicativo e o Tasy dizendo a mesma coisa.
 
 ## Parte 6 — Indicadores
 
@@ -134,8 +139,8 @@ para a notificação à Anvisa — só muda o recorte.
   evoluções do cartão.
 - **Esquecer o dispositivo.** Sem marcar "associada a dispositivo", a PAV não entra na taxa de
   PAV por 1.000 dias de ventilação.
-- **Deixar a fila de digitação crescer.** Clique "Já digitei" no mesmo dia; a fila que não
-  esvazia faz a equipe desistir do fluxo.
+- **Deixar a fila de digitação crescer.** Digite no Tasy no mesmo dia da confirmação; a fila
+  esvazia sozinha com o 1186 da semana (ou na hora, com "Já digitei").
 - **Descartar uma infecção que o Tasy tem.** Se você descartou e ela está digitada lá, o
   relatório 1186 vai mostrá-la como "registrada no Tasy sem par no aplicativo". Decida de novo —
   e, se foi erro de digitação, corrija no Tasy.
@@ -144,5 +149,5 @@ para a notificação à Anvisa — só muda o recorte.
 ## Parte 8 — Em uma frase
 
 *Toda infecção nasce como suspeita; uma segunda pessoa confirma com critério; a confirmada é
-digitada no Tasy e marcada "Já digitei"; só então ela conta. O aplicativo cuida para que nada
-se perca nem se repita.*
+digitada no Tasy e o aplicativo a reconhece como digitada pelo relatório do próprio Tasy; só
+então ela conta. O aplicativo cuida para que nada se perca nem se repita.*

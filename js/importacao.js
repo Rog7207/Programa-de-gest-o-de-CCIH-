@@ -2210,7 +2210,9 @@ function lerFotoInternados(matriz) {
     const iSetor = n.findIndex(x => x === 'dssetoratendimento' || x === 'setoratendimento' || x === 'dssetor');
     /* Outros exports do Tasy (sinais vitais 2411, evoluções) também trazem atendimento +
        setor: só é a foto se NÃO houver coluna de sinal vital nem de evolução. */
-    const outroRelatorio = n.some(x => x === 'qtpasistolica' || x === 'dtsinalvital' || x === 'dsevolucao');
+    const outroRelatorio = n.some(x => x === 'qtpasistolica' || x === 'dtsinalvital' || x === 'dsevolucao'
+      /* prescrições (2365/2402) e consumo (2380) também têm atendimento + setor (07/12/2026) */
+      || x === 'nrprescricao' || x === 'dsmedicamento' || x === 'cdmedicamento' || x === 'dsmaterial' || x === 'dtmesanoreferencia');
     if (iAtd >= 0 && iSetor >= 0 && !outroRelatorio) {
       cab = i;
       col = { atd: iAtd, setor: iSetor,

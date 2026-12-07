@@ -692,18 +692,18 @@ const CATALOGO_CARGAS = [
   { id: 'profilaxia_1714', ordem: 2, frequencia: 'semanal', tasy: '1714', rotulo: 'Profilaxia cirúrgica', tipos: ['cirurgias'], campo: 'ProfilaxiaAntibiotico' },
   { id: 'obitos_836', ordem: 3, frequencia: 'semanal', tasy: '836', rotulo: 'Óbitos', tipos: ['obitos'] },
   { id: 'registro_ih_1186', ordem: 4, frequencia: 'semanal', tasy: '1186', rotulo: 'IRAS registradas no Tasy pela CCIH (conciliação)', tipos: [] },
-  /* 391 (IMAS, por período): a ALTA real e a data de nascimento — fecha as internações que a foto
-     deixa abertas; importar como Internações (nascimento) e como Altas (06/12/2026). */
-  { id: 'altas_391', ordem: 5, frequencia: 'semanal', tasy: '391', rotulo: 'Pacientes de alta (IMAS) — altas e nascimento', tipos: ['altas'] },
+  /* 391 (IMAS, pacientes de alta, por período): a ALTA real e a data de nascimento. Importado como
+     "Internações (censo)" — é a coluna de nascimento mapeada que o separa do 50023 (07/12/2026). */
+  { id: 'altas_391', ordem: 5, frequencia: 'semanal', tasy: '391', rotulo: 'Pacientes de alta (IMAS) — altas e nascimento', tipos: ['internacoes', 'altas'], campo: 'DataNascimento' },
   { id: 'niss_3066', ordem: 1, frequencia: 'mensal', tasy: '3066', rotulo: 'Invasividade NISS (CTI e UTI neonatal)', tipos: ['censo_setor'] },
   { id: 'consumo_2381', ordem: 2, frequencia: 'mensal', tasy: '2381', rotulo: 'Consumo de antimicrobianos da farmácia (DDD)', tipos: [] },
+  { id: 'sinan_nindinet', ordem: 3, frequencia: 'mensal', tasy: '', rotulo: 'SINAN — export NINDINET (notificações)', tipos: [] },
   /* Sem cadência fixa — registrados para o histórico, fora da lista de conferência. */
   { id: 'iras_2485', frequencia: null, tasy: '2485', rotulo: 'IRAS do IMAS (2485 — vem vazio; usar o 1186)', tipos: ['iras_tasy'] },
   { id: 'higiene_maos', frequencia: null, rotulo: 'Higiene das mãos', tipos: ['higiene_maos'] },
   { id: 'antimicrobianos', frequencia: null, rotulo: 'Catálogo da farmácia', tipos: ['antimicrobianos'] },
   { id: 'sepse', frequencia: null, rotulo: 'Protocolo de sepse', tipos: ['sepse'] },
   { id: 'iras_outro', frequencia: null, rotulo: 'IRAS de outro sistema', tipos: ['iras'] },
-  { id: 'sinan_nindinet', frequencia: null, rotulo: 'SINAN (NINDINET)', tipos: [] },
   { id: 'prancheta_dispositivos', frequencia: null, rotulo: 'Prancheta de dispositivos (UTI)', tipos: [] },
   { id: 'miniapp', frequencia: null, rotulo: 'Arquivo de miniapp', tipos: [] }
 ];

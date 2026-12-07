@@ -6694,6 +6694,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('cirurgias sem profilaxia mapeada → 2550', al.relatorioDaCarga('cirurgias', ['Procedimento', 'Telefone']) === 'cirurgias_2550');
     verificar('cirurgias com ProfilaxiaAntibiotico mapeada → 1714', al.relatorioDaCarga('cirurgias', ['Atendimento', 'ProfilaxiaAntibiotico']) === 'profilaxia_1714');
     verificar('tipo desconhecido → null', al.relatorioDaCarga('xyz', []) === null);
+    verificar('391 importado como Internações (com Dt nascimento mapeada) → altas_391, não o censo',
+      al.relatorioDaCarga('internacoes', ['Atendimento', 'DataNascimento', 'DataAlta']) === 'altas_391'
+      && al.relatorioDaCarga('internacoes', ['Atendimento', 'Prontuario', 'DataAlta']) === 'censo_50023');
     const ordemDiaria = al.CATALOGO_CARGAS.filter(c => c.frequencia === 'diaria').sort((a, b) => a.ordem - b.ordem).map(c => c.tasy || c.id);
     verificar('a ordem diária começa no censo 50023 e termina no 2365 (o 2485 é semanal)',
       ordemDiaria[0] === '50023' && ordemDiaria[ordemDiaria.length - 1] === '2365' && !ordemDiaria.includes('2485'), ordemDiaria.join(' → '));

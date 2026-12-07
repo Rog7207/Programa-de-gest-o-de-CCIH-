@@ -2517,8 +2517,10 @@ function reconciliarInternacoes(internacoes, passagens, opcoes) {
     const ultimaPresenca = lista.reduce((m, p) => { const e = d10(p.EntradaSetor), s = String(p.SaidaSetor || '').trim() ? d10(p.SaidaSetor) : ''; return [m, e, s].filter(Boolean).sort().pop(); }, '');
     const temAlta = ehISO(n.DataAlta);
     if (n.Obito === 'S' && temAlta) return n;
-    /* 2 */
-    if (temAlta && ultimaSaida && d10(n.DataAlta) < ultimaSaida) { if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: alta ${d10(n.DataAlta)} → ${ultimaSaida} (última passagem fechada)`); n.DataAlta = ultimaSaida; r.altasAdiadas++; return n; }
+    /* 2 — só para alta SEM desfecho do Tasy ou inferida aqui: a alta que veio do 391/50023 é a
+       oficial e não se mexe (07/12/2026: a regra adiava 601 altas reais por passagens fechadas depois) */
+    const altaDoTasy = String(n.Desfecho || '').trim() && !/^alta \(inferida/i.test(String(n.Desfecho));
+    if (temAlta && ultimaSaida && !altaDoTasy && d10(n.DataAlta) < ultimaSaida) { if (r.exemplos.length < 12) r.exemplos.push(`${n.Atendimento}: alta ${d10(n.DataAlta)} → ${ultimaSaida} (última passagem fechada)`); n.DataAlta = ultimaSaida; r.altasAdiadas++; return n; }
     if (temAlta) return n;
     /* 3 */
     const fechadaComHora = ultimaSaida && _temHora(ultima.SaidaSetor);

@@ -546,8 +546,10 @@ function relatorioSepse(bancos, setoresEscopo, inicio, fim) {
 function relatorioPosAlta(bancos, setoresEscopo, inicio, fim, opcoes) {
   /* opcoes.soConfirmadas (Reunião): ISC só quando o caso tem segunda assinatura. */
   const temIsc = opcoes && opcoes.soConfirmadas ? _indiceIscConfirmada((bancos.iras || {}).casos || []) : (c => c.ISC === 'S');
+  /* só cirurgia de atendimento do censo entra na vigilância pós-alta (07/12/2026) */
+  const censoPA = typeof atendimentosDoCenso === 'function' ? atendimentosDoCenso((bancos.pacientes || {}).internacoes) : null;
   const doPeriodo = ((bancos.cirurgias || {}).cirurgias || [])
-    .filter(c => relPeriodo(c.DataCirurgia, inicio, fim));
+    .filter(c => relPeriodo(c.DataCirurgia, inicio, fim) && (!censoPA || !censoPA.size || cirurgiaNaVigilancia(c, censoPA)));
   /* Cateter, bloqueio anestésico, endoscopia diagnóstica: passam pelo centro cirúrgico,
      mas não são cirurgia — fora da conta e da taxa (o total exclui-os declaradamente). */
   const naoCirurgicos = doPeriodo.filter(c => categoriaDeVigilancia(c) === 'nao_cirurgico');

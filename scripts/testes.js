@@ -19,6 +19,8 @@ global.prescricaoAtiva = imp.prescricaoAtiva;
 global.cursosDeAntibiotico = imp.cursosDeAntibiotico;
 global.grupoTopografia = imp.grupoTopografia;
 global.contaComoInternacao = imp.contaComoInternacao;
+global.atendimentosDoCenso = imp.atendimentosDoCenso;
+global.cirurgiaNaVigilancia = imp.cirurgiaNaVigilancia;
 global.vigiarObservacaoConfigurado = () => typeof global.config !== 'undefined' && !!global.config && global.config.vigiarObservacao === true;
 global.sitioDoSwab = require(path.join(__dirname, '..', 'js', 'colonizacao.js')).sitioDoSwab;
 
@@ -7729,6 +7731,14 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('"Unidade de Espera - PA (Adulto) SUS", "- Isolamento PA (Adulto)" e "- Centro Obstétrico" são do outro hospital; "Unidade de Espera Centro Obstetrico" (sem hífen) é nosso',
       ['Unidade de Espera - PA (Adulto) SUS', 'Unidade de Espera - Isolamento PA (Adulto)', 'Unidade de Espera - Centro Obstétrico', 'Unidade de Espera - PA (Pediatria) SUS'].every(x => imp.categoriaDoSetor(x) === 'outro-estabelecimento')
       && imp.categoriaDoSetor('Unidade de Espera Centro Obstetrico') === 'obstetrico');
+  }
+
+  console.log('\n== 128. Pós-alta só com cirurgia de atendimento do censo (07/12/2026) ==');
+  {
+    const censo = imp.atendimentosDoCenso([{ Atendimento: '10', Prontuario: 'P1' }, { Atendimento: '11', Prontuario: 'AT-11' }]);
+    verificar('entra a cirurgia do censo; fica fora a ambulatorial com AT- e a de atendimento fora do censo',
+      imp.cirurgiaNaVigilancia({ Prontuario: 'P1', Atendimento: '10' }, censo) && !imp.cirurgiaNaVigilancia({ Prontuario: 'AT-11', Atendimento: '11' }, censo)
+      && !imp.cirurgiaNaVigilancia({ Prontuario: 'P2', Atendimento: '12' }, censo));
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

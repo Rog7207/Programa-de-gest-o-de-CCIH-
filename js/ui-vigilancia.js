@@ -59,6 +59,8 @@ async function montarVigilancia(conteudo) {
     const fora = new Set(((await lerBanco('denominadores')).atendimentos_fora || []).map(x => normalizarProntuario(x.Atendimento)));
     if (fora.size) banco.cirurgias = banco.cirurgias.filter(c => !fora.has(normalizarProntuario(c.Atendimento)));
   } catch (e) { /* sem denominadores: segue */ }
+  /* ambulatorial só conhecida pelo 2536 (sem internação no censo) também fica fora, por segurança */
+  { const censo = atendimentosDoCenso(bancoPacientes.internacoes); banco.cirurgias = banco.cirurgias.filter(c => cirurgiaNaVigilancia(c, censo)); }
 
   const hoje = hojeISO();
 

@@ -1650,6 +1650,21 @@ function atendimentosDeOutroEstabelecimento(passagens) {
   return s;
 }
 
+/* Cirurgia que entra na vigilância pós-alta (decisão de 07/12/2026, por segurança): só a de
+   atendimento do CENSO (internação do 50023/391, prontuário verdadeiro). A cirurgia ambulatorial
+   reconhecida só pelo 2536 (prontuário provisório AT-, atendimento fora do censo) fica de fora da
+   aba e do relatório da pós-alta até a TI filtrar os relatórios pelo estabelecimento. */
+function cirurgiaNaVigilancia(cirurgia, atendimentosCenso) {
+  if (/^AT-/i.test(normalizarProntuario(cirurgia.Prontuario))) return false;
+  const a = normalizarProntuario(cirurgia.Atendimento);
+  return !a || !atendimentosCenso || atendimentosCenso.has(a);
+}
+function atendimentosDoCenso(internacoes) {
+  const s = new Set();
+  for (const i of internacoes || []) { const a = normalizarProntuario(i.Atendimento), p = normalizarProntuario(i.Prontuario); if (a && p && !/^AT-/i.test(p)) s.add(a); }
+  return s;
+}
+
 /* Atendimentos que sabemos serem do HNSC (pedido de 07/12/2026): os do censo (internações que não
    são provisórias) e os que passaram por setor do HNSC no 2536/foto. Relatório que traz atendimento
    fora desse conjunto (pode ser de outro hospital do mesmo Tasy) NÃO cria registro provisório
@@ -5886,7 +5901,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { cirurgiaNaVigilancia, atendimentosDoCenso, atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

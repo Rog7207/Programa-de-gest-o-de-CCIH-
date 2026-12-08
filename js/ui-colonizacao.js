@@ -81,11 +81,15 @@ async function montarColonizacao(conteudo) {
       el('p', { class: 'texto-suave' }, 'Aquisição = positivo para MDR com swab anterior negativo (até 45 dias) na UTI — colonização adquirida aqui. Cluster = 2 ou mais aquisições do mesmo mecanismo na semana.'),
       el('h3', {}, `Internados na UTI sem swab há mais de ${COLONIZACAO_DIAS_SEM_SWAB_UTI} dias (${sem.length})`),
       sem.length ? el('table', { class: 'tabela' },
-        el('thead', {}, el('tr', {}, ['Paciente', 'Leito', 'Internado desde', 'Último swab', 'Dias sem swab'].map(c => el('th', {}, c)))),
+        el('thead', {}, el('tr', {}, ['Paciente', 'Leito', 'Internado desde', 'Na UTI desde', 'Último swab (desta internação)', 'Dias sem swab'].map(c => el('th', {}, c)))),
         el('tbody', {}, sem.map(p => el('tr', { class: 'linha-clicavel', onclick: () => abrirPaciente(p.prontuario) },
-          el('td', {}, p.nome), el('td', {}, p.leito), el('td', {}, p.internadoDesde), el('td', {}, p.ultimoSwab || 'nenhum'),
+          el('td', {}, p.nome + (p.soNasal ? ' (MRSA só no swab nasal)' : '')), el('td', {}, p.leito), el('td', {}, p.internadoDesde),
+          el('td', {}, p.naUTIDesde || '—'), el('td', {}, p.ultimoSwab || 'nenhum'),
           el('td', { class: 'aviso-erro-texto' }, String(p.dias))))))
-        : el('p', { class: 'texto-suave' }, 'Todos os internados na UTI têm swab recente (ou a foto dos internados não foi importada).'));
+        : el('p', { class: 'texto-suave' }, 'Todos os internados na UTI têm swab recente (ou a foto dos internados não foi importada).'),
+      (painel.uti.dispensadosColonizados || []).length ? el('p', { class: 'texto-suave' },
+        `${painel.uti.dispensadosColonizados.length} internado(s) na UTI já colonizado(s) por multirresistente ficam fora deste alerta — permanecem isolados e não precisam de novo swab: `
+        + painel.uti.dispensadosColonizados.map(p => p.nome + (p.leito ? ' (leito ' + p.leito + ')' : '')).join(', ') + '. Quem tem MRSA só no swab nasal da cirurgia cardíaca continua na vigilância.') : null);
   }
 
   function tabelaSwabs(linhas, aba) {
@@ -98,10 +102,11 @@ async function montarColonizacao(conteudo) {
         const resultado = s.positivo ? el('span', { class: 'bench-chip bench-nivel-4' }, (s.micro + ' · ' + s.mecanismo).trim())
           : s.sgb ? el('span', { class: 'bench-chip bench-nivel-2' }, 'SGB — ' + s.micro)
           : s.cresceu ? el('span', {}, s.micro + (s.mecanismo ? ' · ' + s.mecanismo : '')) : el('span', { class: 'texto-suave' }, 'negativo');
-        return el('tr', { class: s.positivo && !s.emPrecaucao ? 'linha-alerta' : '' },
-          el('td', {}, s.data), el('td', { class: 'linha-clicavel', onclick: () => abrirPaciente(s.prontuario) }, s.nome),
+        return el('tr', { class: s.positivo && !s.resolvido ? 'linha-alerta' : '' },
+          el('td', {}, s.data), el('td', { class: 'linha-clicavel', onclick: () => abrirPaciente(s.prontuario) }, s.nome,
+            s.positivo ? el('div', { class: 'texto-suave' }, s.internadoAgora ? `🛏 internado — ${s.internadoAgora.setor}${s.internadoAgora.leito ? ', leito ' + s.internadoAgora.leito : ''}` : 'saiu') : null),
           el('td', {}, s.setor), el('td', {}, SITIOS_SWAB[s.sitio] || '—'), el('td', {}, resultado),
-          el('td', {}, s.positivo ? (s.emPrecaucao ? '✓ contato' : el('span', { class: 'aviso-erro-texto' }, 'sem precaução')) : '—'),
+          el('td', {}, s.positivo ? (s.emPrecaucao ? '✓ contato' : s.resolvido ? '✓ teve precaução ou decisão' : el('span', { class: 'aviso-erro-texto' }, 'sem precaução')) : '—'),
           ...(nasal ? [
             el('td', {}, s.cirurgiaCardiaca ? `${s.cirurgiaCardiaca.ProcedimentoNHSN} em ${String(s.cirurgiaCardiaca.DataCirurgia).slice(0, 10)}` : '—'),
             el('td', {}, s.descolonizacao ? `✓ ${s.descolonizacao}${s.cultura.DescolonizacaoObs ? ' · ' + s.cultura.DescolonizacaoObs : ''}`

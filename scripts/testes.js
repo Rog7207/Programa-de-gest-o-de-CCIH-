@@ -242,9 +242,10 @@ console.log('\n== 8. Motor de alertas (surtos e multirresistentes) ==');
     { ID_Cultura: 'CUL-3', Antibiotico: 'Meropenem', Resultado: 'R' },
     { ID_Cultura: 'CUL-1', Antibiotico: 'Meropenem', Resultado: 'S' }
   ];
-  const surtos = alertas.detectarSurtos(culturas);
+  /* 'UTI' sozinho é o setor do OUTRO hospital (categoriaDoSetor); a UTI daqui é o CTI. */
+  const surtos = alertas.detectarSurtos(culturas.map(c => ({ ...c, Setor: c.Setor === 'UTI' ? 'CTI' : c.Setor })));
   verificar('surto de Klebsiella na UTI detectado (3 pacientes distintos)',
-    surtos.length === 1 && surtos[0].Pacientes === 3 && surtos[0].Setor === 'UTI', surtos);
+    surtos.length === 1 && surtos[0].Pacientes === 3 && surtos[0].Setor === 'CTI', surtos);
   const mdr = alertas.detectarMultirresistentes(culturas, sensibilidade, '2026-08-14');
   const mecanismos = mdr.map(m => m.ID_Cultura + ':' + m.Mecanismo + ':' + m.Origem).sort();
   verificar('KPC declarado no laudo detectado', mecanismos.some(m => m === 'CUL-2:KPC:laudo'), mecanismos);
@@ -2585,7 +2586,9 @@ console.log('\n== 42. Resumo para a visita técnica da UTI ==');
       { Prontuario: '200', Setor: 'CTI - Dr. Joaquim', Leito: '12', TipoPrecaucao: 'Gotículas',
         Motivo: 'Influenza', Status: 'encerrado', DataFim: '2026-08-01' }
     ] },
-    iras: { casos: [{ Prontuario: '100', Setor: 'CTI - Dr. Joaquim', DataInfeccao: '2026-08-15', Topografia: 'PAV' }] },
+    iras: { casos: [{ Prontuario: '100', Setor: 'CTI - Dr. Joaquim', DataInfeccao: '2026-08-15', Topografia: 'PAV', StatusInvestigacao: 'confirmado' },
+      { Prontuario: '101', Setor: 'CTI - Dr. Joaquim', DataInfeccao: '2026-08-16', Topografia: 'ITU', StatusInvestigacao: 'em investigação' },
+      { Prontuario: '102', Setor: 'CTI - Dr. Joaquim', DataInfeccao: '2026-08-17', Topografia: 'IPCS', StatusInvestigacao: 'descartado' }] },
     sepse: { casos: [{ Prontuario: '100', Setor: 'CTI - Dr. Joaquim', DataProtocolo: '2026-08-10', AntibioticoAte1h: 'S' }] },
     /* Metade das observações vem do miniapp com rótulo de setor próprio ("Uti"):
        precisam casar com o CTI selecionado pela família adulto/neo, não pelo nome. */
@@ -2614,6 +2617,8 @@ console.log('\n== 42. Resumo para a visita técnica da UTI ==');
   verificar('só o isolamento ATIVO aparece',
     /isolamento agora \(1\)/.test(titulos), titulos);
   verificar('IRAS do mês com topografia', r.texto.includes('1× PAV'));
+  verificar('IRAS do mês conta só confirmadas; suspeita à parte; descartada fora',
+    r.texto.includes('IRAS no mês (1)') && r.texto.includes('1 suspeita(s)') && !r.texto.includes('IPCS'), r.texto);
   verificar('sepse com indicador de ATB 1h', r.texto.includes('antibiótico em até 1h: 1 de 1'));
   verificar('higiene do miniapp ("Uti") entra no CTI adulto e a neonatal fica fora',
     r.texto.includes('adesão: 60% (10 oportunidades)'), r.texto);
@@ -4948,7 +4953,14 @@ console.log('\n== 80. Detecção de surtos: antibiograma semelhante, portas de e
   verificar('controle ambiental/alimentar fora do surto',
     al.detectarSurtos([1, 2, 3].map(n => cultura('A' + n, String(n), '2026-06-0' + n,
       { Microrganismo: 'Coliformes fecais', AvaliacaoCCIH: 'Controle ambiental/alimentar' }))).length === 0);
-  verificar('espera de leitos - emergência entra na detecção', al.detectarSurtos(naPorta('Unidade de Espera de Leitos - Emergência')).length === 1);
+  /* 07/12/2026: surto só em setor de internação — a espera da emergência é observação e só
+     entra com o interruptor "Vigiar a observação"; laboratório e berçário nunca. */
+  verificar('espera de leitos - emergência fora da detecção sem o interruptor', al.detectarSurtos(naPorta('Unidade de Espera de Leitos - Emergência')).length === 0);
+  global.config = { vigiarObservacao: true };
+  verificar('espera de leitos - emergência entra com "Vigiar a observação"', al.detectarSurtos(naPorta('Unidade de Espera de Leitos - Emergência')).length === 1);
+  delete global.config;
+  verificar('laboratório não forma surto', al.detectarSurtos(naPorta('Laboratório')).length === 0);
+  verificar('internação comum forma surto', al.detectarSurtos(naPorta('4º Andar - Clínica Médica')).length === 1);
   verificar('reconhecimento de porta de entrada', al.ehSetorPortaDeEntrada('PRONTO-SOCORRO')
     && al.ehSetorPortaDeEntrada('Emergência')
     && !al.ehSetorPortaDeEntrada('Unidade de Espera - Sala Vermelha')
@@ -6411,13 +6423,28 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
         /* SGB em swab vaginal */
         { ID_Cultura: 'S5', Prontuario: '4', DataColeta: '2026-10-22', Setor: 'Centro Obstétrico', Material: 'Swab vaginal (pesquisa de SGB)', SitioSwab: 'vaginal', Microrganismo: 'Streptococcus agalactiae (grupo B)', StatusRevisao: 'triagem' },
         /* fora da janela de 90 dias */
-        { ID_Cultura: 'S6', Prontuario: '9', DataColeta: '2026-06-01', Setor: 'Emergência', Material: 'Swab de vigilância', SitioSwab: 'retal', Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'Resistente a carbapenêmicos', StatusRevisao: 'triagem' }
+        { ID_Cultura: 'S6', Prontuario: '9', DataColeta: '2026-06-01', Setor: 'Emergência', Material: 'Swab de vigilância', SitioSwab: 'retal', Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'Resistente a carbapenêmicos', StatusRevisao: 'triagem' },
+        /* paciente 8: MRSA SÓ no swab nasal (cirurgia cardíaca) → continua na vigilância da UTI */
+        { ID_Cultura: 'S9', Prontuario: '8', DataColeta: '2026-07-20', Setor: 'Unidade 12', Material: 'Swab de vigilância', SitioSwab: 'nasal', Microrganismo: 'Staphylococcus aureus', MecanismoResistencia: 'MRSA', StatusRevisao: 'triagem' },
+        /* paciente 10: swab retal negativo de uma internação ANTERIOR não conta */
+        { ID_Cultura: 'S10', Prontuario: '10', DataColeta: '2026-07-01', Setor: 'Unidade 08', Material: 'Swab de vigilância', SitioSwab: 'retal', Microrganismo: '', StatusRevisao: 'triagem' }
       ], sensibilidade: [] },
       pacientes: { pacientes: [{ Prontuario: '1', Nome: 'UM' }, { Prontuario: '2', Nome: 'DOIS' }, { Prontuario: '6', Nome: 'SEIS' }],
         internacoes: [{ Prontuario: '1', Atendimento: 'A1', DataInternacao: '2026-10-01', DataAlta: '', SetorAtual: cti },
           { Prontuario: '6', Atendimento: 'A6', DataInternacao: '2026-10-20', DataAlta: '', SetorAtual: cti },
-          { Prontuario: '7', Atendimento: 'A7', DataInternacao: '2026-11-01', DataAlta: '', SetorAtual: cti }] },
-      denominadores: { passagem_setor: [] },
+          { Prontuario: '7', Atendimento: 'A7', DataInternacao: '2026-11-01', DataAlta: '', SetorAtual: cti },
+          { Prontuario: '8', Atendimento: 'A8', DataInternacao: '2026-10-01', DataAlta: '', SetorAtual: cti },
+          { Prontuario: '10', Atendimento: 'A10', DataInternacao: '2026-10-20', DataAlta: '', SetorAtual: cti }] },
+      /* passagens: o 8 ficou na enfermaria até 10/10 e está no CTI desde então (troca de leito em 15/10
+         emendada); os demais só com a passagem aberta no CTI */
+      denominadores: { passagem_setor: [
+        { Atendimento: 'A1', Setor: cti, EntradaSetor: '2026-10-01', SaidaSetor: '' },
+        { Atendimento: 'A6', Setor: cti, EntradaSetor: '2026-10-20', SaidaSetor: '' },
+        { Atendimento: 'A7', Setor: cti, EntradaSetor: '2026-11-01', SaidaSetor: '' },
+        { Atendimento: 'A8', Setor: 'Unidade 12', EntradaSetor: '2026-10-01', SaidaSetor: '2026-10-10' },
+        { Atendimento: 'A8', Setor: cti, EntradaSetor: '2026-10-10', SaidaSetor: '2026-10-15' },
+        { Atendimento: 'A8', Setor: cti, EntradaSetor: '2026-10-15', SaidaSetor: '' },
+        { Atendimento: 'A10', Setor: cti, EntradaSetor: '2026-10-20', SaidaSetor: '' }] },
       isolamentos: { precaucoes: [{ Prontuario: '2', TipoPrecaucao: 'Contato', DataInicio: '2026-10-14', DataFim: '' }] },
       cirurgias: { cirurgias: [{ ID_Cirurgia: 'C1', Prontuario: '3', DataCirurgia: '2026-10-28', ProcedimentoNHSN: 'Revascularização do miocárdio' }] }
     };
@@ -6430,14 +6457,33 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('precaução ativa cruzada com isolamentos: S3 em precaução, S2 sem', s3.emPrecaucao && !s2.emPrecaucao && p.abas.uti_adulto.resumo.semPrecaucao === 2);
     const semanaCluster = p.uti.semanas.find(w => w.semana === '2026-10-12');
     verificar('semana 12–18/10: 2 aquisições de CRE → cluster', semanaCluster && semanaCluster.aquisicoes === 2 && semanaCluster.cluster.length === 1 && /2×/.test(semanaCluster.cluster[0]), JSON.stringify(semanaCluster));
-    verificar('UTI sem swab > 9 dias: paciente 1 (último 13/10 = 21 d) e 6 (nunca, internado há 14 d); 7 internado há 2 d não',
-      p.uti.semSwab.map(x => x.prontuario).sort().join() === '1,6' && p.uti.semSwab.find(x => x.prontuario === '1').dias === 21, JSON.stringify(p.uti.semSwab));
+    /* 07/12/2026: já colonizado por MDR (paciente 1, CRE no swab de 13/10) não precisa de novo
+       swab — sai do alerta; MRSA só no nasal (8) segue; swab de internação anterior (10) não conta;
+       dias contados da entrada no CTI (8: 10/10, emendando a troca de leito). */
+    const semSwabIds = p.uti.semSwab.map(x => x.prontuario).sort().join();
+    const p8 = p.uti.semSwab.find(x => x.prontuario === '8'), p10 = p.uti.semSwab.find(x => x.prontuario === '10');
+    verificar('UTI sem swab > 9 dias: 6, 8 e 10; colonizado (1) dispensado; 7 internado há 2 d não',
+      semSwabIds === '10,6,8' && p.uti.dispensadosColonizados.map(x => x.prontuario).join() === '1', JSON.stringify(p.uti));
+    verificar('UTI sem swab: dias desde a entrada na UTI pela passagem; swab de internação anterior ignorado; MRSA só nasal marcado',
+      p8 && p8.dias === 24 && p8.naUTIDesde === '2026-10-10' && p8.soNasal && p10 && p10.ultimoSwab === '' && p10.dias === 14, JSON.stringify([p8, p10]));
     const nasal = p.abas.nasal_adulto.linhas[0];
     verificar('nasal MRSA: cirurgia cardíaca cruzada e sem descolonização registrada',
       nasal.positivo && nasal.cirurgiaCardiaca && nasal.cirurgiaCardiaca.ID_Cirurgia === 'C1' && p.abas.nasal_adulto.resumo.mrsaSemDescolonizacao === 1);
     const tipos = p.alertas.map(a => a.tipo);
-    verificar('alertas: MDR sem precaução (3: S2, S8 e o MRSA nasal), SGB (1), cluster (1), sem swab (2)',
-      tipos.filter(t => t === 'sem_precaucao').length === 3 && tipos.filter(t => t === 'sgb').length === 1 && tipos.filter(t => t === 'cluster').length === 1 && tipos.filter(t => t === 'sem_swab').length === 2, JSON.stringify(tipos));
+    verificar('alertas: MDR sem precaução (3: S2, S8 e o MRSA nasal), SGB (1), cluster (1), sem swab (3)',
+      tipos.filter(t => t === 'sem_precaucao').length === 3 && tipos.filter(t => t === 'sgb').length === 1 && tipos.filter(t => t === 'cluster').length === 1 && tipos.filter(t => t === 'sem_swab').length === 3, JSON.stringify(tipos));
+    {
+      /* precaução que existiu depois da coleta (encerrada na alta) ou decisão registrada resolvem
+         o "sem precaução"; o internado agora vem primeiro com o selo, quem saiu continua. */
+      global.mapaInternadosAgora = require(path.join(__dirname, '..', 'js', 'alertas.js')).mapaInternadosAgora;
+      const b2 = JSON.parse(JSON.stringify(bancosCol));
+      b2.isolamentos.precaucoes.push({ Prontuario: '5', TipoPrecaucao: 'Contato', DataInicio: '2026-10-16', DataFim: '2026-10-25' });
+      b2.isolamentos.decisoes = [{ ID_Cultura: 'S4', Decisao: 'Não isolar' }];
+      const pp = col.painelColonizacao(b2, hoje, { dias: 90, semanas: 6 });
+      const semPrec = pp.alertas.filter(a => a.tipo === 'sem_precaucao');
+      verificar('colonização sem precaução: precaução posterior à coleta e decisão registrada resolvem; selo internado',
+        semPrec.length === 1 && semPrec[0].swab.cultura.ID_Cultura === 'S2' && semPrec[0].internado && /internado/.test(semPrec[0].texto), JSON.stringify(semPrec.map(a => a.texto)));
+    }
     verificar('montarLinhaImportada grava SitioSwab a partir do material cru',
       imp.montarLinhaImportada({ Prontuario: '1', DataColeta: '2026-11-01', Material: 'Swab de vigilância', _originais: { Material: 'Swab Retal' } }, 'culturas', 'CUL-1', 'x', 'y').SitioSwab === 'retal');
   }
@@ -7739,6 +7785,53 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('entra a cirurgia do censo; fica fora a ambulatorial com AT- e a de atendimento fora do censo',
       imp.cirurgiaNaVigilancia({ Prontuario: 'P1', Atendimento: '10' }, censo) && !imp.cirurgiaNaVigilancia({ Prontuario: 'AT-11', Atendimento: '11' }, censo)
       && !imp.cirurgiaNaVigilancia({ Prontuario: 'P2', Atendimento: '12' }, censo));
+  }
+
+  console.log('\n== 129. Alertas dizem quem está internado agora (auditoria de 07/12/2026) ==');
+  {
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    const pend = require(path.join(__dirname, '..', 'js', 'pendencias.js'));
+    global.internadosAgora = imp.internadosAgora;
+    global.categoriaDoSetor = imp.categoriaDoSetor;
+    Object.assign(global, { identidadePorNome: imp.identidadePorNome, diasDesde: imp.diasDesde, agruparCulturasRepetidas: imp.agruparCulturasRepetidas,
+      pendenciasIsolamento: al.pendenciasIsolamento, agruparPendenciasIsolamento: al.agruparPendenciasIsolamento, ehSetorDeUTI: al.ehSetorDeUTI });
+    /* 100 está no CTI agora (passagem aberta); 200 tem internação SEM ALTA, mas a foto não o
+       mostra (saiu); 300 nunca internou. */
+    const bancos = {
+      pacientes: { pacientes: [{ Prontuario: '100', Nome: 'Fulano' }, { Prontuario: '200', Nome: 'Beltrana' }, { Prontuario: '300', Nome: 'Ciclano' }],
+        internacoes: [{ Prontuario: '100', Atendimento: 'A1', DataInternacao: '2026-12-01', DataAlta: '', SetorAtual: 'Emergência', Leito: 'E1' },
+          { Prontuario: '200', Atendimento: 'A2', DataInternacao: '2026-11-01', DataAlta: '', SetorAtual: '4º Andar', Leito: '401' }] },
+      denominadores: { passagem_setor: [{ Atendimento: 'A1', Setor: 'CTI - Dr. Joaquim', Leito: '7', EntradaSetor: '2026-12-02', SaidaSetor: '' }] }
+    };
+    const mapa = al.mapaInternadosAgora(bancos);
+    const itens = [{ Prontuario: '300', Microrganismo: 'X' }, { Prontuario: '200', Microrganismo: 'Y' }, { Prontuario: '100', Microrganismo: 'Z' }];
+    const marcados = al.marcarInternados(itens, mapa);
+    verificar('ninguém some; internado agora primeiro com setor/leito da passagem; quem saiu fica "saiu"',
+      marcados.length === 3 && marcados[0].Prontuario === '100' && marcados[0].SetorAgora === 'CTI - Dr. Joaquim' && marcados[0].LeitoAgora === '7'
+      && al.seloInternado(marcados[0]) === '🛏 internado — CTI - Dr. Joaquim, leito 7' && al.seloInternado(marcados[1]) === 'saiu' && !marcados[2].Internado,
+      JSON.stringify(marcados));
+    verificar('internado agora casa também pelo atendimento', al.marcarInternados([{ Prontuario: '', Atendimento: 'A1' }], mapa)[0].Internado === true);
+
+    const mdr = [
+      { Prontuario: '100', DataColeta: '2026-12-03', Microrganismo: 'BGN não identificado', Mecanismo: 'KPC' },
+      { Prontuario: '100', DataColeta: '2026-12-03', Microrganismo: 'Klebsiella pneumoniae', Mecanismo: 'KPC' },
+      { Prontuario: '200', DataColeta: '2026-12-04', Microrganismo: 'Bacilo Gram negativo', Mecanismo: 'KPC' },
+      { Prontuario: '200', DataColeta: '2026-12-04', Microrganismo: 'Bacilo Gram negativo', Mecanismo: 'KPC' }];
+    const juntos = al.juntarPreliminaresMDR(mdr);
+    verificar('preliminar "BGN" some quando o germe final da mesma coleta saiu; sem final, fica; amostras repetidas viram uma linha',
+      juntos.length === 2 && juntos.every(m => m.Microrganismo !== 'BGN não identificado')
+      && juntos.find(m => m.Microrganismo === 'Bacilo Gram negativo').Quantidade === 2, JSON.stringify(juntos));
+
+    const bancosPend = { ...bancos, culturas: { culturas: [
+      { ID_Cultura: 'C1', Prontuario: '200', DataColeta: '2026-12-04', Material: 'Urocultura', Microrganismo: 'E. coli', StatusRevisao: 'pendente', Setor: '4º Andar' },
+      { ID_Cultura: 'C2', Prontuario: '100', DataColeta: '2026-12-01', Material: 'Urocultura', Microrganismo: 'E. coli', StatusRevisao: 'pendente', Setor: 'Emergência' }], sensibilidade: [] } };
+    const lista = pend.pendenciasPorPaciente(bancosPend, { hoje: '2026-12-07' });
+    const p100 = lista.find(p => p.prontuarios.includes('100')), p200 = lista.find(p => p.prontuarios.includes('200'));
+    verificar('pendências por paciente: setor/UTI de hoje pela passagem; internação sem alta que a foto não mostra = não internado',
+      p100.internado && p100.emUTI && p100.leito === '7' && !p200.internado && lista[0] === p100, JSON.stringify(lista.map(p => [p.prontuarios, p.internado, p.setor, p.emUTI])));
+    const semPassagem = pend.pendenciasPorPaciente({ ...bancosPend, denominadores: undefined }, { hoje: '2026-12-07' });
+    verificar('sem banco de passagens, cai na internação sem alta (como antes)',
+      semPassagem.find(p => p.prontuarios.includes('200')).internado === true);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

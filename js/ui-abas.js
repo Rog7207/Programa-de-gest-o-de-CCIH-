@@ -668,6 +668,7 @@ async function montarIsolamentos(conteudo) {
     [banco, bancoCulturas, bancoPacientes] = await Promise.all([
       lerBanco('isolamentos'), lerBanco('culturas'), lerBanco('pacientes')]);
     var bancoEvolucoesIso = await lerBanco('evolucoes').catch(() => ({ evolucoes: [] }));
+    var bancoDenIso = await lerBanco('denominadores').catch(() => ({ passagem_setor: [] }));
   } catch (e) { conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message)); return; }
   const nomes = new Map(bancoPacientes.pacientes.map(p => [normalizarProntuario(p.Prontuario), p.Nome]));
   const nomeDe = pr => nomes.get(normalizarProntuario(pr)) || '';
@@ -699,12 +700,17 @@ async function montarIsolamentos(conteudo) {
   const ativas = banco.precaucoes.filter(p => !String(p.DataFim || '').trim());
   /* Amostras repetidas do mesmo paciente (por identidade) com o mesmo germe são UMA
      pendência; a decisão registrada vale para todas as culturas do grupo. */
-  const pendencias = agruparPendenciasIsolamento(pendenciasIsolamento(
+  /* Ninguém some da lista por ter saído (decisão de 07/12/2026: a internação não é 100% certa);
+     quem está internado agora vem primeiro, com setor e leito atuais. */
+  const identidadeIso = identidadePorNome(bancoPacientes.pacientes);
+  const pendencias = marcarInternados(agruparPendenciasIsolamento(pendenciasIsolamento(
     bancoCulturas.culturas, bancoCulturas.sensibilidade, banco.precaucoes, banco.decisoes, hojeISO(),
-    null, config.rotina.mdrMonitorados), identidadePorNome(bancoPacientes.pacientes));
+    null, config.rotina.mdrMonitorados), identidadeIso),
+    mapaInternadosAgora({ pacientes: bancoPacientes, denominadores: bancoDenIso }, identidadeIso), identidadeIso);
+  const pendInternados = pendencias.filter(m => m.Internado).length;
 
   conteudo.append(el('div', { class: 'grade-cartoes' }, ...[
-    ['Pendências de isolamento', pendencias.length],
+    [`Pendências de isolamento (${pendInternados} internado${pendInternados === 1 ? '' : 's'} agora)`, pendencias.length],
     ['Precauções ativas', ativas.length]
   ].map(([r, n]) => el('div', { class: 'cartao cartao-numero' },
     el('div', { class: 'numero-grande' }, fmtInt(n)), el('div', { class: 'texto-suave' }, r)))));
@@ -731,9 +737,9 @@ async function montarIsolamentos(conteudo) {
   conteudo.append(el('div', { class: 'cartao' },
     el('h2', {}, 'Multirresistentes sem precaução registrada (últimos 30 dias)'),
     pendencias.length ? el('table', { class: 'tabela' },
-      el('thead', {}, el('tr', {}, ['Coleta', 'Prontuário', 'Paciente', 'Setor', 'Microrganismo', 'Mecanismo', 'Sugestão'].map(c => el('th', {}, c)))),
+      el('thead', {}, el('tr', {}, ['Coleta', 'Prontuário', 'Paciente', 'Setor da coleta', 'Agora', 'Microrganismo', 'Mecanismo', 'Sugestão'].map(c => el('th', {}, c)))),
       el('tbody', {}, pendencias.map(m => el('tr', { class: 'linha-clicavel', onclick: e => mostrarPendencia(m, e.currentTarget) },
-        [m.DataColeta, m.Prontuario, nomeDe(m.Prontuario), m.Setor,
+        [m.DataColeta, m.Prontuario, nomeDe(m.Prontuario), m.Setor, seloInternado(m),
          m.Quantidade > 1 ? `${m.Microrganismo} (${m.Quantidade} amostras)` : m.Microrganismo, m.Mecanismo, m.Sugestao]
           .map(v => el('td', {}, String(v || '')))))))
       : el('p', { class: 'texto-suave' }, 'Nenhuma pendência — todos os multirresistentes recentes têm precaução ou decisão registrada.')),

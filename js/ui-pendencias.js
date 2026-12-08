@@ -11,12 +11,12 @@ async function montarPendencias(conteudo) {
   conteudo.append(el('h1', {}, 'Pendências por paciente'));
   let bancos;
   try {
-    const [culturas, antibioticos, uti, iras, pacientes, isolamentos, evolucoes] = await Promise.all([
+    const [culturas, antibioticos, uti, iras, pacientes, isolamentos, evolucoes, denominadores] = await Promise.all([
       lerBanco('culturas'), lerBanco('antibioticos').catch(() => ({ prescricoes: [], avaliacoes: [] })),
       lerBanco('uti').catch(() => ({ avaliacoes_atb: [] })), lerBanco('iras').catch(() => ({ casos: [] })),
       lerBanco('pacientes'), lerBanco('isolamentos').catch(() => ({ precaucoes: [], decisoes: [] })),
-      lerBanco('evolucoes').catch(() => ({ evolucoes: [] }))]);
-    bancos = { culturas, antibioticos, uti, iras, pacientes, isolamentos, evolucoes };
+      lerBanco('evolucoes').catch(() => ({ evolucoes: [] })), lerBanco('denominadores').catch(() => null)]);
+    bancos = { culturas, antibioticos, uti, iras, pacientes, isolamentos, evolucoes, ...(denominadores ? { denominadores } : {}) };
   } catch (e) { conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message)); return; }
 
   const hoje = hojeISO();

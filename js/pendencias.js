@@ -12,10 +12,11 @@ const PENDENCIAS_DIAS_REVALIDAR_ATB = 7;
 /* bancos: { culturas: {culturas, sensibilidade}, antibioticos: {prescricoes, avaliacoes},
             uti: {avaliacoes_atb}, iras: {casos}, pacientes: {pacientes, internacoes},
             isolamentos: {precaucoes, decisoes} }
+            denominadores: {passagem_setor} (opcional: quem está internado agora)
    opcoes: { hoje, ehAtbAvaliado(nome) → bool, mdrMonitorados, diasRevalidar } */
 function pendenciasPorPaciente(bancos, opcoes) {
   opcoes = opcoes || {};
-  const hoje = opcoes.hoje || new Date().toISOString().slice(0, 10);
+  const hoje = opcoes.hoje || (typeof hojeISO === 'function' ? hojeISO() : new Date().toISOString().slice(0, 10));
   const pacientes = (bancos.pacientes || {}).pacientes || [];
   const internacoes = (bancos.pacientes || {}).internacoes || [];
   const culturas = (bancos.culturas || {}).culturas || [];
@@ -116,9 +117,14 @@ function pendenciasPorPaciente(bancos, opcoes) {
     anotar(p, m.DataColeta);
   }
 
-  /* Situação atual do paciente: internação aberta mais recente de qualquer prontuário dele. */
+  /* Situação atual do paciente: internação aberta mais recente de qualquer prontuário dele.
+     Com passagens (bancos.denominadores), vale internadosAgora — passagem aberta da foto/2536,
+     setor e leito de hoje (auditoria de 07/12/2026: o setor vinha da cultura antiga e a
+     "internação sem alta" incluía quem já tinha saído). */
+  const fonteAbertas = (bancos.denominadores && typeof internadosAgora === 'function')
+    ? internadosAgora(bancos) : internacoes.filter(i => !String(i.DataAlta || '').trim());
   const abertasPorChave = new Map();
-  for (const i of internacoes) {
+  for (const i of fonteAbertas) {
     if (String(i.DataAlta || '').trim()) continue;
     const chave = chaveDe(i.Prontuario);
     if (!chave || !porChave.has(chave)) continue;

@@ -430,7 +430,12 @@ async function montarPainel(conteudo) {
     conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message));
     return;
   }
-  const hoje = new Date().toISOString().slice(0, 10);
+  /* hora LOCAL (toISOString é UTC: depois das 21h o painel já contava o dia seguinte) */
+  const hoje = hojeISO();
+  /* Passagens (quem está internado agora) e atendimentos de outro hospital: selo dos alertas e
+     critério do cartão de cirurgias. Sem o banco, os alertas saem sem selo. */
+  let denominadores = { passagem_setor: [], atendimentos_fora: [] };
+  try { denominadores = await lerBanco('denominadores'); } catch (e) { /* banco novo */ }
 
   /* Identidade do paciente (nome) para o surto contar paciente real, não prontuário: o mesmo
      paciente com vários números de prontuário/atendimento inflava a contagem (surtos falsos). */
@@ -452,8 +457,26 @@ async function montarPainel(conteudo) {
     return true;
   });
   const descartados = todosSurtos.length - surtos.length - antigos;
-  const mdr = detectarMultirresistentes(culturas.culturas, culturas.sensibilidade, hoje,
-    MDR_JANELA_PAINEL_DIAS, config.rotina.mdrMonitorados);
+  /* Composição do surto pela classificação da CCIH: IRAS × presente na admissão × ainda sem
+     classificação — 3 culturas "da admissão" no mesmo setor pedem outra conduta que 3 IRAS. */
+  const avaliacaoPorCultura = new Map(culturas.culturas.map(c => [c.ID_Cultura, normalizarTexto(c.AvaliacaoCCIH)]));
+  const composicaoSurto = s => {
+    const n = { iras: 0, admissao: 0, outra: 0 };
+    for (const c of s.Culturas || []) {
+      const a = avaliacaoPorCultura.get(c.ID_Cultura) || '';
+      if (a === 'iras' || a === 'bacteremiasecundaria') n.iras++;
+      else if (a === 'presentenaadmissao') n.admissao++;
+      else n.outra++;
+    }
+    return ` · ${n.iras} IRAS / ${n.admissao} da admissão${n.outra ? ' / ' + n.outra + ' sem classificação' : ''}`;
+  };
+  /* Multirresistentes: TODOS continuam (a internação não é 100% certa — decisão de 07/12/2026);
+     quem está internado agora vem primeiro, com setor/leito; a preliminar "BGN não identificado"
+     some quando o germe final do mesmo paciente e coleta já saiu. */
+  const mapaInternados = mapaInternadosAgora({ pacientes, denominadores }, identidadeDe);
+  const mdr = marcarInternados(juntarPreliminaresMDR(detectarMultirresistentes(culturas.culturas, culturas.sensibilidade, hoje,
+    MDR_JANELA_PAINEL_DIAS, config.rotina.mdrMonitorados)), mapaInternados, identidadeDe);
+  const mdrInternados = mdr.filter(m => m.Internado).length;
   const areaAlertas = el('div', {});
   if (surtos.length) {
     areaAlertas.append(el('div', { class: 'aviso-erro' },
@@ -483,7 +506,8 @@ async function montarPainel(conteudo) {
             app.surtoParaAbrir = { Setor: s.Setor, Microrganismo: s.Microrganismo, Mecanismo: s.Mecanismo || '', Inicio: s.Inicio };
             navegar('surtos');
           } }, `${s.Setor}: ${s.Microrganismo}${s.Mecanismo ? ' (' + s.Mecanismo + ')' : ''} — ${s.Pacientes} pacientes entre ${s.Inicio} e ${s.Fim}`
-            + (s.Limiar > SURTO_MINIMO_PACIENTES ? ` · limiar do setor: ${s.Limiar}` : '')),
+            + (s.Limiar > SURTO_MINIMO_PACIENTES ? ` · limiar do setor: ${s.Limiar}` : '')
+            + composicaoSurto(s)),
           el('button', { class: 'botao-secundario', title: 'Ver as culturas deste germe no setor', onclick: () => {
             /* Alerta por procedimento não tem setor para filtrar — vai só pelo germe. */
             app.filtroCulturas = { status: 'todas', busca: s.Microrganismo };
@@ -503,12 +527,12 @@ async function montarPainel(conteudo) {
   }
   if (mdr.length) {
     areaAlertas.append(el('div', { class: 'aviso-alerta' },
-      el('div', { class: 'alerta-titulo' }, `Multirresistentes nos últimos ${MDR_JANELA_PAINEL_DIAS} dias (${mdr.length})`),
+      el('div', { class: 'alerta-titulo' }, `Multirresistentes nos últimos ${MDR_JANELA_PAINEL_DIAS} dias (${mdr.length}; ${mdrInternados} internado${mdrInternados === 1 ? '' : 's'} agora)`),
       /* Clicar abre a FICHA do paciente (pedido de 23/09/2026): é lá que se vê internação,
          isolamento e as outras culturas dele. */
       mdr.slice(0, 12).map(m => el('div', { class: 'linha-clicavel alerta-item', title: 'Abrir a ficha do paciente',
         onclick: () => abrirPaciente(m.Prontuario) },
-        `${m.DataColeta} · ${m.Microrganismo} (${m.Mecanismo}${m.Origem === 'antibiograma' ? ', inferido do antibiograma' : ''}) · ${m.Setor || 'sem setor'} · prontuário ${m.Prontuario}`)),
+        `${m.Internado ? '🛏 ' : ''}${m.DataColeta} · ${m.Microrganismo}${m.Quantidade > 1 ? ' ×' + m.Quantidade : ''} (${m.Mecanismo}${m.Origem === 'antibiograma' ? ', inferido do antibiograma' : ''}) · coleta em ${m.Setor || 'sem setor'} · prontuário ${m.Prontuario} · ${m.Internado ? 'internado agora — ' + (m.SetorAgora || 'setor ?') + (m.LeitoAgora ? ', leito ' + m.LeitoAgora : '') : 'saiu'}`)),
       mdr.length > 12 ? el('p', { class: 'texto-suave' }, `… e mais ${fmtInt(mdr.length - 12)}.`) : null));
   }
   if (!surtos.length && descartados) {
@@ -570,7 +594,14 @@ async function montarPainel(conteudo) {
   }
 
   const pendentes = culturas.culturas.filter(c => c.StatusRevisao === 'pendente').length;
-  const emVigilancia = cirurgias.cirurgias.filter(c => c.StatusVigilancia === 'pendente').length;
+  /* Mesmo critério da Pós-alta (auditoria de 07/12/2026: o cartão mostrava 3.022, quase todas
+     com mais de 150 dias): só atendimento do censo, fora do outro hospital, pendente e dentro da
+     janela de vigilância (até JANELA_VIGILANCIA.fimDias de pós-operatório). */
+  const censoAtd = atendimentosDoCenso(pacientes.internacoes);
+  const foraAtd = new Set((denominadores.atendimentos_fora || []).map(x => normalizarProntuario(x.Atendimento)));
+  const emVigilancia = cirurgias.cirurgias.filter(c => c.StatusVigilancia === 'pendente'
+    && !foraAtd.has(normalizarProntuario(c.Atendimento)) && cirurgiaNaVigilancia(c, censoAtd)
+    && (d => d !== null && d >= 0 && d <= JANELA_VIGILANCIA.fimDias)(diasDesde(c.DataCirurgia, hoje))).length;
   const cartoes = [
     ['Pacientes', pacientes.pacientes.length, null],
     ['Culturas pendentes de revisão', pendentes, () => { app.filtroCulturas = { status: 'pendente' }; navegar('culturas'); }],
@@ -580,9 +611,11 @@ async function montarPainel(conteudo) {
   ];
   try {
     const isolamentos = await lerBanco('isolamentos');
-    const pendIso = pendenciasIsolamento(culturas.culturas, culturas.sensibilidade,
-      isolamentos.precaucoes, isolamentos.decisoes, hoje, null, config.rotina.mdrMonitorados);
-    cartoes.push(['Pendências de isolamento', pendIso.length, () => navegar('isolamentos')]);
+    /* agrupado como na aba Isolamentos (amostras repetidas do mesmo germe = 1 pendência) */
+    const pendIso = marcarInternados(agruparPendenciasIsolamento(pendenciasIsolamento(culturas.culturas, culturas.sensibilidade,
+      isolamentos.precaucoes, isolamentos.decisoes, hoje, null, config.rotina.mdrMonitorados), identidadeDe), mapaInternados, identidadeDe);
+    const nInt = pendIso.filter(m => m.Internado).length;
+    cartoes.push([`Pendências de isolamento (${nInt} internado${nInt === 1 ? '' : 's'} agora)`, pendIso.length, () => navegar('isolamentos')]);
   } catch (e) { /* banco ainda não criado */ }
   conteudo.append(el('div', { class: 'grade-cartoes' }, ...cartoes.map(([rotulo, n, acao]) =>
     el('div', { class: 'cartao cartao-numero' + (acao ? ' linha-clicavel' : ''), onclick: acao },

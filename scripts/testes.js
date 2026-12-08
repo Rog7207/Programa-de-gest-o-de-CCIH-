@@ -7708,6 +7708,19 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('reparo 🏥 tira também evoluções, sinais vitais, histórico e consumo do outro hospital', rr.outros === 4 && b.evolucoes.evolucoes.length === 1 && b.evolucoes.sinais_vitais.length === 0 && b.evolucoes_historico.evolucoes.length === 1 && b.antibioticos.consumo_farmacia.length === 1, rr);
   }
 
+  console.log('\n== 126. Provisório AT- só para atendimento que o hospital conhece (07/12/2026) ==');
+  {
+    const conhecidos = imp.atendimentosDoHospital(
+      [{ Atendimento: '100', Prontuario: 'P1' }, { Atendimento: '101', Prontuario: 'AT-101' }],
+      [{ Atendimento: '200', Setor: 'Centro Cirúrgico' }, { Atendimento: '300', Setor: 'Unidade 02 - Prainha' }]);
+    verificar('conhecidos: censo (não o AT-) e passagem por setor do HNSC; passagem do outro hospital não conta',
+      conhecidos.has('100') && !conhecidos.has('101') && conhecidos.has('200') && !conhecidos.has('300'), [...conhecidos]);
+    const regs = [{ Atendimento: '200' }, { Atendimento: '300' }, { Atendimento: '400' }, { Prontuario: 'P9', Atendimento: '500' }];
+    const r = imp.provisorioSoDoHospital(regs, conhecidos);
+    verificar('cirurgia de dia no CC do HNSC ganha AT-200; atendimentos 300 (outro hospital) e 400 (desconhecido) ficam sem prontuário; quem já tem prontuário não muda',
+      regs[0].Prontuario === 'AT-200' && !regs[1].Prontuario && !regs[2].Prontuario && regs[3].Prontuario === 'P9' && r.criados === 1 && r.desconhecidos === 2, regs);
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

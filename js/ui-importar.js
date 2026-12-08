@@ -175,12 +175,9 @@ async function importarArquivoAutomatico(arquivo) {
     if (tipo === 'cirurgias' || tipo === 'internacoes') {
       resolverProntuarioPorAtendimento(validos, bancoPac.internacoes || []);
       resolverProntuarioPorNome(validos, bancoPac.pacientes || []);
-      for (const r of validos) {
-        if (!String(r.Prontuario || '').trim()) {
-          const atendimento = String(r.Atendimento || '').replace(/\D/g, '');
-          if (atendimento) r.Prontuario = 'AT-' + atendimento;
-        }
-      }
+      /* provisório AT- só para atendimento que o hospital conhece (07/12/2026) */
+      const den = await lerBanco('denominadores').catch(() => ({}));
+      provisorioSoDoHospital(validos, atendimentosDoHospital(bancoPac.internacoes, den.passagem_setor));
       const antes = validos.length;
       validos = validos.filter(r => String(r.Prontuario || '').trim());
       semIdentificacao = antes - validos.length;
@@ -1858,6 +1855,7 @@ async function renderPasso3() {
     /* Sempre com o cadastro em mãos: além de cirurgias/dispositivos, a correção de
        prontuário-que-é-atendimento vale para qualquer tipo com prontuário. */
     imp.bancoPacientes = await lerBanco('pacientes');
+    imp.passagensHospital = ((await lerBanco('denominadores').catch(() => ({}))).passagem_setor) || [];
   } catch (e) {
     imp.area.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco de destino: ' + e.message));
     return;
@@ -1992,12 +1990,9 @@ function aplicarDecisoes(linhasComErro) {
       resolverProntuarioPorNome(registrosFinais, imp.bancoPacientes.pacientes || []);
     }
     imp.identificadasProvisorias = 0;
-    for (const r of registrosFinais) {
-      if (!String(r.Prontuario || '').trim()) {
-        const atendimento = String(r.Atendimento || '').replace(/\D/g, '');
-        if (atendimento) { r.Prontuario = 'AT-' + atendimento; imp.identificadasProvisorias++; }
-      }
-    }
+    /* provisório AT- só para atendimento que o hospital conhece (07/12/2026); as passagens vêm
+       lidas junto com o cadastro, na etapa da validação */
+    imp.identificadasProvisorias = provisorioSoDoHospital(registrosFinais, atendimentosDoHospital((imp.bancoPacientes || {}).internacoes, imp.passagensHospital || [])).criados;
     registrosFinais = registrosFinais.filter(r => {
       if (!String(r.Prontuario || '').trim()) { imp.excluidasSemIdentificacao++; return false; }
       return true;
@@ -2165,9 +2160,10 @@ async function renderPasso5() {
            cadastro; o resto entra como AT-<atendimento>, que a unificação funde quando o censo chegar */
         if (imp.tipo === 'internacoes') {
           const porNome = resolverProntuarioPorNome(todos, bancoPac.pacientes || []);
-          let provisorios = 0;
-          for (const r of todos) if (!String(r.Prontuario || '').trim()) { const a = String(r.Atendimento || '').replace(/\D/g, ''); if (a) { r.Prontuario = 'AT-' + a; provisorios++; } }
-          if (porNome || provisorios) anotar(`${fmtInt(porNome)} prontuário(s) resolvido(s) pelo nome; ${fmtInt(provisorios)} provisório(s) AT-<atendimento> (sem censo ainda).`);
+          const den = await lerBanco('denominadores').catch(() => ({}));
+          const pv = provisorioSoDoHospital(todos, atendimentosDoHospital(bancoPac.internacoes, den.passagem_setor));
+          if (porNome || pv.criados || pv.desconhecidos) anotar(`${fmtInt(porNome)} prontuário(s) resolvido(s) pelo nome; ${fmtInt(pv.criados)} provisório(s) AT-<atendimento> (sem censo ainda)`
+            + (pv.desconhecidos ? `; ${fmtInt(pv.desconhecidos)} atendimento(s) que nenhum relatório do hospital conhece ficaram de fora (podem ser de outro estabelecimento).` : '.'));
         }
       } else {
         const resolvidos = resolverProntuarioPorNome(imp.dedup.novos, bancoPac.pacientes || []);

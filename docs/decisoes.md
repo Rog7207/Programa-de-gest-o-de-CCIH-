@@ -385,3 +385,9 @@ CIRURGICA/MEDICA", "PRONTO SOCORRO HDJ"). Regras:
   dois hospitais ("Centro Cirúrgico", "Unidade de Espera - Sala Vermelha") ficam com o HNSC até a TI
   filtrar o estabelecimento — pedido acrescentado ao documento da TI: todos os relatórios só com
   estabelecimento = HNSC (13).
+- **Provisório só para quem o hospital conhece** (07/12/2026, sugestão dele): relatório que traz
+  atendimento sem prontuário (cirurgias 2550/413, 391) só cria registro provisório `AT-<atendimento>`
+  quando o atendimento já é do HNSC — está no censo ou passou por setor do HNSC no 2536/foto
+  (`atendimentosDoHospital`). O resto fica de fora, com aviso na importação, até um relatório do
+  hospital apresentar o paciente. Evoluções, sinais vitais, prescrições, isolamentos e foto não
+  criam cadastro nem internação.

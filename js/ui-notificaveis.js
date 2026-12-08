@@ -44,12 +44,13 @@ function _precaucaoAtivaDe(precaucoes) {
 }
 
 async function montarNotificaveis(container) {
-  const [culturasB, evolucoesB, pacientesB, isolamentosB, sinanB] = await Promise.all([
+  const [culturasB, evolucoesB, pacientesB, isolamentosB, sinanB, denominadoresB] = await Promise.all([
     lerBanco('culturas').catch(() => ({ culturas: [] })),
     lerBanco('evolucoes').catch(() => ({ evolucoes: [] })),
     lerBanco('pacientes').catch(() => ({ pacientes: [], internacoes: [] })),
     lerBanco('isolamentos').catch(() => ({ precaucoes: [] })),
-    lerBanco('sinan').catch(() => ({ notificacoes: [], casos: [] }))
+    lerBanco('sinan').catch(() => ({ notificacoes: [], casos: [] })),
+    lerBanco('denominadores').catch(() => ({ passagem_setor: [] }))
   ]);
 
   const nomePorPront = new Map((pacientesB.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p.Nome || '']));
@@ -57,6 +58,17 @@ async function montarNotificaveis(container) {
   for (const i of (pacientesB.internacoes || [])) {
     if (String(i.DataAlta || '').trim()) continue;
     internado.set(normalizarProntuario(i.Prontuario), { setor: i.SetorAtual || '', leito: i.Leito || '' });
+  }
+  /* Quem está internado AGORA (passagem aberta da foto/2536) dá o setor/leito de hoje e vem
+     primeiro na lista (auditoria de 07/12/2026). Ninguém sai do radar por isso: a internação sem
+     alta continua valendo, porque a identificação de internação não é 100% certa. */
+  const agoraInternado = new Map();
+  for (const i of internadosAgora({ pacientes: pacientesB, denominadores: denominadoresB })) {
+    const pr = normalizarProntuario(i.Prontuario);
+    if (!pr) continue;
+    const info = { setor: i.SetorAtual || '', leito: i.Leito || '', agora: true };
+    agoraInternado.set(pr, info);
+    internado.set(pr, info);
   }
   const precaucaoAtiva = _precaucaoAtivaDe(isolamentosB.precaucoes);
   const internacoesPorPront = new Map();
@@ -111,13 +123,14 @@ async function montarNotificaveis(container) {
   const encerrados = casos.filter(c => ['descartado', 'excluido'].includes(statusDe(c)));
 
   const ordemPrazo = a => (a.prazo === 'imediata' ? 0 : 1);
-  aNotificar.sort((x, y) => ordemPrazo(x) - ordemPrazo(y) || String(y.data).localeCompare(String(x.data)));
+  const ordemAgora = a => (agoraInternado.has(a.prontuario) ? 0 : 1);
+  aNotificar.sort((x, y) => ordemAgora(x) - ordemAgora(y) || ordemPrazo(x) - ordemPrazo(y) || String(y.data).localeCompare(String(x.data)));
 
   const temSinan = (sinanB.notificacoes || []).length > 0;
   const fonteRotulo = a => a.fonte === 'cultura' ? 'cultura' : (a.fonte === 'evolucao_forte' ? 'evolução (nomeada)' : 'evolução (sugestiva)');
   const rotuloPaciente = pront => {
     const nome = nomePorPront.get(pront); const loc = internado.get(pront) || {};
-    return `Prontuário ${pront}${nome ? ' — ' + nome : ''}${loc.setor ? ' · ' + loc.setor : ''}${loc.leito ? ' leito ' + loc.leito : ''}`;
+    return `${loc.agora ? '🛏 ' : ''}Prontuário ${pront}${nome ? ' — ' + nome : ''}${loc.setor ? ' · ' + loc.setor : ''}${loc.leito ? ' leito ' + loc.leito : ''}${loc.agora ? '' : ' · sem passagem aberta hoje'}`;
   };
 
   /* Cria/atualiza o caso da suspeita e grava. mutador recebe o registro. */
@@ -250,7 +263,7 @@ td.obs{white-space:pre-wrap;font-size:11px}@media print{@page{size:landscape;mar
       el('div', { class: 'cartao' }, el('div', { class: 'numero-grande' }, fmtInt(isolamentoIndicado.length)), el('div', {}, 'Isolamento indicado')),
       el('div', { class: 'cartao' }, el('div', { class: 'numero-grande' }, fmtInt(jaNotificados)), el('div', {}, 'Já notificados ✓'))),
     !temSinan ? el('p', { class: 'aviso' }, '⚠ Nenhuma notificação do SINAN importada ainda — importe o NINDINET (.dbf) na aba Importar '
-      + 'para o app saber o que já foi notificado e tirar os digitados da lista.') : null,
+      + 'para o app saber o que já foi notificado e tirar os digitados da lista.') : '',
 
     el('h2', {}, `A avaliar (${fmtInt(aNotificar.length)})`),
     el('p', { class: 'texto-suave' }, 'Para cada suspeita: Notificar (vai para a digitação), Incluir observação (registra ação) ou "Não é de notificação".'),

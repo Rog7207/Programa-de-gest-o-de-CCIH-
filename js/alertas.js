@@ -63,7 +63,7 @@ function detectarMultirresistentes(culturas, sensibilidade, hoje, janelaDias, me
     const mecanismo = declarado || inferido;
     if (!mecanismo || !monitorado(mecanismo)) continue;
     alertas.push({
-      ID_Cultura: c.ID_Cultura, Prontuario: c.Prontuario, Setor: c.Setor,
+      ID_Cultura: c.ID_Cultura, Prontuario: c.Prontuario, Atendimento: c.Atendimento || '', Setor: c.Setor,
       DataColeta: c.DataColeta, Microrganismo: c.Microrganismo,
       Mecanismo: mecanismo, Origem: declarado ? 'laudo' : 'antibiograma'
     });
@@ -229,6 +229,11 @@ function maiorGrupoSemelhante(itens, exigirPerfil) {
   return melhor;
 }
 
+function setorFormaSurto(setor) {
+  if (typeof contaComoInternacao !== 'function') return true;
+  return contaComoInternacao(setor, { vigiarObservacao: typeof vigiarObservacaoConfigurado === 'function' && vigiarObservacaoConfigurado() });
+}
+
 /* Suspeita de surto: pacientes distintos com o mesmo microrganismo E antibiograma
    semelhante, no mesmo setor OU depois do mesmo procedimento cirúrgico, dentro da janela.
    opcoes: { janelaDias, minimoPacientes, sensibilidade, cirurgias, identidadeDe } — sem
@@ -361,7 +366,11 @@ function detectarSurtos(culturas, opcoes) {
     /* E. coli e outros comuns SEM marcador de resistência não formam suspeita (ruído). */
     if (!mecanismo && soComResistencia.includes(micro)) continue;
     const sufixo = mecanismo ? '|mdr:' + normalizarTexto(mecanismo) : '';
-    if (c.Setor && !ehSetorPortaDeEntrada(c.Setor)) {
+    /* Só setor de INTERNAÇÃO forma surto pelo eixo setor (decisão de 07/12/2026): laboratório,
+       ambulatório, exames, emergência comum, berçário e outro estabelecimento não — a auditoria
+       achou "surto" no "Laboratório". A observação da emergência entra só com o interruptor
+       "Vigiar a observação" (contaComoInternacao). */
+    if (c.Setor && !ehSetorPortaDeEntrada(c.Setor) && setorFormaSurto(c.Setor)) {
       juntar('setor|' + normalizarTexto(c.Setor) + '|' + micro + sufixo, c.Setor, 'setor', c, mecanismo);
     }
     /* Eixo procedimento: a ISC de um mesmo time cirúrgico aparece espalhada pelos setores
@@ -458,6 +467,68 @@ function detectarSurtos(culturas, opcoes) {
       || !porSetor.some(s => chaveMicro(s.Microrganismo) === chaveMicro(a.Microrganismo) && s.Mecanismo === a.Mecanismo
         && a.Prontuarios.every(p => s.Prontuarios.includes(p))))
     .sort((a, b) => b.Pacientes - a.Pacientes);
+}
+
+/* Quem está internado AGORA (internadosAgora: passagem aberta da foto/2536; sem foto, internação
+   sem alta), indexado por prontuário, atendimento e — se vier identidadeDe — pela identidade da
+   pessoa. Auditoria de 07/12/2026: os alertas não diziam se o paciente ainda estava no hospital
+   (4 de 4 pendências de isolamento eram de quem já tinha saído). Decisão do usuário: o alerta de
+   multirresistente NÃO some para quem saiu (a internação não é 100% certa) — ganha o selo e quem
+   está internado vem primeiro. */
+function mapaInternadosAgora(bancos, identidadeDe) {
+  const mapa = new Map();
+  const lista = typeof internadosAgora === 'function' ? internadosAgora(bancos) : [];
+  for (const i of lista) {
+    const info = { setor: String(i.SetorAtual || '').trim(), leito: String(i.Leito || '').trim(),
+      atendimento: normalizarProntuario(i.Atendimento), desde: String(i.DataInternacao || '').slice(0, 10) };
+    const pr = normalizarProntuario(i.Prontuario);
+    for (const k of [pr, info.atendimento, pr && identidadeDe ? 'id:' + identidadeDe(pr) : '']) if (k && !mapa.has(k)) mapa.set(k, info);
+  }
+  return mapa;
+}
+function internadoAgoraDe(mapa, prontuario, atendimento, identidadeDe) {
+  if (!mapa) return null;
+  const pr = normalizarProntuario(prontuario);
+  return mapa.get(pr) || mapa.get(normalizarProntuario(atendimento))
+    || (pr && identidadeDe ? mapa.get('id:' + identidadeDe(pr)) : null) || null;
+}
+/* Marca cada item (Internado, SetorAgora, LeitoAgora) e põe os internados primeiro, mantendo a
+   ordem original dentro de cada grupo. Nada é filtrado. */
+function marcarInternados(itens, mapa, identidadeDe) {
+  const marcados = (itens || []).map((m, i) => {
+    const info = internadoAgoraDe(mapa, m.Prontuario, m.Atendimento, identidadeDe);
+    return { ...m, Internado: !!info, SetorAgora: info ? info.setor : '', LeitoAgora: info ? info.leito : '', _ordem: i };
+  });
+  marcados.sort((a, b) => (b.Internado - a.Internado) || a._ordem - b._ordem);
+  return marcados.map(({ _ordem, ...m }) => m);
+}
+function seloInternado(m) {
+  if (!m || m.Internado === undefined) return '';
+  return m.Internado ? `🛏 internado — ${m.SetorAgora || 'setor ?'}${m.LeitoAgora ? ', leito ' + m.LeitoAgora : ''}` : 'saiu';
+}
+
+/* Laudo preliminar ("BGN não identificado", "Bacilo Gram negativo"…) que já tem o germe FINAL do
+   mesmo paciente e da mesma coleta na lista é o mesmo achado contado duas vezes (auditoria de
+   07/12/2026): a preliminar sai. Preliminar sem final continua (o resultado ainda não saiu). */
+const MDR_PRELIMINAR = /^bgn|bacilogram|gramnegativ|naoidentificad|emidentificacao/;
+function juntarPreliminaresMDR(mdr) {
+  const lista = mdr || [];
+  const ehPreliminar = m => MDR_PRELIMINAR.test(normalizarTexto(m.Microrganismo));
+  const finais = new Set(lista.filter(m => !ehPreliminar(m))
+    .map(m => normalizarProntuario(m.Prontuario) + '|' + String(m.DataColeta || '').slice(0, 10)));
+  const semPreliminar = lista.filter(m => !ehPreliminar(m) || !finais.has(normalizarProntuario(m.Prontuario) + '|' + String(m.DataColeta || '').slice(0, 10)));
+  /* Duas amostras do mesmo germe, mesmo paciente e mesma coleta (duas hemoculturas) = uma linha,
+     com Quantidade. */
+  const vistos = new Map();
+  const saida = [];
+  for (const m of semPreliminar) {
+    const k = [normalizarProntuario(m.Prontuario), String(m.DataColeta || '').slice(0, 10), normalizarTexto(m.Microrganismo), normalizarTexto(m.Mecanismo)].join('|');
+    if (vistos.has(k)) { vistos.get(k).Quantidade++; continue; }
+    const linha = { ...m, Quantidade: 1 };
+    vistos.set(k, linha);
+    saida.push(linha);
+  }
+  return saida;
 }
 
 /* Pendências de isolamento: multirresistente recente sem precaução ativa e sem decisão registrada. */
@@ -750,7 +821,7 @@ function situacaoDasCargas(cargas, hoje) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,
@@ -823,15 +894,20 @@ function resumoParaVisitaUTI(bancos, setor, hoje, mecanismosMonitorados) {
       `${p.TipoPrecaucao} — ${String(p.Motivo || '').slice(0, 48)} — ${rotuloPaciente(p.Prontuario, p.Leito)}`) });
   }
 
-  /* IRAS confirmadas no mês. */
-  const iras = ((bancos.iras || {}).casos || [])
-    .filter(k => normalizarTexto(k.StatusInvestigacao) !== 'indeterminado')
+  /* IRAS do mês: só confirmadas/digitadas contam (auditoria de 07/12/2026 — o CTI mostrava 19
+     "IRAS no mês" quando eram 4, somando suspeitas e descartadas). Suspeitas em linha à parte;
+     descartadas e indeterminadas fora. */
+  const doMes = ((bancos.iras || {}).casos || [])
     .filter(k => doSetor(k.Setor) && String(k.DataInfeccao) >= corte);
-  if (iras.length) {
+  const stIras = k => normalizarTexto(k.StatusInvestigacao);
+  const iras = doMes.filter(k => stIras(k) === 'confirmado' || stIras(k) === 'digitado');
+  const suspeitasMes = doMes.filter(k => stIras(k) === 'eminvestigacao');
+  if (iras.length || suspeitasMes.length) {
     const porTopografia = {};
     iras.forEach(k => { const t = k.Topografia || '(sem topografia)'; porTopografia[t] = (porTopografia[t] || 0) + 1; });
     blocos.push({ titulo: `🩺 IRAS no mês (${iras.length})`, linhas: Object.entries(porTopografia)
-      .sort((a, b) => b[1] - a[1]).map(([t, qtd]) => `${qtd}× ${t}`) });
+      .sort((a, b) => b[1] - a[1]).map(([t, qtd]) => `${qtd}× ${t}`)
+      .concat(suspeitasMes.length ? [`+ ${suspeitasMes.length} suspeita(s) aguardando confirmação`] : []) });
   }
 
   /* Sepse do mês: volume e o indicador que a equipe consegue mudar na hora. */

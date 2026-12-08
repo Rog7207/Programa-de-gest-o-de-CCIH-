@@ -751,7 +751,7 @@ const RESISTENCIAS_ANVISA = [
 ];
 function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
   const mesVig = _mesRelativo(String(fim).slice(0, 7), 0);
-  const casosTodos = ((bancos.iras || {}).casos || []).filter(_casoValeReuniao);
+  const casosTodos = casosQueValem((bancos.iras || {}).casos);
   const cirurgiasTodas = ((bancos.cirurgias || {}).cirurgias || []);
   const st = c => String(c.StatusVigilancia || 'pendente');
   const RESPOSTAS = ['sem infecção', 'em investigação', 'infecção confirmada'];
@@ -1297,8 +1297,8 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
   /* 1. Panorama das IRAS: só as que valem (confirmadas/digitadas; antes da dupla assinatura, as
      do sistema antigo) — o perfil de 2026 contava 641 IRAS, com 139 descartadas e 98 suspeitas
      (auditoria de 08/12/2026). */
-  const casos = ((bancos.iras || {}).casos || []).filter(k => _casoValeReuniao(k) && relPeriodo(k.DataInfeccao, inicio, fim));
-  const idsCasosValidos = new Set(casos.map(k => String(k.ID_IRAS || '')).filter(Boolean));
+  const casos = casosQueValem((bancos.iras || {}).casos).filter(k => relPeriodo(k.DataInfeccao, inicio, fim));
+  const idsCasosValidos = new Set(((bancos.iras || {}).casos || []).filter(_casoValeReuniao).map(k => String(k.ID_IRAS || '')).filter(Boolean));
   const inicioAss = _inicioSegundaAssinatura();
   const identidadeDe = typeof identidadePorNome === 'function' && ((bancos.pacientes || {}).pacientes || []).length
     ? identidadePorNome(bancos.pacientes.pacientes) : null;
@@ -1365,7 +1365,8 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
 
   /* Cruzamento IRAS × cultura: cobertura por sítio + conferência (divergências e ausências).
      Vem antes da resistência porque as culturas LIGADAS entram no antibiograma cumulativo. */
-  const cruz = cruzarIRAScomCulturas(bancos, inicio, fim, undefined, sensPorCultura, _casoValeReuniao);
+  const casosDoCruzamento = new Set(casos);
+  const cruz = cruzarIRAScomCulturas(bancos, inicio, fim, undefined, sensPorCultura, k => casosDoCruzamento.has(k));
   const linhasCobertura = cruz.porSitio.sort((a, b) => b.casos - a.casos).map(s =>
     [s.sitio, s.casos, `${s.ligados} (${relPct(s.ligados, s.casos)})`,
       s.cobraAusencia ? 'coletada no hospital — ausência é falha' : 'externa esperada']);
@@ -1518,13 +1519,34 @@ function _casoValeReuniao(k) {
   if (_indeterminado(k)) return false;
   const s = normalizarTexto(k.StatusInvestigacao);
   if (s !== 'confirmado' && s !== 'digitado' && s) return false;
+  /* Digitado no Tasy conta sempre, mesmo sem a segunda assinatura registrada no app (decisão de
+     08/12/2026: 45 casos de jul–nov marcados "Já digitei" ou conciliados pelo 1186 ficavam fora). */
+  if (s === 'digitado') return true;
   if (String(k.ConfirmadoPor || '').trim()) return true;
   return !!s && String(k.DataInfeccao || '').slice(0, 10) < _inicioSegundaAssinatura();
+}
+/* Casos que contam nos relatórios: _casoValeReuniao (todo digitado conta, decisão de 08/12/2026)
+   menos a REPETIÇÃO: a mesma infecção registrada duas vezes no Tasy (ou no Tasy e no app) conta
+   uma vez. "Mesma infecção" = mesmo paciente, mesmo grupo de topografia e datas encadeadas até
+   IRAS_JANELA_DUPLICATA_DIAS (agruparCasosIrasDuplicados). No grupo fica o digitado mais antigo;
+   sem digitado, o confirmado mais antigo. */
+function casosQueValem(casos) {
+  const validos = (casos || []).filter(_casoValeReuniao);
+  if (typeof agruparCasosIrasDuplicados !== 'function') return validos;
+  const fora = new Set();
+  for (const grupo of agruparCasosIrasDuplicados(validos)) {
+    const dig = k => normalizarTexto(k.StatusInvestigacao) === 'digitado';
+    const fica = grupo.find(dig) || grupo[0];
+    grupo.forEach(k => { if (k !== fica) fora.add(k); });
+  }
+  return fora.size ? validos.filter(k => !fora.has(k)) : validos;
 }
 /* ISC de uma cirurgia que conta: a cirurgia marcada com ISC E ligada a um caso de IRAS que
    vale (ID_IRAS na cirurgia ou ID_CirurgiaAssociada no caso). Cirurgia antes do início da dupla
    assinatura: vale a marca (base histórica). */
 function _indiceIscConfirmada(casos) {
+  /* todos os que valem, inclusive a ficha repetida: a ISC conta por cirurgia, e o vínculo com a
+     cirurgia pode estar só na repetida */
   const validos = (casos || []).filter(_casoValeReuniao);
   const idsCasos = new Set(validos.map(k => String(k.ID_IRAS || '')).filter(Boolean));
   const idsCirurgias = new Set(validos.map(k => String(k.ID_CirurgiaAssociada || '')).filter(Boolean));
@@ -1609,7 +1631,7 @@ function indicadoresReuniao(bancos, hoje) {
      conhece depois do contato pós-alta de 30 dias — em novembro, as demais IRAS são de outubro
      e as ISC de setembro. */
   const mesIsc = meses[meses.length - 2];
-  const casosIras = ((bancos.iras || {}).casos || []).filter(_casoValeReuniao);
+  const casosIras = casosQueValem((bancos.iras || {}).casos);
   const internacoes = ((bancos.pacientes || {}).internacoes || []);
 
   /* Série mensal: IRAS, internações, IRAS/100, densidade/1.000 pacientes-dia, óbitos e
@@ -1668,7 +1690,9 @@ function indicadoresReuniao(bancos, hoje) {
      assinatura, vale a classificação da cultura (base histórica). */
   const sensPorCultura = indiceSensibilidade(bancos);
   const mdrMapa = new Map();
-  const idsCasosValidos = new Set(casosIras.map(k => String(k.ID_IRAS || '')).filter(Boolean));
+  /* culturas: vale o vínculo com QUALQUER caso que vale, inclusive a ficha repetida no Tasy (a
+     repetição é do caso, não da cultura) */
+  const idsCasosValidos = new Set(((bancos.iras || {}).casos || []).filter(_casoValeReuniao).map(k => String(k.ID_IRAS || '')).filter(Boolean));
   const inicioAss = _inicioSegundaAssinatura();
   for (const c of ((bancos.culturas || {}).culturas || [])) {
     if (!String(c.AvaliacaoCCIH || '').startsWith('IRAS')) continue;
@@ -2106,7 +2130,7 @@ function posicaoNoBenchmark(valor, ref) {
 function compararComBenchmarks(bancos, hoje) {
   const meses = _mesesFechados(hoje, 3);
   const inicio = meses[0].inicio, fim = meses[meses.length - 1].fim;
-  const casos = ((bancos.iras || {}).casos || []).filter(_casoValeReuniao).filter(k => relPeriodo(k.DataInfeccao, inicio, fim));
+  const casos = casosQueValem((bancos.iras || {}).casos).filter(k => relPeriodo(k.DataInfeccao, inicio, fim));
   const setoresUTI = [...new Set(((bancos.denominadores || {}).dispositivos_dia || []).map(l => String(l.Setor || '').trim()))].filter(s => s && _setorUTIAdulto(s));
   const util = setoresUTI.length
     ? utilizacaoDispositivos(bancos, casos.filter(k => relEscopo(k.Setor, setoresUTI)), inicio, fim, setoresUTI) : null;
@@ -2201,5 +2225,5 @@ if (typeof module !== 'undefined' && module.exports) {
     sitioDaIRAS, materialCasaSitio, colunasDoPerfil, classificarGram, especieEnterobacteria,
     especieNaoFermentador, especieStaphAureus, especieEnterococo, GRUPOS_ANTIBIOGRAMA, tabelaResistencia,
     tabelaResistenciaEnterobacterias, corDeResistencia, indiceSensibilidade, mecanismoDaCultura, JANELA_IRAS_CULTURA,
-    periodoDoAntibiograma, primeiroIsoladoPorPaciente, ANTIBIOGRAMA_DESDE, ANTIBIOGRAMA_MINIMO };
+    periodoDoAntibiograma, primeiroIsoladoPorPaciente, ANTIBIOGRAMA_DESDE, ANTIBIOGRAMA_MINIMO, casosQueValem };
 }

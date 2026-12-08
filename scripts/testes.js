@@ -18,6 +18,7 @@ global.germeDaCultura = imp.germeDaCultura;
 global.prescricaoAtiva = imp.prescricaoAtiva;
 global.cursosDeAntibiotico = imp.cursosDeAntibiotico;
 global.grupoTopografia = imp.grupoTopografia;
+global.agruparCasosIrasDuplicados = imp.agruparCasosIrasDuplicados;
 global.contaComoInternacao = imp.contaComoInternacao;
 global.atendimentosDoCenso = imp.atendimentosDoCenso;
 global.cirurgiaNaVigilancia = imp.cirurgiaNaVigilancia;
@@ -4605,10 +4606,12 @@ console.log('\n== 76. Indicadores da reunião da CCIH ==');
 
   const bancos = {
     iras: { casos: [
-      { ID_IRAS: 'R1', DataInfeccao: '2026-08-10', Setor: 'CTI', Topografia: 'PAV', Microrganismo: 'Klebsiella pneumoniae', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'Dra. B' },
+      { ID_IRAS: 'R1', Prontuario: '50', DataInfeccao: '2026-08-10', Setor: 'CTI', Topografia: 'PAV', Microrganismo: 'Klebsiella pneumoniae', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'Dra. B' },
       { ID_IRAS: 'R2', DataInfeccao: '2026-07-05', Setor: 'CTI', Topografia: 'IPCS clínica', Microrganismo: '', StatusInvestigacao: 'digitado', ConfirmadoPor: 'Dra. B' },
-      /* 18/11/2026: digitado que veio SÓ do Tasy (sem segunda assinatura) e confirmado sem assinatura: fora */
-      { ID_IRAS: 'R5', DataInfeccao: '2026-08-12', Setor: 'CTI', Topografia: 'PAV', StatusInvestigacao: 'digitado', CriterioDiagnostico: 'Notificação IMAS — PAV' },
+      /* 08/12/2026: digitado conta mesmo sem segunda assinatura — mas este é a MESMA PAV do R1
+         (mesmo paciente, 2 dias depois), registrada de novo no Tasy: conta uma vez. Confirmado sem
+         assinatura (R6) continua fora. */
+      { ID_IRAS: 'R5', Prontuario: '50', DataInfeccao: '2026-08-12', Setor: 'CTI', Topografia: 'PAV', StatusInvestigacao: 'digitado', CriterioDiagnostico: 'Notificação IMAS — PAV' },
       { ID_IRAS: 'R6', DataInfeccao: '2026-08-14', Setor: 'CTI', Topografia: 'IPCS laboratorial', StatusInvestigacao: 'confirmado' },
       /* ISC confirmada de julho (cirurgia X3): entra pelo mês da cirurgia, não no mês de referência */
       { ID_IRAS: 'R7', DataInfeccao: '2026-07-04', Setor: 'Clínica', Topografia: 'ISC incisional superficial', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'Dra. B', ID_CirurgiaAssociada: 'X3' },
@@ -4650,7 +4653,7 @@ console.log('\n== 76. Indicadores da reunião da CCIH ==');
     culturas: { culturas: [
       { ID_Cultura: 'C1', Prontuario: '1', DataColeta: '2026-08-10', Setor: 'CTI', Microrganismo: 'Acinetobacter baumannii',
         MecanismoResistencia: 'CRAb', AvaliacaoCCIH: 'IRAS', ID_IRAS: 'R1' },
-      /* cultura de IRAS ligada a caso sem segunda assinatura: fora do MDR */
+      /* cultura de IRAS ligada a caso DIGITADO sem segunda assinatura: conta (08/12/2026) */
       { ID_Cultura: 'C2', Prontuario: '3', DataColeta: '2026-08-12', Setor: 'CTI', Microrganismo: 'Klebsiella pneumoniae',
         MecanismoResistencia: 'KPC', AvaliacaoCCIH: 'IRAS', ID_IRAS: 'R5' }
     ], sensibilidade: [] },
@@ -4688,10 +4691,10 @@ console.log('\n== 76. Indicadores da reunião da CCIH ==');
   verificar('dispositivos: PAV no CTI com 20 dias de VM → taxa 50/1.000',
     d.dispositivos && d.dispositivos.taxas.linhas.some(l => l[0] === 'Ventilação mecânica' && l[1] === 20 && l[2] === 1 && l[3] === '50.00'),
     JSON.stringify(d.dispositivos));
-  verificar('MDR do trimestre agrupada (Acinetobacter CRAb no CTI)',
-    d.mdr.length === 1 && d.mdr[0].germe === 'Acinetobacter' && d.mdr[0].n === 1, JSON.stringify(d.mdr));
+  verificar('MDR do trimestre agrupada: Acinetobacter CRAb e a Klebsiella KPC do caso digitado (a repetição é do caso, não da cultura)',
+    d.mdr.length === 2 && d.mdr.some(x => x.germe === 'Acinetobacter' && x.n === 1) && d.mdr.some(x => x.germe === 'Klebsiella' && x.n === 1), JSON.stringify(d.mdr));
   /* Regra de 18/11/2026: só segunda assinatura; ISC um mês antes */
-  verificar('agosto: digitado só do Tasy e confirmado sem assinatura ficam fora; ISC de agosto ainda não conta (pendente)',
+  verificar('agosto: PAV repetida no Tasy conta uma vez e confirmado sem assinatura fica fora; ISC de agosto ainda não conta (pendente)',
     ago.irasSemIsc === 1 && ago.isc === null && ago.iscPendente === true, JSON.stringify(ago));
   verificar('julho soma a ISC confirmada da cirurgia de julho', d.serie[10].mes === '2026-07' && d.serie[10].isc === 1 && d.serie[10].iras === 2, JSON.stringify(d.serie[10]));
   verificar('slide 1: ISC das cirurgias do mês anterior (julho) = 1, e o sítio aparece rotulado com o mês',
@@ -7906,6 +7909,21 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       t7 && !t7.linhas.some(l => String(l[0]).startsWith('Klebsiella pneumoniae') && l[1] === 2)
       && t7.linhas.find(l => String(l[0]).startsWith('Klebsiella pneumoniae'))[1] === 1, JSON.stringify(t7 && t7.linhas));
     verificar('título do antibiograma traz o período', /01\/06\/2026 a /.test(t7.titulo), t7.titulo);
+  }
+
+  console.log('\n== 131. Digitado conta sempre; repetição no Tasy conta uma vez (08/12/2026) ==');
+  {
+    const rel = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
+    const casos = [
+      { ID_IRAS: 'A', Prontuario: '1', DataInfeccao: '2026-09-01', Topografia: 'PAV', StatusInvestigacao: 'digitado' },
+      { ID_IRAS: 'B', Prontuario: '1', DataInfeccao: '2026-09-04', Topografia: 'Pneumonia associada à ventilação mecânica (PAV)', StatusInvestigacao: 'digitado' },
+      { ID_IRAS: 'C', Prontuario: '1', DataInfeccao: '2026-10-20', Topografia: 'PAV', StatusInvestigacao: 'digitado' },
+      { ID_IRAS: 'D', Prontuario: '2', DataInfeccao: '2026-09-02', Topografia: 'ITU associada a cateter vesical', StatusInvestigacao: 'confirmado' },
+      { ID_IRAS: 'E', Prontuario: '3', DataInfeccao: '2026-09-02', Topografia: 'ITU associada a cateter vesical', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'B' },
+      { ID_IRAS: 'F', Prontuario: '4', DataInfeccao: '2026-09-02', Topografia: 'IPCS', StatusInvestigacao: 'descartado' }];
+    const ids = rel.casosQueValem(casos).map(k => k.ID_IRAS).join();
+    verificar('digitado sem assinatura conta; a mesma PAV registrada 2× no Tasy conta 1×; outra PAV 7 semanas depois conta; confirmado sem assinatura e descartado fora',
+      ids === 'A,C,E', ids);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

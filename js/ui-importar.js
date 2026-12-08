@@ -908,8 +908,9 @@ async function telaChecklistsTasy(arquivo, leitura) {
    de fora: não são internação e inflariam o volume (estouravam a memória ao gravar). */
 async function telaMovimentacaoPacientes(arquivo, leitura) {
   /* fora: passagens de outro estabelecimento (o 2536 vem sem filtro de hospital, 07/12/2026) */
-  const deFora = leitura.linhas.filter(l => categoriaDoSetor(l.Setor) === 'outro-estabelecimento').length;
-  const internacoes = leitura.linhas.filter(l => ehAcomodacaoInternacao(l.TipoAcomodacao) && categoriaDoSetor(l.Setor) !== 'outro-estabelecimento');
+  const atdFora = atendimentosDeOutroEstabelecimento(leitura.linhas);
+  const deFora = leitura.linhas.filter(l => atdFora.has(normalizarProntuario(l.Atendimento))).length;
+  const internacoes = leitura.linhas.filter(l => ehAcomodacaoInternacao(l.TipoAcomodacao) && !atdFora.has(normalizarProntuario(l.Atendimento)));
   /* 06/12/2026: a coluna "Prontuário" do 2536 é o CÓDIGO DA PESSOA, não o prontuário — criar
      cadastro por ela gerou 4.607 pacientes com número errado. O nome agora completa o cadastro
      pelo ATENDIMENTO → internação → prontuário verdadeiro; nenhum cadastro novo nasce daqui. */
@@ -935,7 +936,7 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
     el('h2', {}, 'Movimentação de pacientes (passagem por setores)'),
     el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.linhas.length)} passagem(ns) no total; `
       + `${fmtInt(internacoes.length)} de INTERNAÇÃO (com leito), em ${fmtInt(setores.length)} setor(es), de ${datas[0] || '—'} a ${datas[datas.length - 1] || '—'}.`
-      + (deFora ? ` ${fmtInt(deFora)} passagem(ns) de OUTRO estabelecimento ficam de fora.` : '')),
+      + (deFora ? ` ${fmtInt(deFora)} passagem(ns) de ${fmtInt(atdFora.size)} atendimento(s) de OUTRO estabelecimento ficam de fora (inclusive as de setor com o mesmo nome nos dois hospitais).` : '')),
     el('p', { class: 'texto-suave' }, 'Grava as passagens de INTERNAÇÃO (com leito) na passagem por setores — base dos pacientes-dia '
       + 'por setor quando o censo NISS não cobre — e completa os nomes no cadastro. As passagens em "Setor sem '
       + 'acomodação" (apoio, ambulatório, triagem, exames) ficam de fora: não são internação e inflariam o volume.'),
@@ -954,6 +955,10 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             /* Export diário (seg–sex; na segunda, sábado a segunda): a passagem que estava ABERTA
                no export anterior volta com a SAÍDA preenchida — atualiza a saída em vez de
                ignorar a linha como repetida (18/10/2026). */
+            /* passagens já gravadas de atendimento do outro hospital (inclusive em setor de nome igual) saem */
+            const antesFora = bDen.passagem_setor.length;
+            bDen.passagem_setor = bDen.passagem_setor.filter(p => !atdFora.has(normalizarProntuario(p.Atendimento)));
+            const passagensForaRetiradas = antesFora - bDen.passagem_setor.length;
             const porChave = new Map(bDen.passagem_setor.map(p => [p.Atendimento + '|' + normalizarTexto(p.Setor) + '|' + p.EntradaSetor, p]));
             const gerar = proximoID(bDen.passagem_setor, 'ID_Passagem', 'PSS');
             let novos = 0, saidasAtualizadas = 0, leitosAtualizados = 0;
@@ -979,7 +984,7 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
                cobre saem, as abertas esquecidas fecham (reconciliarPassagens). */
             const rec = reconciliarPassagens(bDen.passagem_setor, bPac.internacoes || []);
             bDen.passagem_setor = rec.passagens;
-            const mudouPassagens = saidasAtualizadas + leitosAtualizados + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
+            const mudouPassagens = saidasAtualizadas + leitosAtualizados + passagensForaRetiradas + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
             /* altas e datas de internação inferidas pelas passagens (05/12/2026) */
             const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
             bPac.internacoes = ri.internacoes;

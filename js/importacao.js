@@ -1606,6 +1606,10 @@ function categoriaDoSetor(setor) {
   const s = _setorSimples(setor);
   if (!s) return 'internacao';   /* sem setor (prescrição antiga, cadastro) → não se exclui nada */
   if (_CAT_OUTRO.test(s)) return 'outro-estabelecimento';
+  /* "Unidade de Espera - PA (Adulto/Pediatria) SUS", "- Isolamento PA" e "- Centro Obstétrico" (com
+     hífen) são do outro hospital: no 2536 de out–dez/2026, 77–100% dos atendimentos que passam por
+     eles também passam por setor de lá (07/12/2026) */
+  if (/^unidade de espera - (pa \((adulto|pediatria)\) sus|isolamento pa|centro obstetrico)/.test(s)) return 'outro-estabelecimento';
   if (/\b(cti|uti)\b/.test(s)) return 'uti';
   if (/bercario/.test(s)) return 'bercario';
   /* Sala Vermelha (07/12/2026): paciente crítico esperando vaga de CTI, já com tubo e cateter —
@@ -1637,6 +1641,15 @@ function vigiarObservacaoConfigurado() {
    Retira o que entrou de outro hospital pelo 2536/foto/2365: passagens e internações em setor de
    outro estabelecimento, prescrições com esse setor, e o cadastro desses pacientes quando nada mais
    os referencia. Puro; o cartão de Configurações faz backup e grava. */
+/* Atendimento é de UM estabelecimento: se passou por qualquer setor do outro hospital, TODAS as
+   passagens dele são de lá — inclusive as de setor com o mesmo nome nos dois ("Centro Cirúrgico",
+   "Sala Vermelha", "Centro Obstétrico"; 92 atendimentos no 2536 de out–dez/2026). */
+function atendimentosDeOutroEstabelecimento(passagens) {
+  const s = new Set();
+  for (const p of passagens || []) if (categoriaDoSetor(p.Setor) === 'outro-estabelecimento') { const a = normalizarProntuario(p.Atendimento); if (a) s.add(a); }
+  return s;
+}
+
 /* Atendimentos que sabemos serem do HNSC (pedido de 07/12/2026): os do censo (internações que não
    são provisórias) e os que passaram por setor do HNSC no 2536/foto. Relatório que traz atendimento
    fora desse conjunto (pode ser de outro hospital do mesmo Tasy) NÃO cria registro provisório
@@ -5873,7 +5886,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

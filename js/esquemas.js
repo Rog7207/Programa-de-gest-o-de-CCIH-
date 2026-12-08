@@ -163,7 +163,11 @@ const ESQUEMAS = {
          atendimentos comuns aos dois relatórios em 06/12/2026). Prontuario fica vazio nas
          passagens: a ligação com o paciente é sempre pelo Atendimento. */
       passagem_setor: ['ID_Passagem', 'Atendimento', 'Setor', 'EntradaSetor', 'SaidaSetor',
-        'CriadoPor', 'CriadoEm', 'Prontuario', 'Leito', 'CodigoPessoa']
+        'CriadoPor', 'CriadoEm', 'Prontuario', 'Leito', 'CodigoPessoa'],
+      /* Atendimentos que o 2536 mostrou passando por setor de OUTRO estabelecimento do mesmo Tasy
+         (07/12/2026): ficam lembrados para que nenhum outro relatório (cirurgias, por exemplo) os
+         traga para dentro — a pós-alta nunca deve ligar para paciente operado em outro hospital. */
+      atendimentos_fora: ['Atendimento', 'SetorDeFora', 'VistoEm']
     }
   },
   dispositivos: {

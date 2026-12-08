@@ -418,3 +418,25 @@ o cartão "Cirurgias em vigilância" mostrava 3.022; o resumo da UTI somava susp
 - **Cartão "Cirurgias em vigilância"** usa o critério da Pós-alta (censo, fora do outro hospital,
   pendente, até 150 dias).
 - Dupla assinatura continua só como aviso; nada retroativo.
+
+## Relatórios microbiológicos: só IRAS que valem; antibiograma cumulativo pela norma CLSI M39 (08/12/2026)
+
+Auditoria dos relatórios microbiológicos contra o banco real. Decisões dele:
+
+- **Antibiograma cumulativo** (perfil das IRAS, seções 6 e 7) só de **jun/2026** em diante — o painel
+  S/I/R não existe no banco antes disso — até o último mês completo. Conta o **primeiro isolado por
+  paciente** por espécie no período (a primeira cultura daquela espécie com antibiograma, de qualquer
+  material; a mesma pessoa em outro prontuário conta uma vez). Espécie com menos de 30 pacientes sai
+  marcada "⚠ n<30". Swab de vigilância fica fora de "todos os isolados clínicos".
+- **Estafilococo coagulase-negativo** só entra no perfil e nos gráficos do Painel quando a cultura é
+  classificada como IRAS (no banco de 2026, 395 dos 754 eram contaminação e ele liderava os "mais
+  frequentes"). Contaminação, repetição e swab de vigilância também saem (`culturaNoPerfil`).
+- **Perfil das IRAS só com casos que valem** (confirmados/digitados; antes da dupla assinatura, os do
+  sistema antigo — a mesma regra da Reunião). Contava 641 IRAS em 2026, com 139 descartadas e 98
+  suspeitas; a cultura classificada como IRAS ligada a caso descartado ou suspeito também sai.
+- **Mecanismo em grafia única** (`fenotipoResistencia`): ERC, CRAb, CRPa e "BGN-NF resistente aos
+  carbapenêmicos" são "Resistente a carbapenêmicos". No relatório Anvisa, "ERC" não contava como
+  resistência a carbapenêmico; agora conta, e caso sem cultura-agente vinculada usa a melhor cultura do
+  cruzamento IRAS × cultura.
+- Pendente: o relatório "IRAS do período" ainda soma suspeitas e descartadas na densidade (tarefa à
+  parte); conferência das contagens mensais com o relatório do laboratório.

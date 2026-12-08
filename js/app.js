@@ -687,8 +687,9 @@ async function montarPainel(conteudo) {
     const dias = Number(selPeriodo.value);
     const corte = dias ? new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10) : '';
     /* Só o que pode ser infecção: sem as negativas, os swabs de vigilância e os controles
-       de água/leite, que juntos são a maior parte do banco e distorceriam os gráficos. */
-    const noPeriodo = culturas.culturas.filter(c => culturaDoPainel(c) && (!corte || String(c.DataColeta) >= corte));
+       de água/leite, que juntos são a maior parte do banco e distorceriam os gráficos; sem
+       contaminação/repetição e sem SCN que não seja IRAS (culturaNoPerfil, 08/12/2026). */
+    const noPeriodo = culturas.culturas.filter(c => culturaNoPerfil(c) && (!corte || String(c.DataColeta) >= corte));
     const aoClicarMicro = micro => { app.filtroCulturas = { status: 'todas', busca: micro }; navegar('culturas'); };
     const aoClicarSetor = setor => { app.filtroCulturas = { status: 'todas', setor }; navegar('culturas'); };
     areaGraficos.replaceChildren(

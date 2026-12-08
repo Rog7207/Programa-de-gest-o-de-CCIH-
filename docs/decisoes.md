@@ -391,3 +391,30 @@ CIRURGICA/MEDICA", "PRONTO SOCORRO HDJ"). Regras:
   (`atendimentosDoHospital`). O resto fica de fora, com aviso na importação, até um relatório do
   hospital apresentar o paciente. Evoluções, sinais vitais, prescrições, isolamentos e foto não
   criam cadastro nem internação.
+
+## Alertas: quem está internado agora; surtos só em internação; colonizado não refaz swab (08/12/2026)
+
+Auditoria dos alertas contra o banco real (07/12/2026): 4 de 4 pendências de isolamento e 102 de 104
+"colonização sem precaução" eram de quem já tinha saído; 6 de 7 "UTI sem swab" contavam da data errada;
+o cartão "Cirurgias em vigilância" mostrava 3.022; o resumo da UTI somava suspeitas e descartadas em
+"IRAS no mês"; havia "surto" no Laboratório. Decisões dele:
+
+- **Multirresistente continua sendo avisado mesmo de quem não está internado** — a identificação de
+  internação não é 100% certa. Os alertas (pendências de isolamento, multirresistentes do Painel,
+  colonização, notificáveis, pendências por paciente) ganham o selo "🛏 internado — setor, leito" ou
+  "saiu", e os internados vêm primeiro (`mapaInternadosAgora`/`marcarInternados` em alertas.js, sobre
+  `internadosAgora`). Nada é escondido.
+- **Surto só em setor de internação** (internação, UTI, obstétrico, cirúrgico, Sala Vermelha;
+  observação da emergência só com o interruptor "Vigiar a observação"). Laboratório, ambulatório,
+  exames, emergência comum, berçário e outro estabelecimento não formam surto pelo eixo setor. A
+  linha do surto no Painel mostra quantas culturas são IRAS, da admissão ou sem classificação.
+- **Colonização na UTI**: paciente já colonizado por multirresistente (swab ou cultura anterior com
+  carbapenêmico-R, MRSA ou VRE) fica isolado e não precisa de novo swab — sai do alerta "sem swab".
+  Exceção: MRSA só no swab nasal da cirurgia cardíaca mantém a vigilância da UTI. Os dias contam da
+  entrada na UTI (passagem aberta, emendando troca de leito) e só com swab da internação atual.
+- **Colonização "sem precaução"** fica resolvida quando houve precaução na coleta ou depois (mesmo que
+  encerrada na alta) ou decisão registrada na aba Isolamentos.
+- **"IRAS no mês" da visita UTI** conta só confirmadas/digitadas; suspeitas em linha à parte.
+- **Cartão "Cirurgias em vigilância"** usa o critério da Pós-alta (censo, fora do outro hospital,
+  pendente, até 150 dias).
+- Dupla assinatura continua só como aviso; nada retroativo.

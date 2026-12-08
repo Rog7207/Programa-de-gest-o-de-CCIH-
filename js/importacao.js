@@ -1637,6 +1637,28 @@ function vigiarObservacaoConfigurado() {
    Retira o que entrou de outro hospital pelo 2536/foto/2365: passagens e internações em setor de
    outro estabelecimento, prescrições com esse setor, e o cadastro desses pacientes quando nada mais
    os referencia. Puro; o cartão de Configurações faz backup e grava. */
+/* Atendimentos que sabemos serem do HNSC (pedido de 07/12/2026): os do censo (internações que não
+   são provisórias) e os que passaram por setor do HNSC no 2536/foto. Relatório que traz atendimento
+   fora desse conjunto (pode ser de outro hospital do mesmo Tasy) NÃO cria registro provisório
+   AT-<atendimento>: a linha fica de fora até um relatório do hospital apresentar o paciente. */
+function atendimentosDoHospital(internacoes, passagens) {
+  const s = new Set();
+  for (const i of internacoes || []) { const a = normalizarProntuario(i.Atendimento), p = normalizarProntuario(i.Prontuario); if (a && p && !/^AT-/i.test(p)) s.add(a); }
+  for (const p of passagens || []) { const a = normalizarProntuario(p.Atendimento); if (a && categoriaDoSetor(p.Setor) !== 'outro-estabelecimento') s.add(a); }
+  return s;
+}
+/* Dá AT-<atendimento> só a quem o hospital conhece; devolve quantas linhas ficaram sem identificação. */
+function provisorioSoDoHospital(registros, conhecidos) {
+  let criados = 0, desconhecidos = 0;
+  for (const r of registros || []) {
+    if (String(r.Prontuario || '').trim()) continue;
+    const a = String(r.Atendimento || '').replace(/\D/g, '');
+    if (!a) continue;
+    if (conhecidos.has(a)) { r.Prontuario = 'AT-' + a; criados++; } else desconhecidos++;
+  }
+  return { criados, desconhecidos };
+}
+
 function removerOutroEstabelecimento(bancos) {
   const np = normalizarProntuario;
   const r = { passagens: 0, internacoes: 0, prescricoes: 0, cadastros: 0, cadastrosMantidos: 0, exemplos: [] };
@@ -5851,7 +5873,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

@@ -7721,6 +7721,16 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       regs[0].Prontuario === 'AT-200' && !regs[1].Prontuario && !regs[2].Prontuario && regs[3].Prontuario === 'P9' && r.criados === 1 && r.desconhecidos === 2, regs);
   }
 
+  console.log('\n== 127. 2536: atendimento que passa pelo outro hospital é todo de lá (07/12/2026) ==');
+  {
+    const ps = [{ Atendimento: '1', Setor: 'Unidade 02 - Prainha' }, { Atendimento: '1', Setor: 'Unidade de Espera - Sala Vermelha' }, { Atendimento: '2', Setor: 'Unidade de Espera - Sala Vermelha' }];
+    const f = imp.atendimentosDeOutroEstabelecimento(ps);
+    verificar('atendimento 1 (Prainha + Sala Vermelha) é do outro hospital; atendimento 2 (só Sala Vermelha) é nosso', f.has('1') && !f.has('2'), [...f]);
+    verificar('"Unidade de Espera - PA (Adulto) SUS", "- Isolamento PA (Adulto)" e "- Centro Obstétrico" são do outro hospital; "Unidade de Espera Centro Obstetrico" (sem hífen) é nosso',
+      ['Unidade de Espera - PA (Adulto) SUS', 'Unidade de Espera - Isolamento PA (Adulto)', 'Unidade de Espera - Centro Obstétrico', 'Unidade de Espera - PA (Pediatria) SUS'].every(x => imp.categoriaDoSetor(x) === 'outro-estabelecimento')
+      && imp.categoriaDoSetor('Unidade de Espera Centro Obstetrico') === 'obstetrico');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

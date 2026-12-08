@@ -3132,6 +3132,25 @@ function culturaDoPainel(cultura) {
   return !!germeDaCultura(cultura.Microrganismo);
 }
 
+/* Cultura que entra no PERFIL microbiológico e nos gráficos do Painel (decisão de 08/12/2026):
+   o que culturaDoPainel aceita, menos (a) contaminação e repetição classificadas pela CCIH,
+   (b) swab de vigilância (rastreio de colonização, não infecção) e (c) estafilococo
+   coagulase-negativo que NÃO foi classificado como IRAS — no banco de 2026 eram 754 SCN, 395
+   deles contaminação: ficava em 1º lugar entre os "mais frequentes". */
+const SCN_REGEX = /coagulasenegativ|scn|epidermidis|haemolyticus|hominis|capitis|warneri|simulans/;
+function ehSCN(microrganismo) {
+  const n = normalizarTexto(microrganismo);
+  return !!n && SCN_REGEX.test(n) && !/aureus|lugdunensis|saprophyticus/.test(n);
+}
+function culturaNoPerfil(cultura) {
+  if (!culturaDoPainel(cultura)) return false;
+  const classe = normalizarTexto(cultura.AvaliacaoCCIH);
+  if (classe === 'contaminacao' || classe === 'repeticao') return false;
+  if (/swab|vigilancia|rastreio/.test(normalizarTexto(cultura.Material))) return false;
+  if (ehSCN(cultura.Microrganismo) && !classe.startsWith('iras')) return false;
+  return true;
+}
+
 /* ---- Regra D1–D3: cultura colhida até o 3º dia da internação = PRESENTE NA ADMISSÃO ----
    Decisão da CCIH do HNSC (16/10/2026): a cultura pedida na emergência muitas vezes só é
    colhida (ou só chega ao internista) no 2º–3º dia — até D3 não é infecção nova. Medido no
@@ -5901,7 +5920,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cirurgiaNaVigilancia, atendimentosDoCenso, atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { culturaNoPerfil, ehSCN, cirurgiaNaVigilancia, atendimentosDoCenso, atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

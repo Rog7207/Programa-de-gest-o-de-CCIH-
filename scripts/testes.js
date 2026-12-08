@@ -2835,6 +2835,7 @@ console.log('\n== 46. Lista de notificação de isolamentos: só os nascidos no 
 console.log('\n== 47. Relatórios padrão: escopo, período, denominadores honestos ==');
 {
   global.culturaDoPainel = imp.culturaDoPainel;
+  global.culturaNoPerfil = imp.culturaNoPerfil;
   global.cursosDeAntibiotico = imp.cursosDeAntibiotico;
   global.categoriaDeVigilancia = imp.categoriaDeVigilancia;
   global.inferirMecanismo = require(path.join(__dirname, '..', 'js', 'alertas.js')).inferirMecanismo;
@@ -2937,7 +2938,7 @@ console.log('\n== 47. Relatórios padrão: escopo, período, denominadores hones
 
   const micro = rel.relatorioMicrobiologico(bancos, null, '2026-08-01', '2026-08-31');
   const mItens = Object.fromEntries(micro.secoes[0].itens);
-  verificar('Micro: negativa em triagem fica fora do painel', mItens['Com microrganismo (painel)'] === '2 (67%)', JSON.stringify(mItens));
+  verificar('Micro: negativa em triagem fica fora do painel', mItens['Com microrganismo (perfil)'] === '2 (67%)', JSON.stringify(mItens));
   verificar('Micro: mecanismo declarado E inferido do antibiograma contam como MDR',
     String(mItens['Com mecanismo de resistência']).startsWith('2 '), JSON.stringify(mItens));
   const tabelaMecanismos = micro.secoes.find(s => s.titulo === 'Multirresistentes por mecanismo');
@@ -3063,8 +3064,10 @@ console.log('\n== 48. Perfil microbiológico das IRAS: colunas, Gram, %R com cor
       { DataInternacao: '2025-08-01', DataAlta: '2025-08-05' }
     ] },
     iras: { casos: [
-      { DataInfeccao: '2025-02-01', Setor: 'CTI', Topografia: 'PAV', Microrganismo: 'Klebsiella pneumoniae' },
-      { DataInfeccao: '2025-09-01', Setor: 'CC', Topografia: 'ISC', Microrganismo: '' }
+      { DataInfeccao: '2025-02-01', Setor: 'CTI', Topografia: 'PAV', Microrganismo: 'Klebsiella pneumoniae', StatusInvestigacao: 'confirmado' },
+      { DataInfeccao: '2025-09-01', Setor: 'CC', Topografia: 'ISC', Microrganismo: '', StatusInvestigacao: 'confirmado' },
+      /* descartado não entra no perfil (08/12/2026) */
+      { DataInfeccao: '2025-09-02', Setor: 'CC', Topografia: 'ISC', Microrganismo: 'Escherichia coli', StatusInvestigacao: 'descartado' }
     ] },
     culturas: { culturas: [
       { ID_Cultura: 'C1', DataColeta: '2025-02-01', Setor: 'CTI', Microrganismo: 'Klebsiella pneumoniae',
@@ -3101,21 +3104,25 @@ console.log('\n== 48. Perfil microbiológico das IRAS: colunas, Gram, %R com cor
     && mdr.linhas.some(l => l[0] === 'Klebsiella' && l[1] === 'Resistente a carbapenêmicos' && l[2] === 'CTI' && l[3] === 1)
     && mdr.linhas.some(l => l[0] === 'Staphylococcus' && l[1] === 'MRSA' && l[2] === 'CC' && l[3] === 1),
     JSON.stringify(mdr.linhas));
-  const tabIRAS = p.secoes.find(s => s.titulo.startsWith('6a.'));
+  /* antibiograma cumulativo só a partir de jun/2026 (painel S/I/R): o mesmo cenário em 2026 */
+  const em2026 = d => d.replace(/2025-02-01/g, '2026-07-01').replace(/2025-09-0([125])/g, '2026-09-0$1').replace(/2025-03-10/g, '2026-07-10');
+  const bancos26 = JSON.parse(em2026(JSON.stringify(bancos)));
+  const p26 = rel.perfilMicrobiologico(bancos26, 2026, 2026, false);
+  const tabIRAS = p26.secoes.find(s => s.titulo.startsWith('6a.'));
   verificar('seção 6a é o grupo enterobactérias das IRAS', tabIRAS.titulo.includes('Enterobactérias'));
-  const kp = tabIRAS.linhas.find(l => l[0] === 'Klebsiella pneumoniae');
+  const kp = tabIRAS.linhas.find(l => String(l[0]).startsWith('Klebsiella pneumoniae'));
   const colMero = tabIRAS.colunas.indexOf('Meropenem');
   verificar('%R nas IRAS: K. pneumoniae 100% meropenem, vermelho',
     kp[colMero].t === '100% (n=1)' && kp[colMero].cor === 'vermelho', JSON.stringify(kp));
   verificar('%R nas IRAS: E. coli (colonização) fica FORA da tabela de IRAS',
-    !tabIRAS.linhas.some(l => l[0] === 'Escherichia coli'));
-  const tabSA = p.secoes.find(s => s.titulo.startsWith('6') && s.titulo.includes('Staphylococcus aureus'));
+    !tabIRAS.linhas.some(l => String(l[0]).startsWith('Escherichia coli')));
+  const tabSA = p26.secoes.find(s => s.titulo.startsWith('6') && s.titulo.includes('Staphylococcus aureus'));
   verificar('S. aureus das IRAS ganha painel próprio com oxacilina 100% R',
     !!tabSA && tabSA.linhas[0][tabSA.colunas.indexOf('Oxacilina')].t === '100% (n=1)',
     JSON.stringify(tabSA && tabSA.linhas));
-  const tabTodas = p.secoes.find(s => s.titulo.startsWith('7a.'));
+  const tabTodas = p26.secoes.find(s => s.titulo.startsWith('7a.'));
   verificar('seção 7a é o grupo enterobactérias de todos os isolados', tabTodas.titulo.includes('Enterobactérias'));
-  const ecoli = tabTodas.linhas.find(l => l[0] === 'Escherichia coli');
+  const ecoli = tabTodas.linhas.find(l => String(l[0]).startsWith('Escherichia coli'));
   verificar('%R em todos os isolados: E. coli entra, 0% meropenem, verde, grafia com + casa',
     ecoli && ecoli[colMero].t === '0% (n=1)' && ecoli[colMero].cor === 'verde'
     && ecoli[tabTodas.colunas.indexOf('Sulfa/TMP')].t === '0% (n=1)', JSON.stringify(ecoli));
@@ -4075,6 +4082,7 @@ console.log('\n== 66. Unificar setor cobre TODA aba com coluna de setor (não de
 console.log('\n== 67. Cruzamento IRAS × cultura por sítio (perfil microbiológico) ==');
 {
   global.culturaDoPainel = imp.culturaDoPainel;
+  global.culturaNoPerfil = imp.culturaNoPerfil;
   global.inferirMecanismo = require(path.join(__dirname, '..', 'js', 'alertas.js')).inferirMecanismo;
   const rel = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
   const bancos = {
@@ -4195,17 +4203,17 @@ console.log('\n== 68. Melhor cultura da IRAS, antibiograma por grupos e correç�
   /* União IRAS ∪ vinculadas sem contar duas vezes: a mesma cultura marcada IRAS e ligada
      pelo cruzamento aparece uma vez só no antibiograma (n=1). */
   const bancosUniao = {
-    iras: { casos: [{ Prontuario: '7', DataInfeccao: '2026-03-10', Topografia: 'IPCS clínica', Microrganismo: 'Klebsiella pneumoniae' }] },
+    iras: { casos: [{ Prontuario: '7', DataInfeccao: '2026-07-10', Topografia: 'IPCS clínica', Microrganismo: 'Klebsiella pneumoniae', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'B' }] },
     pacientes: { internacoes: [] },
     culturas: {
-      culturas: [{ ID_Cultura: 'U1', Prontuario: '7', DataColeta: '2026-03-10', Material: 'Hemocultura',
+      culturas: [{ ID_Cultura: 'U1', Prontuario: '7', DataColeta: '2026-07-10', Material: 'Hemocultura',
         Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: '', AvaliacaoCCIH: 'IRAS' }],
       sensibilidade: [{ ID_Cultura: 'U1', Antibiotico: 'Meropenem', Resultado: 'S' }]
     }
   };
   const perfilUniao = rel.perfilMicrobiologico(bancosUniao, 2026, 2026, false);
   const sec6 = perfilUniao.secoes.find(s => s.titulo.startsWith('6a.'));
-  const linhaKp = sec6.linhas.find(l => l[0] === 'Klebsiella pneumoniae');
+  const linhaKp = sec6.linhas.find(l => String(l[0]).startsWith('Klebsiella pneumoniae'));
   verificar('união deduplica: cultura marcada IRAS e ligada conta n=1', linhaKp && linhaKp[1] === 1, JSON.stringify(sec6.linhas));
 
   /* Seção 4e: casos corrigidos ficam sempre à vista no perfil. */
@@ -7832,6 +7840,72 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const semPassagem = pend.pendenciasPorPaciente({ ...bancosPend, denominadores: undefined }, { hoje: '2026-12-07' });
     verificar('sem banco de passagens, cai na internação sem alta (como antes)',
       semPassagem.find(p => p.prontuarios.includes('200')).internado === true);
+  }
+
+  console.log('\n== 130. Relatórios microbiológicos: perfil e antibiograma cumulativo (08/12/2026) ==');
+  {
+    const rel = require(path.join(__dirname, '..', 'js', 'relatorios.js'));
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    global.fenotipoResistencia = al.fenotipoResistencia;
+    global.culturaNoPerfil = imp.culturaNoPerfil;
+    const cult = (o) => ({ StatusRevisao: 'avaliada', Material: 'Hemocultura', Microrganismo: 'Escherichia coli', AvaliacaoCCIH: 'Presente na admissão', ...o });
+    verificar('perfil: SCN só quando IRAS; contaminação, repetição e swab de vigilância fora',
+      !imp.culturaNoPerfil(cult({ Microrganismo: 'Staphylococcus coagulase-negativo' }))
+      && imp.culturaNoPerfil(cult({ Microrganismo: 'Staphylococcus coagulase-negativo', AvaliacaoCCIH: 'IRAS — IPCS com confirmação laboratorial' }))
+      && !imp.culturaNoPerfil(cult({ AvaliacaoCCIH: 'Contaminação' })) && !imp.culturaNoPerfil(cult({ AvaliacaoCCIH: 'Repetição' }))
+      && !imp.culturaNoPerfil(cult({ Material: 'Swab de vigilância' })) && imp.culturaNoPerfil(cult({}))
+      && imp.culturaNoPerfil(cult({ Microrganismo: 'Staphylococcus saprophyticus' })));
+    verificar('mecanismo na grafia única: ERC, CRAb e "Resistente a carbapenêmicos" são o mesmo',
+      ['ERC', 'CRAb', 'BGN-NF resistente aos carbapenêmicos', 'Resistente a carbapenêmicos']
+        .every(m => rel.mecanismoDaCultura({ MecanismoResistencia: m }, new Map()) === 'Resistente a carbapenêmicos'));
+    const per = rel.periodoDoAntibiograma('2026-01-01', '2026-12-31', '2026-12-08');
+    verificar('período do antibiograma: de jun/2026 até o último mês completo', per.inicio === '2026-06-01' && per.fim === '2026-11-30' && !per.vazio, JSON.stringify(per));
+    verificar('período anterior a jun/2026 fica vazio', rel.periodoDoAntibiograma('2025-01-01', '2025-12-31', '2026-12-08').vazio === true);
+    /* paciente 1: Klebsiella em 3 culturas (1ª sem antibiograma, 2ª e 3ª R) → conta a 2ª;
+       paciente 2 (outro prontuário, MESMO nome) → mesma pessoa, não conta de novo */
+    const culturas = [
+      { ID_Cultura: 'K0', Prontuario: '1', DataColeta: '2026-07-01', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_Cultura: 'K1', Prontuario: '1', DataColeta: '2026-07-03', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_Cultura: 'K2', Prontuario: '1', DataColeta: '2026-07-09', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_Cultura: 'K3', Prontuario: '80000001', DataColeta: '2026-07-10', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_Cultura: 'K4', Prontuario: '2', DataColeta: '2026-07-11', Microrganismo: 'Klebsiella pneumoniae' }];
+    const sens = new Map([['K1', [{ Antibiotico: 'Meropenem', Resultado: 'R' }]], ['K2', [{ Antibiotico: 'Meropenem', Resultado: 'R' }]],
+      ['K3', [{ Antibiotico: 'Meropenem', Resultado: 'R' }]], ['K4', [{ Antibiotico: 'Meropenem', Resultado: 'S' }]]]);
+    const identidade = imp.identidadePorNome([{ Prontuario: '1', Nome: 'Fulano de Tal' }, { Prontuario: '80000001', Nome: 'Fulano de Tal' }, { Prontuario: '2', Nome: 'Beltrano' }]);
+    const prim = rel.primeiroIsoladoPorPaciente(culturas, rel.especieEnterobacteria, sens, identidade);
+    verificar('primeiro isolado por paciente: a 1ª cultura COM antibiograma; a mesma pessoa em outro prontuário não conta de novo',
+      prim.map(c => c.ID_Cultura).join() === 'K1,K4', JSON.stringify(prim.map(c => c.ID_Cultura)));
+    const gEnt = rel.GRUPOS_ANTIBIOGRAMA.find(g => g.chave === 'Enterobactérias');
+    const t = rel.tabelaResistencia(culturas, sens, gEnt, { primeiroIsolado: true, identidadeDe: identidade });
+    const iMero = t.colunas.indexOf('Meropenem');
+    verificar('tabela por paciente: 2 pacientes, 50% R, marcada n<30; sem a opção conta isolados (75%)',
+      t.colunas[1] === 'Pacientes' && t.linhas[0][0] === 'Klebsiella pneumoniae ⚠ n<30' && t.linhas[0][1] === 2 && t.linhas[0][iMero].t === '50% (n=2)'
+      && rel.tabelaResistencia(culturas, sens, gEnt).linhas[0][iMero].t === '75% (n=4)', JSON.stringify(t.linhas[0]));
+
+    /* perfil: caso descartado e sua cultura ficam fora; swab de vigilância fora do "todos os isolados" */
+    const bancos = {
+      pacientes: { pacientes: [], internacoes: [] },
+      iras: { casos: [
+        { ID_IRAS: 'I1', Prontuario: '10', DataInfeccao: '2026-08-01', Setor: 'CTI', Topografia: 'IPCS', Microrganismo: 'Klebsiella pneumoniae', StatusInvestigacao: 'confirmado', ConfirmadoPor: 'B' },
+        { ID_IRAS: 'I2', Prontuario: '11', DataInfeccao: '2026-08-02', Setor: 'CTI', Topografia: 'IPCS', Microrganismo: 'Escherichia coli', StatusInvestigacao: 'descartado' },
+        { ID_IRAS: 'I3', Prontuario: '12', DataInfeccao: '2026-08-03', Setor: 'CTI', Topografia: 'PAV', Microrganismo: '', StatusInvestigacao: 'em investigação' }] },
+      culturas: { culturas: [
+        { ID_Cultura: 'A', Prontuario: '10', DataColeta: '2026-08-01', Material: 'Hemocultura', Microrganismo: 'Klebsiella pneumoniae', AvaliacaoCCIH: 'IRAS', ID_IRAS: 'I1', StatusRevisao: 'avaliada' },
+        { ID_Cultura: 'B', Prontuario: '11', DataColeta: '2026-08-02', Material: 'Urocultura', Microrganismo: 'Escherichia coli', AvaliacaoCCIH: 'IRAS', ID_IRAS: 'I2', StatusRevisao: 'avaliada' },
+        { ID_Cultura: 'S', Prontuario: '13', DataColeta: '2026-08-04', Material: 'Swab de vigilância', Microrganismo: 'Klebsiella pneumoniae', AvaliacaoCCIH: 'Colonização', StatusRevisao: 'triagem' }],
+        sensibilidade: [{ ID_Cultura: 'A', Antibiotico: 'Meropenem', Resultado: 'R' }, { ID_Cultura: 'B', Antibiotico: 'Meropenem', Resultado: 'S' },
+          { ID_Cultura: 'S', Antibiotico: 'Meropenem', Resultado: 'R' }] }
+    };
+    const p = rel.perfilMicrobiologico(bancos, 2026, 2026, false);
+    const pos = p.secoes.find(x => x.titulo === 'Positividade microbiológica').corpo;
+    const agentes = p.secoes.find(x => x.titulo.startsWith('3.'));
+    const t7 = p.secoes.find(x => x.titulo.startsWith('7a.'));
+    verificar('perfil: só a IRAS confirmada conta; cultura do caso descartado fora dos agentes',
+      /Foram 1 IRAS/.test(pos) && agentes.linhas.length === 1 && agentes.linhas[0][0] === 'Klebsiella pneumoniae', pos + JSON.stringify(agentes.linhas));
+    verificar('todos os isolados clínicos: swab de vigilância fora (só os 2 hemoculturas/uroculturas)',
+      t7 && !t7.linhas.some(l => String(l[0]).startsWith('Klebsiella pneumoniae') && l[1] === 2)
+      && t7.linhas.find(l => String(l[0]).startsWith('Klebsiella pneumoniae'))[1] === 1, JSON.stringify(t7 && t7.linhas));
+    verificar('título do antibiograma traz o período', /01\/06\/2026 a /.test(t7.titulo), t7.titulo);
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

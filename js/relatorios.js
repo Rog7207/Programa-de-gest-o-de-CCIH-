@@ -317,8 +317,9 @@ function relatorioIRAS(bancos, setoresEscopo, inicio, fim) {
 function relatorioMicrobiologico(bancos, setoresEscopo, inicio, fim) {
   const todas = ((bancos.culturas || {}).culturas || [])
     .filter(c => relPeriodo(c.DataColeta, inicio, fim) && relEscopo(c.Setor, setoresEscopo));
-  /* Perfil só com o que a CCIH olha: fora negativas, colonização e controles (água/leite). */
-  const comGerme = todas.filter(culturaDoPainel);
+  /* Perfil só com o que a CCIH olha: fora negativas, colonização, controles (água/leite),
+     swabs de vigilância, contaminação/repetição e SCN que não seja IRAS (culturaNoPerfil). */
+  const comGerme = todas.filter(culturaNoPerfil);
   /* O laboratório raramente preenche o mecanismo — quase todos são inferidos do
      antibiograma (mesma regra dos alertas de MDR do painel). */
   const sensPorCultura = indiceSensibilidade(bancos);
@@ -330,8 +331,8 @@ function relatorioMicrobiologico(bancos, setoresEscopo, inicio, fim) {
   return { titulo: 'Perfil microbiológico e resistência', secoes: [
     { titulo: 'Panorama', tipo: 'numeros', itens: [
       ['Culturas coletadas', todas.length],
-      ['Com microrganismo (painel)', `${comGerme.length} (${relPct(comGerme.length, todas.length)})`],
-      ['Com mecanismo de resistência', `${mdr.length} (${relPct(mdr.length, comGerme.length)} do painel)`]
+      ['Com microrganismo (perfil)', `${comGerme.length} (${relPct(comGerme.length, todas.length)})`],
+      ['Com mecanismo de resistência', `${mdr.length} (${relPct(mdr.length, comGerme.length)} do perfil)`]
     ] },
     { titulo: 'Microrganismos mais frequentes', tipo: 'tabela', colunas: ['Microrganismo', 'Culturas', '%'],
       linhas: relContar(comGerme, c => c.Microrganismo).slice(0, 10)
@@ -841,6 +842,8 @@ function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
   /* UTI: censo NISS + IRAS do mês de vigilância + agentes com resistência */
   const sens = indiceSensibilidade(bancos);
   const culturas = ((bancos.culturas || {}).culturas || []);
+  let _indiceAnvisa = null;
+  const indiceCulturasAnvisa = () => (_indiceAnvisa = _indiceAnvisa || indiceCulturasPorProntuario(culturas));
   const blocoUTI = (rotulo, filtroSetor) => {
     const setores = [...new Set(((bancos.denominadores || {}).dispositivos_dia || []).map(l => String(l.Setor || '').trim()))].filter(s => s && filtroSetor(s));
     const casos = casosTodos.filter(k => relPeriodo(k.DataInfeccao, mesVig.inicio, mesVig.fim) && filtroSetor(k.Setor));
@@ -859,13 +862,17 @@ function relatorioAnvisa(bancos, setoresEscopo, inicio, fim) {
         const nome = String(k.Microrganismo || '').trim() || '(sem agente informado)';
         const acc = m.get(nome) || { n: 0, testados: 0, r: Object.fromEntries(RESISTENCIAS_ANVISA.map(([r]) => [r, 0])) };
         acc.n++;
-        const painel = sens.get(k.ID_CulturaAgente) || [];
-        const cultura = culturas.find(c => c.ID_Cultura === k.ID_CulturaAgente);
-        const mec = normalizarTexto((cultura || {}).MecanismoResistencia || '');
+        /* cultura do agente: a vinculada no caso; sem vínculo (58% dos casos de jun–nov/2026), a
+           melhor cultura do cruzamento IRAS × cultura (mesmo paciente, sítio, ±3 dias) */
+        let cultura = k.ID_CulturaAgente ? culturas.find(c => c.ID_Cultura === k.ID_CulturaAgente) : null;
+        if (!cultura) { const melhor = melhorCulturaDaIRAS(k, indiceCulturasAnvisa(), JANELA_IRAS_CULTURA, sens); cultura = melhor ? melhor.cultura : null; }
+        const painel = cultura ? (sens.get(cultura.ID_Cultura) || []) : [];
+        /* mecanismo na grafia única: "ERC", "CRAb", "CRPa" escapavam do teste de carbapenem */
+        const mec = normalizarTexto(cultura ? mecanismoDaCultura(cultura, sens) : '');
         if (painel.length || mec) acc.testados++;
         for (const [rot, re] of RESISTENCIAS_ANVISA) {
           const resistente = painel.some(s => s.Resultado === 'R' && re.test(normalizarTexto(s.Antibiotico)))
-            || (rot === 'carbapenem' && /carbapen|kpc|ndm/.test(mec)) || (rot === 'oxacilina' && /mrsa/.test(mec)) || (rot === 'vancomicina' && /vre/.test(mec)) || (rot === 'cefalosporina 3ª/4ª' && /esbl/.test(mec));
+            || (rot === 'carbapenem' && /carbapen|kpc|ndm/.test(mec)) || (rot === 'oxacilina' && /mrsa|oxacilin/.test(mec)) || (rot === 'vancomicina' && /vre/.test(mec)) || (rot === 'cefalosporina 3ª/4ª' && /esbl/.test(mec));
           if (resistente) acc.r[rot]++;
         }
         m.set(nome, acc);
@@ -1042,14 +1049,55 @@ function indiceSensibilidade(bancos) {
   return indice;
 }
 
+/* Mecanismo na grafia única (fenotipoResistencia): o laboratório escreve o mesmo achado de 10
+   jeitos ("ERC", "CRAb", "CRPa", "BGN-NF resistente aos carbapenêmicos", "Resistente a
+   carbapenêmicos"…) e os relatórios contavam cada grafia numa linha (auditoria de 08/12/2026). */
 function mecanismoDaCultura(cultura, sensPorCultura) {
-  return String(cultura.MecanismoResistencia || '').trim()
+  const m = String(cultura.MecanismoResistencia || '').trim()
     || inferirMecanismo(cultura.Microrganismo, sensPorCultura.get(cultura.ID_Cultura) || []);
+  return m && typeof fenotipoResistencia === 'function' ? fenotipoResistencia(m) : m;
+}
+
+/* ---- Antibiograma cumulativo (decisões de 08/12/2026, norma CLSI M39) ----
+   - Período: o painel S/I/R só existe no banco desde jun/2026 — antes disso a tabela mediria
+     só as culturas com mecanismo no laudo. Vai até o fim do último mês COMPLETO.
+   - Primeiro isolado por paciente: cada paciente conta UMA vez por espécie no período (a
+     primeira cultura daquela espécie com antibiograma), qualquer que seja o material. O
+     paciente grave com várias culturas repetidas inflava a resistência (K. pneumoniae ×
+     meropenem: 36,5% com todos os isolados, 32,3% por paciente, jun–nov/2026).
+   - Menos de 30 pacientes na espécie: a linha sai marcada (a norma pede ≥30). */
+const ANTIBIOGRAMA_DESDE = '2026-06-01';
+const ANTIBIOGRAMA_MINIMO = 30;
+function periodoDoAntibiograma(inicio, fim, hoje) {
+  const h = String(hoje || (typeof hojeISO === 'function' ? hojeISO() : new Date().toISOString().slice(0, 10))).slice(0, 10);
+  const fimMesAnterior = new Date(Date.UTC(Number(h.slice(0, 4)), Number(h.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  const de = String(inicio) > ANTIBIOGRAMA_DESDE ? String(inicio) : ANTIBIOGRAMA_DESDE;
+  const ate = String(fim) < fimMesAnterior ? String(fim) : fimMesAnterior;
+  return { inicio: de, fim: ate, vazio: de > ate };
+}
+function primeiroIsoladoPorPaciente(culturas, classificar, sensPorCultura, identidadeDe) {
+  const idDe = identidadeDe || (p => p);
+  const vistos = new Set();
+  const saida = [];
+  const ordenadas = (culturas || []).slice().sort((a, b) => String(a.DataColeta).localeCompare(String(b.DataColeta)));
+  for (const c of ordenadas) {
+    const especie = classificar(c.Microrganismo);
+    if (!especie || !(sensPorCultura.get(c.ID_Cultura) || []).length) continue;
+    const pr = normalizarProntuario(c.Prontuario);
+    const chave = (pr ? (idDe(pr) || pr) : 'cultura:' + c.ID_Cultura) + '|' + especie;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    saida.push(c);
+  }
+  return saida;
 }
 
 /* Tabela %R de UM grupo: espécies × antibióticos do painel do grupo. Cada célula é
    { t: '38% (n=16)', cor } — verde <20%, laranja 20–49%, vermelho ≥50%. */
-function tabelaResistencia(culturas, sensPorCultura, grupo) {
+function tabelaResistencia(culturas, sensPorCultura, grupo, opcoes) {
+  const op = opcoes || {};
+  if (op.primeiroIsolado) culturas = primeiroIsoladoPorPaciente(culturas, grupo.classificar, sensPorCultura, op.identidadeDe);
+  const marcaPequena = (rotulo, n) => op.primeiroIsolado && n < ANTIBIOGRAMA_MINIMO ? `${rotulo} ⚠ n<${ANTIBIOGRAMA_MINIMO}` : rotulo;
   const porEspecie = new Map();
   for (const c of culturas) {
     const especie = grupo.classificar(c.Microrganismo);
@@ -1075,10 +1123,10 @@ function tabelaResistencia(culturas, sensPorCultura, grupo) {
     return linha;
   };
   const linhas = [...porEspecie.entries()].sort((a, b) => b[1].length - a[1].length)
-    .map(([especie, lista]) => linhaDe(especie, lista));
+    .map(([especie, lista]) => linhaDe(marcaPequena(especie, lista.length), lista));
   const todas = [...porEspecie.values()].flat();
   if (grupo.rotuloTotal && todas.length) linhas.push(linhaDe(grupo.rotuloTotal, todas));
-  return { colunas: ['Espécie', 'n', ...grupo.atbs.map(([rotulo]) => rotulo)], linhas };
+  return { colunas: ['Espécie', op.primeiroIsolado ? 'Pacientes' : 'n', ...grupo.atbs.map(([rotulo]) => rotulo)], linhas };
 }
 
 /* Compatibilidade: a tabela original de enterobactérias, agora um caso particular. */
@@ -1181,9 +1229,10 @@ function melhorCulturaDaIRAS(caso, indice, janela, sensPorCultura) {
 
 /* Agrega o cruzamento no período: cobertura por sítio, divergências (agente do caso × cultura
    ligada) e ausências reais (IPCS/pneumonia sem cultura). Núcleo puro, testável. */
-function cruzarIRAScomCulturas(bancos, inicio, fim, janela, sensPorCultura) {
+function cruzarIRAScomCulturas(bancos, inicio, fim, janela, sensPorCultura, filtroCaso) {
   janela = janela == null ? JANELA_IRAS_CULTURA : janela;
-  const casos = ((bancos.iras || {}).casos || []).filter(k => !_indeterminado(k) && relPeriodo(k.DataInfeccao, inicio, fim));
+  const casos = ((bancos.iras || {}).casos || []).filter(k => !_indeterminado(k) && relPeriodo(k.DataInfeccao, inicio, fim)
+    && (!filtroCaso || filtroCaso(k)));
   const indice = indiceCulturasPorProntuario((bancos.culturas || {}).culturas || []);
   const porSitio = new Map();
   const divergencias = [], ausencias = [];
@@ -1245,8 +1294,14 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
     return { colunas: [cabecalho, ...colunas.map(c => c.rotulo), 'Total'], linhas };
   };
 
-  /* 1. Panorama das IRAS. */
-  const casos = ((bancos.iras || {}).casos || []).filter(k => !_indeterminado(k) && relPeriodo(k.DataInfeccao, inicio, fim));
+  /* 1. Panorama das IRAS: só as que valem (confirmadas/digitadas; antes da dupla assinatura, as
+     do sistema antigo) — o perfil de 2026 contava 641 IRAS, com 139 descartadas e 98 suspeitas
+     (auditoria de 08/12/2026). */
+  const casos = ((bancos.iras || {}).casos || []).filter(k => _casoValeReuniao(k) && relPeriodo(k.DataInfeccao, inicio, fim));
+  const idsCasosValidos = new Set(casos.map(k => String(k.ID_IRAS || '')).filter(Boolean));
+  const inicioAss = _inicioSegundaAssinatura();
+  const identidadeDe = typeof identidadePorNome === 'function' && ((bancos.pacientes || {}).pacientes || []).length
+    ? identidadePorNome(bancos.pacientes.pacientes) : null;
   const internacoes = ((bancos.pacientes || {}).internacoes || []);
   const panorama = tabelaCruzada(casos, k => k.DataInfeccao, k => k.Setor, 'Setor');
   const linhaInternacoes = ['Internações iniciadas', ...colunas.map(col =>
@@ -1265,9 +1320,12 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
     + `${comAgente.length} de ${casos.length} IRAS com agente identificado (${relPct(comAgente.length, casos.length)}) — `
     + 'o restante é de diagnóstico clínico, sem cultura positiva vinculada.';
 
-  /* 2. Agentes isolados nas IRAS (culturas classificadas como IRAS pela CCIH). */
+  /* 2. Agentes isolados nas IRAS (culturas classificadas como IRAS pela CCIH). Desde a dupla
+     assinatura, a cultura ligada a caso descartado ou ainda suspeito não entra (mesma regra da
+     Reunião); a classificada como IRAS sem caso ligado entra (histórico). */
   const culturasIRAS = ((bancos.culturas || {}).culturas || [])
-    .filter(c => String(c.AvaliacaoCCIH || '').startsWith('IRAS') && relPeriodo(c.DataColeta, inicio, fim));
+    .filter(c => String(c.AvaliacaoCCIH || '').startsWith('IRAS') && relPeriodo(c.DataColeta, inicio, fim)
+      && !(String(c.ID_IRAS || '').trim() && String(c.DataColeta || '').slice(0, 10) >= inicioAss && !idsCasosValidos.has(String(c.ID_IRAS))));
   const agentes = tabelaCruzada(culturasIRAS, c => c.DataColeta, c => c.Microrganismo, 'Agente', 20);
   const porGram = relContar(culturasIRAS, c => classificarGram(c.Microrganismo));
   const textoGram = culturasIRAS.length
@@ -1307,7 +1365,7 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
 
   /* Cruzamento IRAS × cultura: cobertura por sítio + conferência (divergências e ausências).
      Vem antes da resistência porque as culturas LIGADAS entram no antibiograma cumulativo. */
-  const cruz = cruzarIRAScomCulturas(bancos, inicio, fim, undefined, sensPorCultura);
+  const cruz = cruzarIRAScomCulturas(bancos, inicio, fim, undefined, sensPorCultura, _casoValeReuniao);
   const linhasCobertura = cruz.porSitio.sort((a, b) => b.casos - a.casos).map(s =>
     [s.sitio, s.casos, `${s.ligados} (${relPct(s.ligados, s.casos)})`,
       s.cobraAusencia ? 'coletada no hospital — ausência é falha' : 'externa esperada']);
@@ -1323,19 +1381,29 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
 
   /* 5. Antibiograma cumulativo por grupos: IRAS (marcadas na revisão ∪ ligadas pelo
      cruzamento, sem contar duas vezes) × todos os isolados (fora água/leite/não-cultura). */
+  /* Período, primeiro isolado por paciente e mínimo de 30: ver periodoDoAntibiograma. Swab de
+     vigilância (rastreio de colonização) e controles não entram — 146 swabs com antibiograma em
+     jun–nov/2026 puxavam a resistência para cima. */
+  const perATB = periodoDoAntibiograma(inicio, fim);
+  const noPerATB = c => !perATB.vazio && relPeriodo(c.DataColeta, perATB.inicio, perATB.fim);
   const todasComGerme = ((bancos.culturas || {}).culturas || [])
-    .filter(c => relPeriodo(c.DataColeta, inicio, fim) && String(c.Microrganismo || '').trim()
-      && !['Água', 'Leite', 'Não é cultura'].includes(String(c.AvaliacaoCCIH || '').trim()));
+    .filter(c => noPerATB(c) && String(c.Microrganismo || '').trim() && c.StatusRevisao !== 'descartada'
+      && !['Água', 'Leite', 'Não é cultura', 'Controle ambiental/alimentar'].includes(String(c.AvaliacaoCCIH || '').trim())
+      && !/swab|vigilancia|rastreio/.test(normalizarTexto(c.Material)));
   const porIdInfeccao = new Map();
   culturasIRAS.forEach(c => porIdInfeccao.set(c.ID_Cultura, c));
   cruz.culturasLigadas.forEach(c => porIdInfeccao.set(c.ID_Cultura, c));
   const culturasInfeccoes = [...porIdInfeccao.values()];
+  const culturasInfeccoesATB = culturasInfeccoes.filter(noPerATB);
+  const opATB = { primeiroIsolado: true, identidadeDe };
   const tabelasResIRAS = GRUPOS_ANTIBIOGRAMA
-    .map(g => ({ g, t: tabelaResistencia(culturasInfeccoes, sensPorCultura, g) }))
+    .map(g => ({ g, t: tabelaResistencia(culturasInfeccoesATB, sensPorCultura, g, opATB) }))
     .filter(x => x.t.linhas.length);
   const tabelasResTodas = GRUPOS_ANTIBIOGRAMA
-    .map(g => ({ g, t: tabelaResistencia(todasComGerme, sensPorCultura, g) }))
+    .map(g => ({ g, t: tabelaResistencia(todasComGerme, sensPorCultura, g, opATB) }))
     .filter(x => x.t.linhas.length);
+  const rotPerATB = perATB.vazio ? 'sem antibiograma no período'
+    : `${perATB.inicio.split('-').reverse().join('/')} a ${perATB.fim.split('-').reverse().join('/')}`;
   /* Cobertura de antibiograma — sem isso as células vazias parecem erro, quando são
      falta de antibiograma vinculado à cultura. */
   const infComATB = culturasInfeccoes.filter(c => (sensPorCultura.get(c.ID_Cultura) || []).length);
@@ -1344,16 +1412,19 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
       + `cruzamento), ${infComATB.length} (${relPct(infComATB.length, culturasInfeccoes.length)}) têm antibiograma `
       + 'vinculado — células vazias refletem essa cobertura, não sensibilidade desconhecida no laboratório.'
     : 'Nenhuma cultura vinculada às IRAS no período.';
-  const legendaCores = 'Célula = % de isolados resistentes (n = testados para o antibiótico). '
-    + 'Cores: verde <20%, laranja 20–49%, vermelho ≥50% de resistência. '
-    + 'Linhas com n<10 são exploratórias — amostra pequena.';
+  const legendaCores = `Período do antibiograma: ${rotPerATB} (o painel S/I/R só existe no banco desde jun/2026; `
+    + 'vai até o último mês completo). Primeiro isolado por paciente: cada paciente conta uma vez por espécie, '
+    + 'com a primeira cultura daquela espécie que tem antibiograma, de qualquer material (norma CLSI M39). '
+    + 'Swabs de vigilância ficam de fora. Célula = % de pacientes com isolado resistente (n = testados para o '
+    + 'antibiótico). Cores: verde <20%, laranja 20–49%, vermelho ≥50% de resistência. '
+    + `Espécie com menos de ${ANTIBIOGRAMA_MINIMO} pacientes sai marcada "⚠ n<${ANTIBIOGRAMA_MINIMO}": número pequeno, interpretar com cautela.`;
 
   const rotuloPeriodo = anoInicial === anoFinal ? String(anoInicial) : `${anoInicial}–${anoFinal}`;
   return {
     titulo: `Perfil microbiológico das IRAS — ${rotuloPeriodo}`,
     secoes: [
       { titulo: '1. Escopo e fontes', tipo: 'texto',
-        corpo: 'Consolidado a partir do banco da CCIH: casos de IRAS notificados (dupla assinatura), '
+        corpo: 'Consolidado a partir do banco da CCIH: casos de IRAS confirmados ou digitados (dupla assinatura), '
           + 'culturas do laboratório classificadas pela CCIH e antibiogramas importados. '
           + `Período: ${inicio.split('-').reverse().join('/')} a ${fim.split('-').reverse().join('/')}.` },
       { titulo: '2. Panorama das IRAS por setor', tipo: 'tabela', colunas: panorama.colunas, linhas: panorama.linhas },
@@ -1390,20 +1461,21 @@ function perfilMicrobiologico(bancos, anoInicial, anoFinal, porSemestre) {
         colunas: ['Microrganismo', 'Resistência', 'Setor', 'Amostras'], linhas: linhasMDR },
       ...(tabelasResIRAS.length
         ? tabelasResIRAS.map((x, i) => ({
-            titulo: `6${String.fromCharCode(97 + i)}. Antibiograma cumulativo das IRAS — ${x.g.chave}`,
+            titulo: `6${String.fromCharCode(97 + i)}. Antibiograma cumulativo das IRAS — ${x.g.chave} (${rotPerATB})`,
             tipo: 'tabela', colunas: x.t.colunas, linhas: x.t.linhas }))
         : [{ titulo: '6. Antibiograma cumulativo das IRAS', tipo: 'texto',
             corpo: 'Nenhum isolado dos grupos monitorados vinculado às IRAS no período.' }]),
       { titulo: 'Cobertura de antibiograma nas IRAS', tipo: 'texto', corpo: textoCoberturaIRAS },
       ...tabelasResTodas.map((x, i) => ({
-        titulo: `7${String.fromCharCode(97 + i)}. Resistência — todos os isolados — ${x.g.chave}`,
+        titulo: `7${String.fromCharCode(97 + i)}. Resistência — todos os isolados clínicos — ${x.g.chave} (${rotPerATB})`,
         tipo: 'tabela', colunas: x.t.colunas, linhas: x.t.linhas })),
       { titulo: 'Como ler as tabelas de resistência', tipo: 'texto', corpo: legendaCores },
       { titulo: '8. Considerações e limitações', tipo: 'texto',
         corpo: 'Grafias de microrganismos e antibióticos são unificadas pela auditoria de vocabulário e pelos '
-          + 'sinônimos registrados nas importações. O %R conta isolados (não pacientes): repetições do mesmo '
-          + 'paciente podem inflar espécies com poucas culturas. IRAS sem cultura vinculada entram no panorama, '
-          + 'mas não nas tabelas de agentes.' }
+          + 'sinônimos registrados nas importações. As tabelas de agentes contam amostras; as de resistência '
+          + 'contam o primeiro isolado por paciente. Entram só IRAS confirmadas ou digitadas (antes da dupla '
+          + 'assinatura, as do sistema antigo). IRAS sem cultura vinculada entram no panorama, mas não nas '
+          + 'tabelas de agentes.' }
     ],
     resumo: []
   };
@@ -2128,5 +2200,6 @@ if (typeof module !== 'undefined' && module.exports) {
     perfilMicrobiologico, cruzarIRAScomCulturas, culturasDaIRAS, melhorCulturaDaIRAS, indiceCulturasPorProntuario,
     sitioDaIRAS, materialCasaSitio, colunasDoPerfil, classificarGram, especieEnterobacteria,
     especieNaoFermentador, especieStaphAureus, especieEnterococo, GRUPOS_ANTIBIOGRAMA, tabelaResistencia,
-    tabelaResistenciaEnterobacterias, corDeResistencia, indiceSensibilidade, mecanismoDaCultura, JANELA_IRAS_CULTURA };
+    tabelaResistenciaEnterobacterias, corDeResistencia, indiceSensibilidade, mecanismoDaCultura, JANELA_IRAS_CULTURA,
+    periodoDoAntibiograma, primeiroIsoladoPorPaciente, ANTIBIOGRAMA_DESDE, ANTIBIOGRAMA_MINIMO };
 }

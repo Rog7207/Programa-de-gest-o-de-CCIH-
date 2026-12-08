@@ -177,6 +177,9 @@ async function importarArquivoAutomatico(arquivo) {
       resolverProntuarioPorNome(validos, bancoPac.pacientes || []);
       /* provisório AT- só para atendimento que o hospital conhece (07/12/2026) */
       const den = await lerBanco('denominadores').catch(() => ({}));
+      /* atendimento visto em outro hospital (2536) não entra — a pós-alta ligaria para ele (07/12/2026) */
+      const foraVistos = new Set((den.atendimentos_fora || []).map(x => normalizarProntuario(x.Atendimento)));
+      validos = validos.filter(r => !foraVistos.has(normalizarProntuario(r.Atendimento)));
       provisorioSoDoHospital(validos, atendimentosDoHospital(bancoPac.internacoes, den.passagem_setor));
       const antes = validos.length;
       validos = validos.filter(r => String(r.Prontuario || '').trim());
@@ -959,6 +962,11 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
             const antesFora = bDen.passagem_setor.length;
             bDen.passagem_setor = bDen.passagem_setor.filter(p => !atdFora.has(normalizarProntuario(p.Atendimento)));
             const passagensForaRetiradas = antesFora - bDen.passagem_setor.length;
+            bDen.atendimentos_fora = bDen.atendimentos_fora || [];
+            const jaFora = new Set(bDen.atendimentos_fora.map(x => normalizarProntuario(x.Atendimento)));
+            let novosFora = 0;
+            for (const a of atdFora) if (!jaFora.has(a)) { const l = leitura.linhas.find(x => normalizarProntuario(x.Atendimento) === a && categoriaDoSetor(x.Setor) === 'outro-estabelecimento');
+              bDen.atendimentos_fora.push({ Atendimento: a, SetorDeFora: l ? l.Setor : '', VistoEm: hojeISO() }); novosFora++; }
             const porChave = new Map(bDen.passagem_setor.map(p => [p.Atendimento + '|' + normalizarTexto(p.Setor) + '|' + p.EntradaSetor, p]));
             const gerar = proximoID(bDen.passagem_setor, 'ID_Passagem', 'PSS');
             let novos = 0, saidasAtualizadas = 0, leitosAtualizados = 0;
@@ -984,7 +992,7 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
                cobre saem, as abertas esquecidas fecham (reconciliarPassagens). */
             const rec = reconciliarPassagens(bDen.passagem_setor, bPac.internacoes || []);
             bDen.passagem_setor = rec.passagens;
-            const mudouPassagens = saidasAtualizadas + leitosAtualizados + passagensForaRetiradas + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
+            const mudouPassagens = saidasAtualizadas + leitosAtualizados + passagensForaRetiradas + novosFora + rec.cobertasPelo2536 + rec.fechadasPorPosterior + rec.fechadasPorAlta + rec.invalidas + rec.repetidas;
             /* altas e datas de internação inferidas pelas passagens (05/12/2026) */
             const ri = reconciliarInternacoes(bPac.internacoes || [], bDen.passagem_setor, { hoje: hojeISO(), cirurgias: ((await lerBanco('cirurgias').catch(() => ({}))).cirurgias) || [] });
             bPac.internacoes = ri.internacoes;
@@ -1860,7 +1868,8 @@ async function renderPasso3() {
     /* Sempre com o cadastro em mãos: além de cirurgias/dispositivos, a correção de
        prontuário-que-é-atendimento vale para qualquer tipo com prontuário. */
     imp.bancoPacientes = await lerBanco('pacientes');
-    imp.passagensHospital = ((await lerBanco('denominadores').catch(() => ({}))).passagem_setor) || [];
+    { const den = await lerBanco('denominadores').catch(() => ({})); imp.passagensHospital = den.passagem_setor || [];
+      imp.atendimentosFora = new Set((den.atendimentos_fora || []).map(x => normalizarProntuario(x.Atendimento))); }
   } catch (e) {
     imp.area.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco de destino: ' + e.message));
     return;
@@ -1997,6 +2006,7 @@ function aplicarDecisoes(linhasComErro) {
     imp.identificadasProvisorias = 0;
     /* provisório AT- só para atendimento que o hospital conhece (07/12/2026); as passagens vêm
        lidas junto com o cadastro, na etapa da validação */
+    if (imp.atendimentosFora && imp.atendimentosFora.size) registrosFinais = registrosFinais.filter(r => !imp.atendimentosFora.has(normalizarProntuario(r.Atendimento)));
     imp.identificadasProvisorias = provisorioSoDoHospital(registrosFinais, atendimentosDoHospital((imp.bancoPacientes || {}).internacoes, imp.passagensHospital || [])).criados;
     registrosFinais = registrosFinais.filter(r => {
       if (!String(r.Prontuario || '').trim()) { imp.excluidasSemIdentificacao++; return false; }

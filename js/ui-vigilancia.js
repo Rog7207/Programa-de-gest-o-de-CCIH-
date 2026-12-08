@@ -52,6 +52,13 @@ async function montarVigilancia(conteudo) {
       lerBanco('cirurgias'), lerBanco('pacientes'), lerModeloVigilancia()
     ]);
   } catch (e) { conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message)); return; }
+  /* Cirurgia de atendimento visto em OUTRO hospital (2536) não aparece na pós-alta: a enfermeira
+     ligaria como se o paciente tivesse sido operado aqui (07/12/2026). Só a tela filtra — as
+     gravações sempre relêem o banco. */
+  try {
+    const fora = new Set(((await lerBanco('denominadores')).atendimentos_fora || []).map(x => normalizarProntuario(x.Atendimento)));
+    if (fora.size) banco.cirurgias = banco.cirurgias.filter(c => !fora.has(normalizarProntuario(c.Atendimento)));
+  } catch (e) { /* sem denominadores: segue */ }
 
   const hoje = hojeISO();
 

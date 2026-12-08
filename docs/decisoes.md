@@ -438,5 +438,12 @@ Auditoria dos relatórios microbiológicos contra o banco real. Decisões dele:
   carbapenêmicos" são "Resistente a carbapenêmicos". No relatório Anvisa, "ERC" não contava como
   resistência a carbapenêmico; agora conta, e caso sem cultura-agente vinculada usa a melhor cultura do
   cruzamento IRAS × cultura.
+- **Todo caso digitado conta**, mesmo sem a segunda assinatura registrada no app (45 casos de jul–nov
+  marcados "Já digitei" ou conciliados pelo 1186 ficavam fora da Reunião, do relatório Anvisa e do
+  perfil). **Menos a repetição**: a mesma infecção registrada duas vezes no Tasy (mesmo paciente, mesmo
+  grupo de topografia, datas a até 14 dias) conta uma vez (`casosQueValem`); as culturas do caso
+  repetido continuam valendo. Na importação do 1186, uma segunda ficha do mesmo episódio sem par no app
+  junta-se à suspeita criada pela primeira, em vez de abrir outra. Confirmado sem segunda assinatura
+  continua fora.
 - Pendente: o relatório "IRAS do período" ainda soma suspeitas e descartadas na densidade (tarefa à
   parte); conferência das contagens mensais com o relatório do laboratório.

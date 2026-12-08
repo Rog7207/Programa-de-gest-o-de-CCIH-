@@ -1135,7 +1135,10 @@ async function telaRegistroIH(arquivo, leitura) {
     const porPront = new Map();
     for (const c of casos) { const k = normalizarProntuario(c.Prontuario); if (!porPront.has(k)) porPront.set(k, []); porPront.get(k).push(c); }
     const gerar = proximoID(casos, 'ID_IRAS', 'IRA');
-    const r = { digitados: 0, jaDigitados: 0, reabertos: 0, semPar: [], criados: 0, fichasPorID: 0 };
+    const r = { digitados: 0, jaDigitados: 0, reabertos: 0, semPar: [], criados: 0, fichasPorID: 0, repetidosTasy: 0 };
+    /* suspeitas criadas NESTA importação: outra ficha do mesmo episódio (o Tasy às vezes tem a mesma
+       infecção registrada duas vezes) cai nela em vez de criar outra (08/12/2026) */
+    const criadosAgora = new Set();
     const hoje = hojeISO();
     for (const o of leitura.linhas) {
       const pront = prontDoAtd.get(normalizarProntuario(o.Atendimento)) || ('AT-' + o.Atendimento);
@@ -1149,6 +1152,11 @@ async function telaRegistroIH(arquivo, leitura) {
          digitados estavam lá com 4–35 dias de diferença). Se o paciente tem UM só caso a até 45
          dias, é ele; com mais de um, não arrisca — vira suspeita para a CCIH decidir. */
       if (!perto) { const janela = comData.filter(c => dias(c.DataInfeccao, o.DataInfeccao) <= 45); if (janela.length === 1) perto = janela[0]; }
+      if (perto && criadosAgora.has(perto)) {
+        r.repetidosTasy++;
+        if (gravar && o.Ficha) perto.CriterioDiagnostico += ` · ficha repetida no Tasy: ${o.Ficha}`;
+        continue;
+      }
       if (perto) {
         const st = normalizarTexto(perto.StatusInvestigacao);
         /* Caso que JÁ carrega esta ficha foi conciliado numa importação anterior: a decisão da
@@ -1168,9 +1176,14 @@ async function telaRegistroIH(arquivo, leitura) {
       r.semPar.push(o);
       if (campoCriar.checked) {
         r.criados++;
-        if (gravar) casos.push({ ID_IRAS: gerar(), Prontuario: pront, DataInfeccao: o.DataInfeccao, Topografia: '', Setor: o.Setor || '',
+        const novo = { ID_IRAS: gravar ? gerar() : '', Prontuario: pront, DataInfeccao: o.DataInfeccao, Topografia: '', Setor: o.Setor || '',
           CriterioDiagnostico: `Registrado no Tasy pela CCIH (ficha ${o.Ficha}) sem par no aplicativo — topografia a preencher`,
-          StatusInvestigacao: 'em investigação', ID_Tasy: o.Ficha, NotificadoANVISA: '', CriadoPor: app.usuario, CriadoEm: agoraCurto() });
+          StatusInvestigacao: 'em investigação', ID_Tasy: o.Ficha, NotificadoANVISA: '', CriadoPor: app.usuario, CriadoEm: agoraCurto() };
+        if (gravar) casos.push(novo);
+        criadosAgora.add(novo);
+        const kp = normalizarProntuario(pront);
+        if (!porPront.has(kp)) porPront.set(kp, []);
+        porPront.get(kp).push(novo);
       }
     }
     return r;
@@ -1181,6 +1194,7 @@ async function telaRegistroIH(arquivo, leitura) {
       const r = conciliar(JSON.parse(JSON.stringify(bIras.casos || [])), bPac.internacoes || [], bPac.pacientes || [], false);
       previa.textContent = `Prévia: ${fmtInt(r.digitados)} caso(s) do app passam a "digitado" (${fmtInt(r.reabertos)} estavam descartados e são reabertos); `
         + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.semPar.length)} registro(s) do Tasy sem par no app`
+        + (r.repetidosTasy ? ` (${fmtInt(r.repetidosTasy)} outra(s) ficha(s) repetida(s) no Tasy juntam-se à mesma suspeita)` : '')
         + (campoCriar.checked ? ` — entram como suspeitas, para confirmar a topografia na aba Infecções.` : ' — ficam só na lista abaixo.');
       listaSemPar.replaceChildren(r.semPar.length ? el('details', {}, el('summary', {}, `${fmtInt(r.semPar.length)} registro(s) do Tasy sem par no aplicativo`),
         el('table', { class: 'tabela' }, el('thead', {}, el('tr', {}, ['Atendimento', 'Ficha', 'Data', 'Registro', 'Setor de origem'].map(t => el('th', {}, t)))),
@@ -1212,7 +1226,8 @@ async function telaRegistroIH(arquivo, leitura) {
           await arquivarOriginal(arquivo, 'registro_ih_1186', 'registro_ih', r.digitados + r.criados);
           imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('h2', {}, 'Importado'),
             el('p', {}, `${fmtInt(r.digitados)} caso(s) marcado(s) como digitado(s) (${fmtInt(r.reabertos)} reaberto(s) do descarte); ${fmtInt(r.fichasPorID)} ficha(s) do Tasy guardada(s); `
-              + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.criados)} suspeita(s) criada(s) a partir de registros sem par.`),
+              + `${fmtInt(r.jaDigitados)} já eram digitados; ${fmtInt(r.criados)} suspeita(s) criada(s) a partir de registros sem par`
+              + (r.repetidosTasy ? `; ${fmtInt(r.repetidosTasy)} ficha(s) repetida(s) no Tasy juntaram-se à mesma suspeita.` : '.')),
             el('p', { class: 'texto-suave' }, 'Confira na aba Infecções as suspeitas "Registrado no Tasy pela CCIH (ficha …)": confirme a topografia ou descarte se foi digitação indevida.')));
         } catch (e) { imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message)); }
       } }, 'Conciliar com o Tasy'),

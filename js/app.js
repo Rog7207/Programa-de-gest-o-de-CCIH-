@@ -464,7 +464,8 @@ async function montarPainel(conteudo) {
     const n = { iras: 0, admissao: 0, outra: 0 };
     for (const c of s.Culturas || []) {
       const a = avaliacaoPorCultura.get(c.ID_Cultura) || '';
-      if (a === 'iras' || a === 'bacteremiasecundaria') n.iras++;
+      /* "IRAS" e as variantes com a topografia ("IRAS — IPCS com confirmação laboratorial") */
+      if (a.startsWith('iras') || a === 'bacteremiasecundaria') n.iras++;
       else if (a === 'presentenaadmissao') n.admissao++;
       else n.outra++;
     }

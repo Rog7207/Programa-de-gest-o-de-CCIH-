@@ -1,7 +1,7 @@
 /* Casca do aplicativo: conexão à pasta de dados, navegação e abas simples. */
 
 const ABAS = [
-  { id: 'painel', rotulo: 'Painel', ativa: true },
+  { id: 'painel', rotulo: 'Painel de controle', ativa: true },
   { id: 'pacientes', rotulo: 'Pacientes', ativa: true },
   { id: 'pendencias', rotulo: 'Pendências', ativa: true },
   { id: 'culturas', rotulo: 'Culturas', ativa: true },
@@ -377,7 +377,7 @@ function renderizarAba(abaId) {
   conteudo.append(aguarde);
   const aoTerminar = promessa => Promise.resolve(promessa).catch(() => {}).finally(() => aguarde.remove());
   if (abaId === 'importar') aoTerminar(montarImportar(conteudo));
-  else if (abaId === 'painel') aoTerminar(montarPainel(conteudo));
+  else if (abaId === 'painel') aoTerminar(montarPainelNovo(conteudo));
   else if (abaId === 'pacientes') aoTerminar(montarPacientes(conteudo));
   else if (abaId === 'culturas') aoTerminar(montarCulturas(conteudo));
   else if (abaId === 'antibioticos') aoTerminar(montarAntibioticosNovo(conteudo));
@@ -420,8 +420,10 @@ function contarPor(linhas, campo, limite) {
   return Object.entries(contagem).sort((a, b) => b[1] - a[1]).slice(0, limite || 8);
 }
 
-async function montarPainel(conteudo) {
-  conteudo.append(el('h1', {}, 'Painel'));
+/* Painel anterior: desde 09/12/2026 vive em "Mais detalhes" do Painel novo (ui-painel.js),
+   que o chama com opcoes.embutido (sem o título). */
+async function montarPainel(conteudo, opcoes) {
+  if (!(opcoes && opcoes.embutido)) conteudo.append(el('h1', {}, 'Painel'));
   let culturas, antibioticos, pacientes, cirurgias, iras;
   try {
     [culturas, antibioticos, pacientes, cirurgias, iras] = await Promise.all(

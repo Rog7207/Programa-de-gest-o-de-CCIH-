@@ -460,3 +460,22 @@ Para entender o resto com dados reais, a avaliação de antibiótico (aba Antibi
 "Onde está o paciente?": setor conferido (pré-preenchido pelas passagens quando há) ou "Não está
 internado". Grava SetorRelatorio, SetorConferido e NaoInternado em antibioticos.avaliacoes, para
 comparar depois com o que os relatórios dizem.
+
+## Painel de controle (09/12/2026)
+
+O Painel virou "Painel de controle": panorama para quem já sabe o trabalho. Em cima, quatro cartões
+com prazo — suspeita de surto (investigar no mesmo dia), multirresistente sem decisão de isolamento
+(48 h desde que a cultura entrou), alerta de antibiótico sem avaliação (48 h desde que surgiu) e
+doença de notificação imediata (24 h; só entra o que a análise da IA julgar provável — a busca por
+termos dá muitos falsos positivos, e a análise ainda será construída). Embaixo, o mapa do hospital
+por zonas (cuidados críticos, materno-infantil, cirúrgico, enfermarias, portas de entrada, apoio),
+com internados agora, isolados, multirresistente, IRAS confirmadas e suspeitas por setor — tudo na
+janela de 30 dias — e a lista de pacientes ao clicar no setor. O painel anterior continua em
+"Mais detalhes".
+Cores do setor (decisão dele): VERMELHO só para problema de verdade — suspeita de surto sem
+investigação; bactéria sem antibiótico (material estéril ou cultura classificada como infecção) ou
+sem cobertura (todos os antibióticos em uso testados e resistentes; antibiótico não testado deixa a
+cobertura "não verificável"); multirresistente em paciente internado sem isolamento. Isolamento não
+pinta o setor (a Unidade 12 é o setor de isolamento). ÂMBAR: 2 ou mais IRAS em 30 dias, alerta de
+antibiótico fora do prazo. A regra de cobertura fica pausada quando não há carga de prescrições de
+hoje ou de ontem.

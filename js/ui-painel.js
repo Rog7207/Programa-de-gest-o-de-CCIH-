@@ -3,7 +3,9 @@
    equipe, gráficos) continua inteiro em "Mais detalhes", montado só quando aberto. */
 
 async function montarPainelNovo(conteudo) {
-  const nomes = ['culturas', 'pacientes', 'denominadores', 'isolamentos', 'iras', 'antibioticos', 'surtos', 'evolucoes', 'sinan', 'cargas'];
+  /* evoluções (o banco mais pesado no Excel) ficam para depois de a tela aparecer: só servem ao
+     cartão de notificação, que é redesenhado quando a leitura termina */
+  const nomes = ['culturas', 'pacientes', 'denominadores', 'isolamentos', 'iras', 'antibioticos', 'surtos', 'sinan', 'cargas'];
   const B = {};
   try {
     const lidos = await Promise.all(nomes.map(n => lerBanco(n).catch(() => ({}))));
@@ -47,34 +49,33 @@ async function montarPainelNovo(conteudo) {
   }), PAINEL_PRAZOS.atb.horas, agora);
   const atbPorTipo = cAtb.itens.reduce((o, i) => (o[i.tipo] = (o[i.tipo] || 0) + 1, o), {});
 
-  /* ---- 4. Notificação imediata (internados, sem decisão, não notificado no SINAN) ---- */
-  let cNotif = resumoCartao([], PAINEL_PRAZOS.notificacao.horas, agora);
-  let agravosNotif = [];
-  let notifAguardando = 0;
-  try {
-    const casosNotif = (B.sinan.casos || []);
-    const idx = indexarCasosNotif(casosNotif);
-    const internacoesPorPront = new Map();
-    for (const i of (B.pacientes.internacoes || [])) { const p = normalizarProntuario(i.Prontuario); if (!internacoesPorPront.has(p)) internacoesPorPront.set(p, []); internacoesPorPront.get(p).push(i); }
-    const notifPorPront = new Map();
-    for (const n of (B.sinan.notificacoes || [])) { const p = normalizarProntuario(n.Prontuario); if (!p) continue; if (!notifPorPront.has(p)) notifPorPront.set(p, []); notifPorPront.get(p).push(n); }
-    const achados = detectarNotificaveis({ culturas, evolucoes: (B.evolucoes.evolucoes || []) })
-      .filter(a => a.prazo === 'imediata' && internadoAgoraDe(mapaInt, a.prontuario, '', idf))
-      .filter(a => {
-        const ints = internacoesPorPront.get(a.prontuario) || [];
-        const caso = idx.get(chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, ints, hoje)));
-        const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
-        return (!st || st === 'suspeita') && !episodioJaNotificado(a, ints, notifPorPront.get(a.prontuario) || [], hoje);
-      });
-    agravosNotif = [...new Set(achados.map(a => a.agravo))];
-    /* Só entra no cartão o que a análise da IA julgou provável (decisão de 09/12/2026: a busca
-       por termos dá muito falso positivo). Enquanto a análise não existe, os sinais ficam
-       contados à parte, "aguardando a análise". */
-    const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
-    notifAguardando = achados.length - analisados.length;
-    cNotif = resumoCartao(analisados.map(a => ({ inicio: String(a.data || '').slice(0, 10), setor: (internadoAgoraDe(mapaInt, a.prontuario, '', idf) || {}).setor || '', internado: true })),
-      PAINEL_PRAZOS.notificacao.horas, agora);
-  } catch (e) { /* sem o módulo de notificáveis: cartão vazio */ }
+  /* ---- 4. Notificação imediata (internados, sem decisão, não notificado no SINAN) ----
+     Só entra no cartão o que a análise da IA julgou provável (decisão de 09/12/2026: a busca por
+     termos dá muito falso positivo); os demais sinais ficam contados à parte. */
+  const calcularNotificacao = evolucoes => {
+    let c = resumoCartao([], PAINEL_PRAZOS.notificacao.horas, agora), agravos = [], aguardando = 0;
+    try {
+      const idx = indexarCasosNotif(B.sinan.casos || []);
+      const internacoesPorPront = new Map();
+      for (const i of (B.pacientes.internacoes || [])) { const p = normalizarProntuario(i.Prontuario); if (!internacoesPorPront.has(p)) internacoesPorPront.set(p, []); internacoesPorPront.get(p).push(i); }
+      const notifPorPront = new Map();
+      for (const n of (B.sinan.notificacoes || [])) { const p = normalizarProntuario(n.Prontuario); if (!p) continue; if (!notifPorPront.has(p)) notifPorPront.set(p, []); notifPorPront.get(p).push(n); }
+      const achados = detectarNotificaveis({ culturas, evolucoes: evolucoes || [] })
+        .filter(a => a.prazo === 'imediata' && internadoAgoraDe(mapaInt, a.prontuario, '', idf))
+        .filter(a => {
+          const ints = internacoesPorPront.get(a.prontuario) || [];
+          const caso = idx.get(chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, ints, hoje)));
+          const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
+          return (!st || st === 'suspeita') && !episodioJaNotificado(a, ints, notifPorPront.get(a.prontuario) || [], hoje);
+        });
+      const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
+      agravos = [...new Set(analisados.map(a => a.agravo))];
+      aguardando = achados.length - analisados.length;
+      c = resumoCartao(analisados.map(a => ({ inicio: String(a.data || '').slice(0, 10), setor: (internadoAgoraDe(mapaInt, a.prontuario, '', idf) || {}).setor || '', internado: true })),
+        PAINEL_PRAZOS.notificacao.horas, agora);
+    } catch (e) { /* sem o módulo de notificáveis: cartão vazio */ }
+    return { c, agravos, aguardando };
+  };
 
   /* ---- cabeçalho: de quando são os dados ---- */
   let linhaDados = null;
@@ -101,6 +102,11 @@ async function montarPainelNovo(conteudo) {
       el('span', { class: 'pn-acao' }, cls));
   };
 
+  const cartaoNotificacao = (n, lendo) => cartao('Ir para Notificáveis', 'Notificação imediata', PAINEL_PRAZOS.notificacao.rotulo, n.c,
+    r => r.vencidos ? `caso(s) provável(is) sem notificação, fora do prazo` : `caso(s) provável(is) para notificar`,
+    () => n.agravos.slice(0, 3).join(', ') + '.',
+    () => navegar('notificaveis'),
+    lendo ? 'Lendo as evoluções…' : n.aguardando ? `${fmtInt(n.aguardando)} sinal(is) da busca por termos aguardam a análise da IA antes de entrar aqui.` : '');
   const cartoes = el('section', { class: 'pn-cartoes' },
     cartao('Abrir a aba Surtos', 'Surtos', PAINEL_PRAZOS.surto.rotulo, cSurto,
       r => r.vencidos ? `suspeita(s) sem investigação aberta, fora do prazo` : `suspeita(s) nova(s) hoje para investigar`,
@@ -117,11 +123,7 @@ async function montarPainelNovo(conteudo) {
         atbPorTipo.duracao ? `${atbPorTipo.duracao} curso(s) com 10 dias ou mais` : ''].filter(Boolean).join(' · ')
         + `. ${fmtInt(r.internados)} são de pacientes internados agora.`,
       () => navegar('antibioticos')),
-    cartao('Ir para Notificáveis', 'Notificação imediata', PAINEL_PRAZOS.notificacao.rotulo, cNotif,
-      r => r.vencidos ? `caso(s) provável(is) sem notificação, fora do prazo` : `caso(s) provável(is) para notificar`,
-      () => agravosNotif.slice(0, 3).join(', ') + '.',
-      () => navegar('notificaveis'),
-      notifAguardando ? `${fmtInt(notifAguardando)} sinal(is) da busca por termos aguardam a análise da IA antes de entrar aqui.` : ''));
+    cartaoNotificacao(calcularNotificacao([]), true));
 
   /* ---- mapa ---- */
   const isoladosPorPront = new Map((B.isolamentos.precaucoes || []).filter(p => !String(p.DataFim || '').trim())
@@ -224,6 +226,13 @@ async function montarPainelNovo(conteudo) {
     maisDetalhes.append(area);
     montarPainel(area, { embutido: true });
   });
+
+  /* cartão de notificação completo quando as evoluções chegarem */
+  lerBanco('evolucoes').then(ev => {
+    const novo = cartaoNotificacao(calcularNotificacao(ev.evolucoes || []), false);
+    const velho = cartoes.lastElementChild;
+    if (velho && velho.parentNode) velho.replaceWith(novo);
+  }).catch(() => {});
 
   conteudo.append(el('div', { class: 'pn' },
     el('div', { class: 'pn-topo' }, el('h1', {}, 'Painel de controle'), linhaDados),

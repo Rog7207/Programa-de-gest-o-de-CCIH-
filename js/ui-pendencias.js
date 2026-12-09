@@ -99,7 +99,8 @@ async function montarPendencias(conteudo) {
        marcado é gravado. */
     const forms = [];
     const formCultura = c => { const f = formularioClassificacaoCultura(c.amostras, { permitirVazio: true }); forms.push({ tipo: 'cultura', f, rotulo: c.rotulo }); return f.no; };
-    const formAtb = a => { const f = formularioAvaliacaoAntibiotico(a.curso, { permitirVazio: true, hoje }); forms.push({ tipo: 'atb', f, rotulo: a.rotulo }); return f.no; };
+    const formAtb = a => { const f = formularioAvaliacaoAntibiotico(a.curso, { permitirVazio: true, hoje,
+      setorAgora: p.internado && p.setor ? p.setor + (p.leito ? ', leito ' + p.leito : '') : '' }); forms.push({ tipo: 'atb', f, rotulo: a.rotulo }); return f.no; };
     const msg = el('p', { class: 'aviso-erro-texto' });
     async function salvarDecisoes(irParaProximo) {
       const marcados = forms.filter(x => x.f.temDecisao());

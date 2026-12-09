@@ -4785,6 +4785,9 @@ function cursosDeAntibiotico(prescricoes, hoje) {
       const emenda = !diaUm && atual && diasDesde(atual.fim, inicio) !== null && diasDesde(atual.fim, inicio) <= 1;
       if (emenda) {
         if (fim > atual.fim) atual.fim = fim;
+        /* setor: o mais recente informado — a 1ª linha costuma ser a solicitação (2362), que não
+           tem setor; a prescrição diária (2365) traz (09/12/2026: 15 cursos ficavam "sem setor") */
+        if (String(p.Setor || '').trim()) atual.Setor = p.Setor;
         atual.ultima = p;
         atual.ids.push(p.ID_Prescricao);
       } else {

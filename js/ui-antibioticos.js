@@ -23,6 +23,18 @@ async function montarAntibioticosNovo(conteudo) {
 
   const hoje = hojeISO();
   const prescricoes = banco.prescricoes || [];
+  /* Setor de AGORA pela passagem aberta (foto/2536): sugestão do "Onde está o paciente?" no
+     formulário — o relatório de antibióticos muitas vezes não traz o setor (09/12/2026). */
+  let setorAgoraPorChave = new Map();
+  try {
+    const den = await lerBanco('denominadores');
+    for (const i of internadosAgora({ pacientes: bancoPacientes, denominadores: den })) {
+      const rot = String(i.SetorAtual || '').trim() + (String(i.Leito || '').trim() ? ', leito ' + String(i.Leito).trim() : '');
+      for (const k of [normalizarProntuario(i.Prontuario), normalizarProntuario(i.Atendimento)]) if (k && !setorAgoraPorChave.has(k)) setorAgoraPorChave.set(k, rot);
+    }
+  } catch (e) { /* sem passagens: o formulário fica só com o setor do relatório */ }
+  const setorAgoraDe = curso => setorAgoraPorChave.get(normalizarProntuario(curso.Prontuario))
+    || setorAgoraPorChave.get(normalizarProntuario((curso.ultima || {}).Atendimento)) || '';
   /* As avaliações feitas na visita da UTI valem aqui também: as novas já entram copiadas
      pela importação; as antigas (de antes da integração) são somadas na leitura. */
   const avaliacoes = (banco.avaliacoes || []).concat(
@@ -184,7 +196,7 @@ async function montarAntibioticosNovo(conteudo) {
           `${s.Antibiotico}: ${s.Resultado}`)));
 
     /* Formulário compartilhado (ui-formularios.js): o mesmo da tela de pendências por paciente. */
-    const form = formularioAvaliacaoAntibiotico(curso, { hoje });
+    const form = formularioAvaliacaoAntibiotico(curso, { hoje, setorAgora: setorAgoraDe(curso) });
     const msg = el('p', { class: 'aviso-erro-texto' });
 
     const cartao = el('div', { class: 'cartao cartao-detalhe' },

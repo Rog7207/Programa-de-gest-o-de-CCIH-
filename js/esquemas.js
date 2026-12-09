@@ -54,7 +54,10 @@ const ESQUEMAS = {
          (o DOT usa ela quando existe); DiasSolicitados × DiasLiberados + DataFimCCIH
          registram a intervenção da CCIH sobre o curso. */
       prescricoes: ['ID_Prescricao', 'Prontuario', 'Atendimento', 'IDOrigem', 'Antibiotico', 'Dose', 'Via', 'Frequencia', 'DataInicio', 'DataFim', 'DataSuspensao', 'SuspensoPor', 'DiasSolicitados', 'DiasLiberados', 'DataFimCCIH', 'DiaTerapia', 'Setor', 'Indicacao', 'UltimaEvolucao', 'Restrito', 'ParecerInfecto', 'CriadoPor', 'CriadoEm'],
-      avaliacoes: ['ID_Prescricao', 'Prontuario', 'Antibiotico', 'Indicacao', 'Topografia', 'OrigemInfeccao', 'Avaliacao', 'Recomendacao', 'ParecerTexto', 'Avaliador', 'DataDados', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao'],
+      /* SetorRelatorio/SetorConferido/NaoInternado (09/12/2026): onde o paciente está de verdade,
+         anotado na avaliação — para entender os cursos que chegam sem setor ou depois da alta. */
+      avaliacoes: ['ID_Prescricao', 'Prontuario', 'Antibiotico', 'Indicacao', 'Topografia', 'OrigemInfeccao', 'Avaliacao', 'Recomendacao', 'ParecerTexto', 'Avaliador', 'DataDados', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao',
+        'SetorRelatorio', 'SetorConferido', 'NaoInternado'],
       /* Decisões empíricas registradas pelos médicos assistentes no miniapp: o que foi
          perguntado (Respostas), o que o protocolo sugeriu e o que foi de fato prescrito.
          É a matéria-prima do cruzamento futuro entre conduta e desfecho microbiológico. */

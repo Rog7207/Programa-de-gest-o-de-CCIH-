@@ -6865,6 +6865,14 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       verificar('outra pessoa avaliando o mesmo curso no mesmo dia é um registro novo (segunda opinião)', banco.avaliacoes.length === 2);
       await forms.salvarAvaliacaoAntibiotico(curso, 'Correto', 'Manter', '', '2026-11-17');
       verificar('a reavaliação de 7 dias depois é um registro novo', banco.avaliacoes.length === 3 && gravacoes === 4);
+      /* "Onde está o paciente?" (09/12/2026): setor do relatório × conferido, e "não internado" */
+      const semSetor = { ...curso, Setor: '', Prontuario: '200' };
+      await forms.salvarAvaliacaoAntibiotico(semSetor, 'Correto', 'Manter', '', '2026-11-17', { setorRelatorio: '', setor: 'Unidade 12, leito 365', naoInternado: false });
+      await forms.salvarAvaliacaoAntibiotico({ ...curso, Prontuario: '300' }, 'Correto', 'Suspender', '', '2026-11-17', { setorRelatorio: 'CTI', setor: 'CTI', naoInternado: true });
+      const a200 = banco.avaliacoes.find(a => a.Prontuario === '200'), a300 = banco.avaliacoes.find(a => a.Prontuario === '300');
+      verificar('a conferência grava o setor do relatório, o setor conferido e "não internado" (que zera o setor)',
+        a200.SetorRelatorio === '' && a200.SetorConferido === 'Unidade 12, leito 365' && a200.NaoInternado === ''
+        && a300.SetorRelatorio === 'CTI' && a300.SetorConferido === '' && a300.NaoInternado === 'S', JSON.stringify([a200, a300]));
 
       /* ISC pela classificação da cultura (11/11/2026): o caso nasce ligado à cirurgia escolhida. */
       const bancos = {
@@ -7924,6 +7932,16 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const ids = rel.casosQueValem(casos).map(k => k.ID_IRAS).join();
     verificar('digitado sem assinatura conta; a mesma PAV registrada 2× no Tasy conta 1×; outra PAV 7 semanas depois conta; confirmado sem assinatura e descartado fora',
       ids === 'A,C,E', ids);
+  }
+
+  console.log('\n== 133. Curso de antibiótico guarda o setor mais recente informado (09/12/2026) ==');
+  {
+    const cursos = imp.cursosDeAntibiotico([
+      { ID_Prescricao: 'S1', Prontuario: '9', Antibiotico: 'Meropenem', DataInicio: '2026-12-01', DataFim: '2026-12-02', Setor: '' },
+      { ID_Prescricao: 'D1', Prontuario: '9', Antibiotico: 'Meropenem', DataInicio: '2026-12-02', DataFim: '2026-12-03', Setor: 'Unidade 12 - Sao Lucas' },
+      { ID_Prescricao: 'D2', Prontuario: '9', Antibiotico: 'Meropenem', DataInicio: '2026-12-03', DataFim: '2026-12-04', Setor: '' }], '2026-12-04');
+    verificar('solicitação sem setor seguida de prescrição diária com setor: o curso fica com o setor (e não o perde depois)',
+      cursos.length === 1 && cursos[0].Setor === 'Unidade 12 - Sao Lucas', JSON.stringify(cursos.map(c => c.Setor)));
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

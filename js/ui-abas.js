@@ -34,7 +34,12 @@ function aoPararDeDigitar(fn, ms) {
   let alarme = null;
   return () => { clearTimeout(alarme); alarme = setTimeout(fn, ms || 250); };
 }
-function hojeISO() { return new Date().toISOString().slice(0, 10); }
+/* Dia do CALENDÁRIO LOCAL (08/12/2026): toISOString é UTC — depois das 21h o app já contava o
+   dia seguinte (Painel, "primeiro acesso do dia" do Início, datas de decisão). */
+function hojeISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 function proximoIDLista(lista, campo, prefixo) {
   return proximoID(lista, campo, prefixo)();

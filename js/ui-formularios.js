@@ -168,9 +168,26 @@ async function salvarAvaliacaoCultura(culturas, avaliacao, topografia, dispositi
 
 /* ---- Antibiótico ---- */
 
-/* curso: item de cursosDeAntibiotico. opcoes.permitirVazio como na cultura; opcoes.hoje. */
+/* curso: item de cursosDeAntibiotico. opcoes.permitirVazio como na cultura; opcoes.hoje;
+   opcoes.setorAgora: setor da passagem aberta (internadosAgora), quando o chamador sabe. */
 function formularioAvaliacaoAntibiotico(curso, opcoes) {
   opcoes = opcoes || {};
+  /* "Onde está o paciente?" (09/12/2026): conferência feita na própria avaliação, para
+     entender os cursos sem setor no relatório (paciente não alocado? já saiu?). */
+  const setorRelatorio = String(curso.Setor || '').trim();
+  const sugestao = String(opcoes.setorAgora || '').trim() || setorRelatorio;
+  const campoSetor = el('input', { type: 'text', value: sugestao, placeholder: 'setor e leito onde o paciente está', style: 'min-width:240px' });
+  const caixaNaoInternado = el('input', { type: 'checkbox' });
+  const rotuloSetor = el('label', {}, 'Setor: ', campoSetor);
+  caixaNaoInternado.addEventListener('change', () => { rotuloSetor.style.display = caixaNaoInternado.checked ? 'none' : ''; });
+  const avisoSetor = !setorRelatorio
+    ? el('div', { class: 'texto-suave', style: 'color:#9a5b00' }, opcoes.setorAgora
+      ? `O relatório de antibióticos não trouxe o setor. Pelas passagens, o paciente está em ${opcoes.setorAgora} — confirme.`
+      : 'O relatório de antibióticos não trouxe o setor. Anote onde o paciente está, ou marque "Não está internado".')
+    : null;
+  const blocoLocal = el('div', { class: 'linha-campos', style: 'align-items:center' },
+    el('span', { style: 'font-weight:600' }, 'Onde está o paciente?'), rotuloSetor,
+    el('label', {}, caixaNaoInternado, ' Não está internado'));
   const selAval = el('select', {},
     opcoes.permitirVazio ? el('option', { value: '' }, '— sem decisão —') : null,
     AVALIACOES_ATB.map(o => el('option', { value: o }, o)));
@@ -178,15 +195,16 @@ function formularioAvaliacaoAntibiotico(curso, opcoes) {
   const campoParecer = el('textarea', { rows: 2, style: 'width:100%', placeholder: 'parecer (opcional)' });
   const no = el('div', { class: 'form-decisao form-decisao-atb' },
     el('div', { class: 'linha-campos' }, el('label', {}, 'Avaliação: ', selAval), el('label', {}, 'Recomendação: ', selRec)),
-    campoParecer);
-  const valores = () => ({ avaliacao: selAval.value, recomendacao: selRec.value, parecer: campoParecer.value });
+    campoParecer, avisoSetor, blocoLocal);
+  const valores = () => ({ avaliacao: selAval.value, recomendacao: selRec.value, parecer: campoParecer.value,
+    local: { setorRelatorio, setor: caixaNaoInternado.checked ? '' : campoSetor.value.trim(), naoInternado: caixaNaoInternado.checked } });
   return {
-    no, selAval, selRec, campoParecer, valores,
+    no, selAval, selRec, campoParecer, campoSetor, caixaNaoInternado, valores,
     temDecisao: () => !!selAval.value,
     salvar: async () => {
       const v = valores();
       if (!v.avaliacao) return null;
-      return salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO());
+      return salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO(), v.local);
     }
   };
 }
@@ -194,7 +212,7 @@ function formularioAvaliacaoAntibiotico(curso, opcoes) {
 /* Grava a avaliação do curso. A mesma pessoa avaliando o mesmo curso no mesmo dia por outro
    caminho (aba Antibióticos × tela por paciente) ATUALIZA a avaliação do dia em vez de
    acrescentar outra — é a regra "uma pendência, um registro". */
-async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parecer, hoje) {
+async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parecer, hoje, local) {
   hoje = hoje || hojeISO();
   let resultado = null;
   await comTrava(['antibioticos'], async () => {
@@ -210,6 +228,11 @@ async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parece
       Avaliacao: avaliacao, Recomendacao: recomendacao, ParecerTexto: parecer || '',
       Avaliador: app.usuario, DataDados: hoje, CriadoEm: agoraCurto()
     };
+    if (local) {
+      linha.SetorRelatorio = local.setorRelatorio || String(curso.Setor || '').trim();
+      linha.SetorConferido = local.naoInternado ? '' : String(local.setor || '').trim();
+      linha.NaoInternado = local.naoInternado ? 'S' : '';
+    }
     /* Foco e origem sugeridos pelo fluxograma da IA (modo servidor), quando houve análise: viram a
        classificação da síndrome tratada pelo protocolo — base para rever os protocolos (03/12/2026). */
     if (curso._ia && curso._ia.decisao) {

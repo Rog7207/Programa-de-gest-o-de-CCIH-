@@ -75,6 +75,74 @@ function alertaATBVisto(alerta, avaliacoes, inicio) {
     && String(v.DataDados || v.CriadoEm || '').slice(0, 10) >= String(inicio).slice(0, 10));
 }
 
+/* ---- O que pinta o setor de VERMELHO (decisão do usuário em 09/12/2026) ----
+   Só problema de verdade, senão banaliza: (1) suspeita de surto sem investigação; (2) paciente
+   internado com bactéria SEM antibiótico ou com antibiótico que NÃO COBRE (com vários
+   antibióticos, basta um que cubra); (3) paciente internado com multirresistente SEM isolamento.
+   Notificação compulsória só depois da análise da IA (muitos falsos positivos: "vacinado para
+   sarampo", "nunca teve tuberculose"). Isolar não é problema: o setor de isolamento é cheio
+   de isolados e fica sem cor. */
+const PAINEL_MATERIAL_ESTERIL = /hemocultura|liquor|liquido|puncao|fragmento|tecido|biopsia|ossea|osso/;
+const _CLASSE_INFECCAO = /^iras|^bacteremia|presentenaadmissao/;
+
+/* Cultura recente (dias) com germe e antibiograma, de paciente internado agora, contra os
+   antibióticos em uso HOJE. Devolve [{ prontuario, setor, leito, cultura, motivo, emUso }].
+   - "sem antibiótico": nenhum antibiótico em uso. Só para material estéril ou cultura que a
+     CCIH classificou como infecção (urocultura pendente pode ser bacteriúria assintomática).
+   - "sem cobertura": TODOS os antibióticos em uso foram testados no antibiograma e todos são R.
+     Se algum não foi testado (polimixina quase nunca entra no antibiograma de rotina), a cobertura
+     não é verificável e o setor não fica vermelho — na simulação de 09/12/2026, meropenem R +
+     polimixina não testada virava falso "sem cobertura". */
+function bacteriaSemCobertura(args) {
+  const { culturas, sensPorCultura, cursosAtivos, internadoDe, hoje } = args;
+  const dias = args.dias || 7;
+  const corte = (() => { const d = new Date(String(hoje) + 'T12:00:00'); d.setDate(d.getDate() - dias); return d.toISOString().slice(0, 10); })();
+  const cursosPorPront = new Map();
+  for (const c of cursosAtivos || []) {
+    const k = normalizarProntuario(c.Prontuario);
+    if (!cursosPorPront.has(k)) cursosPorPront.set(k, []);
+    cursosPorPront.get(k).push(c);
+  }
+  const saida = [], vistos = new Set();
+  const recentes = (culturas || []).filter(c => String(c.DataColeta || '').slice(0, 10) >= corte && (typeof culturaNoPerfil === 'function' ? culturaNoPerfil(c) : true))
+    .sort((a, b) => String(b.DataColeta).localeCompare(String(a.DataColeta)));
+  for (const c of recentes) {
+    const sens = (sensPorCultura.get(c.ID_Cultura) || []).filter(x => ['S', 'I', 'R'].includes(x.Resultado));
+    if (!sens.length) continue;
+    const ag = internadoDe(c.Prontuario, c.Atendimento);
+    if (!ag) continue;
+    const pr = normalizarProntuario(c.Prontuario);
+    const chave = pr + '|' + normalizarTexto(c.Microrganismo);
+    if (vistos.has(chave)) continue;   /* a cultura mais recente do germe decide */
+    vistos.add(chave);
+    const emUso = cursosPorPront.get(pr) || [];
+    const resultadoDe = atb => sens.find(x => normalizarTexto(x.Antibiotico) === normalizarTexto(atb));
+    let motivo = '';
+    if (!emUso.length) {
+      if (PAINEL_MATERIAL_ESTERIL.test(normalizarTexto(c.Material)) || _CLASSE_INFECCAO.test(normalizarTexto(c.AvaliacaoCCIH))) motivo = 'sem antibiótico';
+    } else {
+      const resultados = emUso.map(u => resultadoDe(u.Antibiotico));
+      if (resultados.every(x => x && x.Resultado === 'R')) motivo = 'sem cobertura';
+    }
+    if (motivo) saida.push({ prontuario: pr, setor: ag.setor, leito: ag.leito, cultura: c, motivo, emUso: emUso.map(u => u.Antibiotico) });
+  }
+  return saida;
+}
+
+/* Paciente internado agora com multirresistente (janela do painel) e SEM precaução ativa. */
+function multirresistenteSemIsolamento(mdr, internadoDe, precaucoesAtivas) {
+  const saida = [], vistos = new Set();
+  for (const m of mdr || []) {
+    const pr = normalizarProntuario(m.Prontuario);
+    if (vistos.has(pr) || (precaucoesAtivas && precaucoesAtivas.has(pr))) continue;
+    const ag = internadoDe(m.Prontuario, m.Atendimento);
+    if (!ag) continue;
+    vistos.add(pr);
+    saida.push({ prontuario: pr, setor: ag.setor, leito: ag.leito, microrganismo: m.Microrganismo, mecanismo: m.Mecanismo, data: m.DataColeta });
+  }
+  return saida;
+}
+
 /* ---- Mapa do hospital ---- */
 const PAINEL_ZONAS = [
   { id: 'criticos', rotulo: 'Cuidados críticos' },
@@ -117,13 +185,14 @@ function blocoDoSetor(setor) {
 }
 
 /* dados: { internados: [{Prontuario, Atendimento, SetorAtual, Leito}], isoladosPorPront: Map(pront→tipo),
-            mdrProntuarios: Set, irasRecentes: [caso], suspeitas: [caso], setoresMarcados: Set(setor) } */
+            mdrProntuarios: Set, irasRecentes: [caso], suspeitas: [caso],
+            motivos: [{ setor, nivel: 'vermelho'|'ambar', texto }] } */
 function mapaDoHospital(dados) {
   const blocos = new Map();
   const bloco = setor => {
     const b = blocoDoSetor(setor);
     if (!b) return null;
-    if (!blocos.has(b.chave)) blocos.set(b.chave, { ...b, setores: new Set(), internados: 0, isolados: 0, mdr: 0, iras: 0, suspeitas: 0, marcado: false, pacientes: [] });
+    if (!blocos.has(b.chave)) blocos.set(b.chave, { ...b, setores: new Set(), internados: 0, isolados: 0, mdr: 0, iras: 0, suspeitas: 0, nivel: '', motivos: [], pacientes: [] });
     const x = blocos.get(b.chave);
     x.setores.add(String(setor).trim());
     return x;
@@ -140,14 +209,22 @@ function mapaDoHospital(dados) {
   }
   for (const k of dados.irasRecentes || []) { const x = bloco(k.Setor); if (x) x.iras++; }
   for (const k of dados.suspeitas || []) { const x = bloco(k.Setor); if (x) x.suspeitas++; }
-  for (const s of dados.setoresMarcados || []) { const b = blocoDoSetor(s); if (b && blocos.has(b.chave)) blocos.get(b.chave).marcado = true; }
+  for (const m of dados.motivos || []) {
+    const x = bloco(m.setor);
+    if (!x) continue;
+    const igual = x.motivos.find(o => o.texto === m.texto && o.nivel === m.nivel);
+    if (igual) igual.n = (igual.n || 1) + 1; else x.motivos.push({ ...m, n: 1 });
+    if (m.nivel === 'vermelho' || !x.nivel) x.nivel = m.nivel;
+  }
   return PAINEL_ZONAS.filter(z => z.id !== 'apoio').map(z => {
     const lista = [...blocos.values()].filter(b => b.zona === z.id)
-      .sort((a, b) => (b.marcado - a.marcado) || b.internados - a.internados || a.nome.localeCompare(b.nome));
+      .sort((a, b) => (_pesoNivel(b.nivel) - _pesoNivel(a.nivel)) || b.internados - a.internados || a.nome.localeCompare(b.nome));
     lista.forEach(b => b.pacientes.sort((p, q) => (q.mdr - p.mdr) || (!!q.isolamento - !!p.isolamento) || p.leito.localeCompare(q.leito)));
     return { ...z, blocos: lista, internados: lista.reduce((s, b) => s + b.internados, 0) };
   }).filter(z => z.blocos.length);
 }
+
+const _pesoNivel = n => (n === 'vermelho' ? 2 : n === 'ambar' ? 1 : 0);
 
 /* Áreas de apoio: controles microbiológicos (leite, água, ambientais) dos últimos N dias. */
 function controlesDeApoio(culturas, hoje, dias) {
@@ -167,5 +244,5 @@ function controlesDeApoio(culturas, hoje, dias) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PAINEL_JANELA_DIAS, PAINEL_PRAZOS, situacaoNoPrazo, resumoCartao, inicioDoAlertaATB, alertaATBVisto,
-    PAINEL_ZONAS, zonaDoSetor, blocoDoSetor, mapaDoHospital, controlesDeApoio };
+    PAINEL_ZONAS, zonaDoSetor, blocoDoSetor, mapaDoHospital, controlesDeApoio, bacteriaSemCobertura, multirresistenteSemIsolamento };
 }

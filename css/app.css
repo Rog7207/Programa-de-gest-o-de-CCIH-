@@ -421,3 +421,13 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
   .pn-zona { grid-column: span 12 !important; }
 }
 @media (max-width: 700px) { .pn-cartoes { grid-template-columns: 1fr; } }
+/* cores do setor (09/12/2026): vermelho = problema a resolver hoje; âmbar = atenção */
+.pn-setor.pn-vermelho { border: 2px solid var(--pn-vermelho); background: #fff; }
+.pn-setor.pn-vermelho::after { content: "!"; position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: 50%; background: var(--pn-vermelho); color: #fff; font: 700 12px/20px system-ui, sans-serif; text-align: center; }
+.pn-setor.pn-ambar { border: 2px solid #e0a43c; background: #fffdf7; }
+.pn-leg-vermelho { border-color: var(--pn-vermelho) !important; }
+.pn-leg-ambar { border-color: #e0a43c !important; }
+.pn-motivos { margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
+.pn-motivos li { margin: 3px 0; }
+.pn-motivo-vermelho { color: var(--pn-vermelho); }
+.pn-motivo-ambar { color: var(--pn-ambar); }

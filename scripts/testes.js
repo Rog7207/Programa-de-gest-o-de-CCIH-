@@ -8008,12 +8008,31 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       internados: [{ Prontuario: '1', SetorAtual: 'CTI - Dr. Joaquim', Leito: '19' }, { Prontuario: '2', SetorAtual: 'Unidade de Espera - Centro Cirúrgico' },
         { Prontuario: '3', SetorAtual: 'Unidade de Espera Sala de Preparo' }, { Prontuario: '4', SetorAtual: 'Unidade 19 - Sao Vicente de Paula', Leito: '343-1' }],
       isoladosPorPront: new Map([['1', 'Contato']]), mdrProntuarios: new Set(['1', '4']),
-      irasRecentes: [{ Setor: 'CTI - Dr. Joaquim' }], suspeitas: [{ Setor: 'Centro Cirúrgico' }], setoresMarcados: new Set(['Unidade 19 - Sao Vicente de Paula']) });
+      irasRecentes: [{ Setor: 'CTI - Dr. Joaquim' }], suspeitas: [{ Setor: 'Centro Cirúrgico' }],
+      motivos: [{ setor: 'Unidade 19 - Sao Vicente de Paula', nivel: 'ambar', texto: 'a' }, { setor: 'Unidade 19 - Sao Vicente de Paula', nivel: 'vermelho', texto: 'v' }, { setor: 'CTI - Dr. Joaquim', nivel: 'ambar', texto: 'x' }] });
     const bloco = (z, nome) => (zonas.find(x => x.id === z) || { blocos: [] }).blocos.find(b => b.nome === nome);
     const uti = bloco('criticos', 'UTI adulto'), cc = bloco('cirurgico', 'Centro cirúrgico'), u19 = bloco('enfermarias', 'Unidade 19');
     verificar('mapa: CTI com isolado, MR e IRAS; esperas do CC num bloco com a suspeita; Unidade 19 marcada pelo cartão',
       uti && uti.internados === 1 && uti.isolados === 1 && uti.mdr === 1 && uti.iras === 1 && uti.pacientes[0].leito === '19'
-      && cc && cc.internados === 2 && cc.suspeitas === 1 && u19 && u19.marcado && u19.sub === 'Sao Vicente de Paula', JSON.stringify(zonas.map(z => z.blocos.map(b => [b.nome, b.internados, b.marcado]))));
+      && cc && cc.internados === 2 && cc.suspeitas === 1 && u19 && u19.nivel === 'vermelho' && u19.motivos.length === 2 && uti.nivel === 'ambar' && u19.sub === 'Sao Vicente de Paula',
+      JSON.stringify(zonas.map(z => z.blocos.map(b => [b.nome, b.internados, b.nivel]))));
+    /* vermelho: bactéria sem antibiótico / sem cobertura; multirresistente sem isolamento */
+    global.culturaNoPerfil = imp.culturaNoPerfil;
+    const internadoDe = pr => ({ '10': { setor: 'CTI', leito: '1' }, '11': { setor: 'Unidade 05', leito: '2' }, '12': { setor: 'Unidade 05', leito: '3' }, '13': { setor: 'Unidade 05', leito: '4' }, '14': { setor: 'Unidade 05', leito: '5' }, '15': { setor: 'Unidade 06', leito: '6' } })[pr] || null;
+    const cult = (id, pr, mat, extra) => ({ ID_Cultura: id, Prontuario: pr, DataColeta: '2026-12-07', Material: mat, Microrganismo: 'Klebsiella pneumoniae', StatusRevisao: 'pendente', AvaliacaoCCIH: '', ...extra });
+    const sens = new Map([['H', [{ Antibiotico: 'Meropenem', Resultado: 'S' }]], ['U', [{ Antibiotico: 'Meropenem', Resultado: 'S' }]],
+      ['R', [{ Antibiotico: 'Meropenem', Resultado: 'R' }, { Antibiotico: 'Polimixina B', Resultado: 'S' }]],
+      ['C', [{ Antibiotico: 'Meropenem', Resultado: 'R' }, { Antibiotico: 'Polimixina B', Resultado: 'S' }]], ['N', [{ Antibiotico: 'Ceftriaxona', Resultado: 'R' }]], ['P', [{ Antibiotico: 'Meropenem', Resultado: 'R' }]]]);
+    const cursos = [{ Prontuario: '12', Antibiotico: 'Meropenem' }, { Prontuario: '13', Antibiotico: 'Meropenem' }, { Prontuario: '13', Antibiotico: 'Polimixina B' }, { Prontuario: '14', Antibiotico: 'Vancomicina' },
+      { Prontuario: '15', Antibiotico: 'Meropenem' }, { Prontuario: '15', Antibiotico: 'Polimixina B' }];
+    const sc = pn.bacteriaSemCobertura({ culturas: [cult('H', '10', 'Hemocultura'), cult('U', '11', 'Urocultura'), cult('R', '12', 'Urocultura'), cult('C', '13', 'Hemocultura'), cult('N', '14', 'Secreção traqueal'), cult('P', '15', 'Urocultura')],
+      sensPorCultura: sens, cursosAtivos: cursos, internadoDe, hoje: '2026-12-09', dias: 7 });
+    const m = Object.fromEntries(sc.map(x => [x.prontuario, x.motivo]));
+    verificar('hemocultura sem antibiótico = vermelho; urocultura pendente sem antibiótico não; meropenem R sozinho = sem cobertura; meropenem R + polimixina S cobre; meropenem R + polimixina NÃO testada = não verificável; vancomicina não testada não decide',
+      m['10'] === 'sem antibiótico' && !m['11'] && m['12'] === 'sem cobertura' && !m['13'] && !m['14'] && !m['15'], JSON.stringify(sc.map(x => [x.prontuario, x.motivo])));
+    const si = pn.multirresistenteSemIsolamento([{ Prontuario: '10', Microrganismo: 'K', Mecanismo: 'KPC', DataColeta: '2026-12-01' }, { Prontuario: '11', Microrganismo: 'K', Mecanismo: 'KPC' }, { Prontuario: '99', Microrganismo: 'K', Mecanismo: 'KPC' }],
+      internadoDe, new Set(['11']));
+    verificar('multirresistente sem isolamento: só internado e sem precaução ativa', si.length === 1 && si[0].prontuario === '10' && si[0].setor === 'CTI', JSON.stringify(si));
     const apoio = pn.controlesDeApoio([{ AvaliacaoCCIH: 'Leite', DataColeta: '2026-12-01', Microrganismo: 'Ausência de coliformes fecais na amostra analisada' },
       { AvaliacaoCCIH: 'Leite', DataColeta: '2026-11-23', Microrganismo: 'Coliformes fecais' }, { AvaliacaoCCIH: 'Leite', DataColeta: '2026-09-01', Microrganismo: 'Coliformes fecais' }], '2026-12-09', 30);
     verificar('apoio: controles de leite em 30 dias, só o positivo do período', apoio[0].total === 2 && apoio[0].positivos.length === 1 && apoio[0].positivos[0].data === '2026-11-23');

@@ -50,6 +50,7 @@ async function montarPainelNovo(conteudo) {
   /* ---- 4. Notificação imediata (internados, sem decisão, não notificado no SINAN) ---- */
   let cNotif = resumoCartao([], PAINEL_PRAZOS.notificacao.horas, agora);
   let agravosNotif = [];
+  let notifAguardando = 0;
   try {
     const casosNotif = (B.sinan.casos || []);
     const idx = indexarCasosNotif(casosNotif);
@@ -66,7 +67,12 @@ async function montarPainelNovo(conteudo) {
         return (!st || st === 'suspeita') && !episodioJaNotificado(a, ints, notifPorPront.get(a.prontuario) || [], hoje);
       });
     agravosNotif = [...new Set(achados.map(a => a.agravo))];
-    cNotif = resumoCartao(achados.map(a => ({ inicio: String(a.data || '').slice(0, 10), setor: (internadoAgoraDe(mapaInt, a.prontuario, '', idf) || {}).setor || '', internado: true })),
+    /* Só entra no cartão o que a análise da IA julgou provável (decisão de 09/12/2026: a busca
+       por termos dá muito falso positivo). Enquanto a análise não existe, os sinais ficam
+       contados à parte, "aguardando a análise". */
+    const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
+    notifAguardando = achados.length - analisados.length;
+    cNotif = resumoCartao(analisados.map(a => ({ inicio: String(a.data || '').slice(0, 10), setor: (internadoAgoraDe(mapaInt, a.prontuario, '', idf) || {}).setor || '', internado: true })),
       PAINEL_PRAZOS.notificacao.horas, agora);
   } catch (e) { /* sem o módulo de notificáveis: cartão vazio */ }
 
@@ -82,7 +88,7 @@ async function montarPainelNovo(conteudo) {
   } catch (e) { /* sem cargas */ }
 
   const horasTexto = h => h >= 48 ? `${Math.round(h / 24)} dias` : `${h} h`;
-  const cartao = (cls, nome, prazo, r, frase, detalhe, acao) => {
+  const cartao = (cls, nome, prazo, r, frase, detalhe, acao, notaVazio) => {
     const largura = n => r.total ? (n / r.total * 100).toFixed(1) + '%' : '0';
     return el('a', { class: 'pn-cartao pn-' + (r.total ? r.estado : 'ok'), href: '#', onclick: e => { e.preventDefault(); acao(); } },
       el('div', { class: 'pn-cab' }, el('span', { class: 'pn-nome' }, nome), el('span', { class: 'pn-prazo' }, prazo)),
@@ -91,7 +97,7 @@ async function montarPainelNovo(conteudo) {
         : el('div', { class: 'pn-grande' }, el('b', {}, '✓'), el('span', {}, 'nada pendente')),
       el('div', { class: 'pn-barra' }, el('i', { class: 'v', style: `width:${largura(r.vencidos)}` }),
         el('i', { class: 'a', style: `width:${largura(r.vencem)}` }), el('i', { class: 'o', style: `width:${largura(r.noPrazo)}` })),
-      el('div', { class: 'pn-detalhe' }, r.total ? detalhe(r) : 'Tudo dentro do prazo.'),
+      el('div', { class: 'pn-detalhe' }, r.total ? detalhe(r) : (notaVazio || 'Tudo dentro do prazo.')),
       el('span', { class: 'pn-acao' }, cls));
   };
 
@@ -112,9 +118,10 @@ async function montarPainelNovo(conteudo) {
         + `. ${fmtInt(r.internados)} são de pacientes internados agora.`,
       () => navegar('antibioticos')),
     cartao('Ir para Notificáveis', 'Notificação imediata', PAINEL_PRAZOS.notificacao.rotulo, cNotif,
-      r => r.vencidos ? `suspeita(s) em internados sem decisão, fora do prazo` : `suspeita(s) em internados para decidir`,
+      r => r.vencidos ? `caso(s) provável(is) sem notificação, fora do prazo` : `caso(s) provável(is) para notificar`,
       () => agravosNotif.slice(0, 3).join(', ') + '.',
-      () => navegar('notificaveis')));
+      () => navegar('notificaveis'),
+      notifAguardando ? `${fmtInt(notifAguardando)} sinal(is) da busca por termos aguardam a análise da IA antes de entrar aqui.` : ''));
 
   /* ---- mapa ---- */
   const isoladosPorPront = new Map((B.isolamentos.precaucoes || []).filter(p => !String(p.DataFim || '').trim())
@@ -126,11 +133,34 @@ async function montarPainelNovo(conteudo) {
   const irasRecentes = (typeof casosQueValem === 'function' ? casosQueValem(casosIras) : casosIras.filter(k => /confirmado|digitado/.test(k.StatusInvestigacao)))
     .filter(k => String(k.DataInfeccao || '') >= d30);
   const suspeitas = casosIras.filter(k => normalizarTexto(k.StatusInvestigacao) === 'eminvestigacao');
-  /* do cartão de antibióticos só a RESISTÊNCIA ao que está correndo marca o setor — curso longo
-     marcava metade das unidades e a borda vermelha perdia o sentido */
-  const setoresMarcados = new Set([...cSurto.setores, ...cMdr.setores,
-    ...cAtb.itens.filter(i => i.estado === 'vencido' && i.tipo === 'resistencia').map(i => i.setor), ...cNotif.setores].filter(Boolean));
-  const zonas = mapaDoHospital({ internados, isoladosPorPront, mdrProntuarios, irasRecentes, suspeitas, setoresMarcados });
+  /* ---- cores dos setores (decisão de 09/12/2026) ----
+     VERMELHO: surto sem investigação; bactéria sem antibiótico ou sem cobertura; multirresistente
+     sem isolamento. ÂMBAR: 2 ou mais IRAS em 30 dias; alerta de antibiótico fora do prazo. */
+  const internadoDe = (pr, atd) => internadoAgoraDe(mapaInt, pr, atd, idf);
+  const sensPorCultura = new Map();
+  for (const x of (B.culturas.sensibilidade || [])) { if (!sensPorCultura.has(x.ID_Cultura)) sensPorCultura.set(x.ID_Cultura, []); sensPorCultura.get(x.ID_Cultura).push(x); }
+  const prescricoes = B.antibioticos.prescricoes || [];
+  const ultimaPrescricao = prescricoes.map(p => String(p.CriadoEm || '').slice(0, 10)).filter(d => /^\d{4}-/.test(d)).sort().pop() || '';
+  const ontem = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  /* sem a carga de antibióticos de hoje ou de ontem, "sem antibiótico" seria só falta de dado */
+  const prescricoesEmDia = ultimaPrescricao >= ontem;
+  const cursosAtivos = cursosDeAntibiotico(prescricoes, hoje).filter(c => String(c.fim) >= hoje && String(c.inicio) <= hoje);
+  const semCobertura = prescricoesEmDia ? bacteriaSemCobertura({ culturas, sensPorCultura, cursosAtivos, internadoDe, hoje, dias: 7 }) : [];
+  const precaucoesAtivas = new Set(isoladosPorPront.keys());
+  const mdrJanela = detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados);
+  const semIsolamento = multirresistenteSemIsolamento(mdrJanela, internadoDe, precaucoesAtivas);
+  const motivos = [];
+  surtosAbertos.forEach(s => motivos.push({ setor: s.Setor, nivel: 'vermelho', texto: `Suspeita de surto sem investigação: ${s.Microrganismo}${s.Mecanismo ? ' ' + s.Mecanismo.toLowerCase() : ''} (${s.Pacientes} pacientes)` }));
+  semCobertura.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
+    texto: `${x.motivo === 'sem antibiótico' ? 'Bactéria sem antibiótico' : 'Antibiótico sem cobertura'}: ${x.cultura.Microrganismo} (${x.cultura.Material || 'cultura'} de ${String(x.cultura.DataColeta).slice(0, 10)})${x.emUso.length ? ' · em uso: ' + x.emUso.join(', ') : ''} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
+  semIsolamento.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
+    texto: `Multirresistente sem isolamento: ${x.microrganismo} (${x.mecanismo}) de ${String(x.data).slice(0, 10)} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
+  const irasPorBloco = new Map();
+  irasRecentes.forEach(k => { const b = blocoDoSetor(k.Setor); if (b) irasPorBloco.set(b.chave, { setor: k.Setor, n: ((irasPorBloco.get(b.chave) || {}).n || 0) + 1 }); });
+  for (const { setor, n } of irasPorBloco.values()) if (n >= 2) motivos.push({ setor, nivel: 'ambar', texto: `${n} IRAS confirmadas nos últimos 30 dias` });
+  cAtb.itens.filter(i => i.estado === 'vencido' && i.setor).forEach(i => motivos.push({ setor: i.setor, nivel: 'ambar',
+    texto: `Alerta de antibiótico sem avaliação há mais de 48 h (${({ resistencia: 'germe resistente', duracao: 'curso de 10 dias ou mais', dose: 'dose acima do teto' })[i.tipo] || i.tipo})` }));
+  const zonas = mapaDoHospital({ internados, isoladosPorPront, mdrProntuarios, irasRecentes, suspeitas, motivos });
   const apoio = controlesDeApoio(culturas, hoje, PAINEL_JANELA_DIAS);
 
   const detalheBloco = el('div', {});
@@ -148,6 +178,8 @@ async function montarPainelNovo(conteudo) {
     detalheBloco.replaceChildren(el('div', { class: 'pn-gaveta' },
       el('div', { class: 'pn-gaveta-cab' }, el('b', {}, `${b.nome}${b.sub ? ' · ' + b.sub : ''}`), ` — ${fmtInt(b.internados)} internado(s) agora`,
         /\buti\b|cti/i.test([...b.setores].join(' ')) ? el('button', { class: 'botao-link', onclick: () => navegar('uti') }, 'abrir o leito a leito da UTI →') : null),
+      b.motivos.length ? el('ul', { class: 'pn-motivos' }, b.motivos.map(m => el('li', { class: 'pn-motivo-' + m.nivel + (m.prontuario ? ' linha-clicavel' : ''),
+        onclick: m.prontuario ? () => abrirPaciente(m.prontuario) : null }, m.texto + (m.n > 1 ? ` (×${m.n})` : '')))) : null,
       b.pacientes.length ? el('div', { class: 'pn-lista' }, b.pacientes.map(p => el('div', { class: 'pn-paciente linha-clicavel', onclick: () => abrirPaciente(p.prontuario) },
         el('span', { class: 'pn-leito' }, p.leito || '—'), el('span', { class: 'pn-pnome' }, nomeDe(p.prontuario)),
         p.isolamento ? el('span', { class: 'pn-chip pn-c-iso' }, p.isolamento) : null,
@@ -160,8 +192,8 @@ async function montarPainelNovo(conteudo) {
     zonas.map(z => el('div', { class: 'pn-zona pn-z-' + z.id },
       el('h3', {}, z.rotulo, el('small', {}, `${fmtInt(z.internados)} internado(s)`)),
       el('div', { class: 'pn-setores' }, z.blocos.map(b => {
-        const no = el('div', { class: 'pn-setor' + (b.marcado ? ' pn-marcado' : '') + (!b.isolados && !b.mdr && !b.iras && !b.suspeitas ? ' pn-calmo' : ''),
-          title: [...b.setores].join(' · ') });
+        const no = el('div', { class: 'pn-setor' + (b.nivel ? ' pn-' + b.nivel : '') + (!b.isolados && !b.mdr && !b.iras && !b.suspeitas ? ' pn-calmo' : ''),
+          title: b.motivos.length ? b.motivos.map(m => m.texto + (m.n > 1 ? ` (×${m.n})` : '')).join('\n') : [...b.setores].join(' · ') });
         no.addEventListener('click', () => abrirBloco(b, no));
         no.append(el('div', { class: 'pn-sn' }, b.nome, b.sub ? el('small', {}, b.sub) : null),
           el('div', { class: 'pn-pac' }, fmtInt(b.internados), el('small', {}, ' internados')),
@@ -180,7 +212,8 @@ async function montarPainelNovo(conteudo) {
     el('span', {}, el('i', { class: 'pn-chip pn-c-mr' }, ' '), 'multirresistente em 30 dias'),
     el('span', {}, el('i', { class: 'pn-chip pn-c-iras' }, ' '), 'IRAS em 30 dias'),
     el('span', {}, el('i', { class: 'pn-chip pn-c-sus' }, ' '), 'suspeitas de IRAS'),
-    el('span', {}, el('i', { class: 'pn-marca-leg' }), 'item de um cartão acima'));
+    el('span', {}, el('i', { class: 'pn-marca-leg pn-leg-vermelho' }), 'problema a resolver hoje'),
+    el('span', {}, el('i', { class: 'pn-marca-leg pn-leg-ambar' }), 'atenção'));
 
   const maisDetalhes = el('details', { class: 'pn-mais' }, el('summary', {}, 'Mais detalhes: listas de surtos e multirresistentes, suspeitas, rotina da equipe e gráficos'));
   let detalhesMontados = false;
@@ -197,6 +230,7 @@ async function montarPainelNovo(conteudo) {
     cartoes,
     el('div', { class: 'pn-mapa-cab' }, el('h2', {}, 'O hospital agora'), legenda),
     mapa, detalheBloco,
-    el('p', { class: 'pn-rodape' }, 'Clique num setor para ver quem está nele. Indicadores dos últimos 30 dias: "MR" = paciente com multirresistente; IRAS confirmadas; suspeitas contadas pelo setor onde o caso foi aberto.'),
+    !prescricoesEmDia ? el('p', { class: 'pn-rodape' }, `A regra "bactéria sem antibiótico ou sem cobertura" está pausada: a última carga de prescrições é de ${ultimaPrescricao ? ultimaPrescricao.split('-').reverse().join('/') : '—'}.`) : null,
+    el('p', { class: 'pn-rodape' }, 'Vermelho: suspeita de surto sem investigação, bactéria sem antibiótico ou sem cobertura, multirresistente sem isolamento. Âmbar: 2 ou mais IRAS em 30 dias ou alerta de antibiótico fora do prazo. Isolamento não pinta o setor. Clique num setor para ver os motivos e quem está nele. Indicadores dos últimos 30 dias: "MR" = paciente com multirresistente; IRAS confirmadas; suspeitas contadas pelo setor onde o caso foi aberto.'),
     maisDetalhes));
 }

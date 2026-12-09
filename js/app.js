@@ -2,7 +2,7 @@
 
 const ABAS = [
   { id: 'inicio', rotulo: 'Início', ativa: true },
-  { id: 'painel', rotulo: 'Painel', ativa: true },
+  { id: 'painel', rotulo: 'Painel de controle', ativa: true },
   { id: 'pacientes', rotulo: 'Pacientes', ativa: true },
   { id: 'pendencias', rotulo: 'Pendências', ativa: true },
   { id: 'culturas', rotulo: 'Culturas', ativa: true },

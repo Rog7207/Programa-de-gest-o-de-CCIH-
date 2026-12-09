@@ -119,9 +119,9 @@ async function montarPainelNovo(conteudo) {
   /* ---- mapa ---- */
   const isoladosPorPront = new Map((B.isolamentos.precaucoes || []).filter(p => !String(p.DataFim || '').trim())
     .map(p => [normalizarProntuario(p.Prontuario), String(p.TipoPrecaucao || 'precaução').trim()]));
-  const mdrProntuarios = new Set(detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, 90, config.rotina.mdrMonitorados)
+  const mdrProntuarios = new Set(detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados)
     .map(m => normalizarProntuario(m.Prontuario)));
-  const d30 = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const d30 = (() => { const d = new Date(); d.setDate(d.getDate() - PAINEL_JANELA_DIAS); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
   const casosIras = B.iras.casos || [];
   const irasRecentes = (typeof casosQueValem === 'function' ? casosQueValem(casosIras) : casosIras.filter(k => /confirmado|digitado/.test(k.StatusInvestigacao)))
     .filter(k => String(k.DataInfeccao || '') >= d30);
@@ -131,7 +131,7 @@ async function montarPainelNovo(conteudo) {
   const setoresMarcados = new Set([...cSurto.setores, ...cMdr.setores,
     ...cAtb.itens.filter(i => i.estado === 'vencido' && i.tipo === 'resistencia').map(i => i.setor), ...cNotif.setores].filter(Boolean));
   const zonas = mapaDoHospital({ internados, isoladosPorPront, mdrProntuarios, irasRecentes, suspeitas, setoresMarcados });
-  const apoio = controlesDeApoio(culturas, hoje, 30);
+  const apoio = controlesDeApoio(culturas, hoje, PAINEL_JANELA_DIAS);
 
   const detalheBloco = el('div', {});
   const chips = b => [
@@ -177,7 +177,7 @@ async function montarPainelNovo(conteudo) {
 
   const legenda = el('div', { class: 'pn-legenda' },
     el('span', {}, el('i', { class: 'pn-chip pn-c-iso' }, ' '), 'isolados'),
-    el('span', {}, el('i', { class: 'pn-chip pn-c-mr' }, ' '), 'multirresistente em 90 dias'),
+    el('span', {}, el('i', { class: 'pn-chip pn-c-mr' }, ' '), 'multirresistente em 30 dias'),
     el('span', {}, el('i', { class: 'pn-chip pn-c-iras' }, ' '), 'IRAS em 30 dias'),
     el('span', {}, el('i', { class: 'pn-chip pn-c-sus' }, ' '), 'suspeitas de IRAS'),
     el('span', {}, el('i', { class: 'pn-marca-leg' }), 'item de um cartão acima'));
@@ -193,10 +193,10 @@ async function montarPainelNovo(conteudo) {
   });
 
   conteudo.append(el('div', { class: 'pn' },
-    el('div', { class: 'pn-topo' }, el('h1', {}, 'Painel'), linhaDados),
+    el('div', { class: 'pn-topo' }, el('h1', {}, 'Painel de controle'), linhaDados),
     cartoes,
     el('div', { class: 'pn-mapa-cab' }, el('h2', {}, 'O hospital agora'), legenda),
     mapa, detalheBloco,
-    el('p', { class: 'pn-rodape' }, 'Clique num setor para ver quem está nele. "MR" = multirresistente nos últimos 90 dias; suspeitas contadas pelo setor onde o caso foi aberto.'),
+    el('p', { class: 'pn-rodape' }, 'Clique num setor para ver quem está nele. Indicadores dos últimos 30 dias: "MR" = paciente com multirresistente; IRAS confirmadas; suspeitas contadas pelo setor onde o caso foi aberto.'),
     maisDetalhes));
 }

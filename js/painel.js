@@ -8,7 +8,7 @@
    - Doença de notificação imediata: notificar em 24 h (desde o sinal).
    Cada item vira { inicio, setor, internado } e o cartão conta vencidos, que vencem em breve
    e no prazo. O mapa agrupa os setores em zonas e mostra internados, isolados, multirresistente
-   (90 dias), IRAS confirmadas (30 dias) e suspeitas, com o setor marcado quando há item de cartão. */
+   e IRAS confirmadas (30 dias) e suspeitas, com o setor marcado quando há item de cartão. */
 
 const PAINEL_PRAZOS = {
   surto: { horas: 0, rotulo: 'investigar no mesmo dia' },
@@ -16,7 +16,9 @@ const PAINEL_PRAZOS = {
   atb: { horas: 48, rotulo: 'ver em 48 h' },
   notificacao: { horas: 24, rotulo: 'notificar em 24 h' }
 };
-const PAINEL_AVISO_HORAS = 12;   /* "vence em breve": faltam 12 h ou menos */
+const PAINEL_AVISO_HORAS = 12;
+/* janela única dos indicadores do mapa (multirresistente, IRAS, controles do apoio) — 09/12/2026 */
+const PAINEL_JANELA_DIAS = 30;   /* "vence em breve": faltam 12 h ou menos */
 
 /* Momento (ms) de um carimbo: 'AAAA-MM-DD' = meia-noite local; 'AAAA-MM-DD HH:MM' = UTC
    (agoraCurto grava em UTC). */
@@ -164,6 +166,6 @@ function controlesDeApoio(culturas, hoje, dias) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { PAINEL_PRAZOS, situacaoNoPrazo, resumoCartao, inicioDoAlertaATB, alertaATBVisto,
+  module.exports = { PAINEL_JANELA_DIAS, PAINEL_PRAZOS, situacaoNoPrazo, resumoCartao, inicioDoAlertaATB, alertaATBVisto,
     PAINEL_ZONAS, zonaDoSetor, blocoDoSetor, mapaDoHospital, controlesDeApoio };
 }

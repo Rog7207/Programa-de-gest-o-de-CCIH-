@@ -447,3 +447,16 @@ Auditoria dos relatórios microbiológicos contra o banco real. Decisões dele:
   continua fora.
 - Pendente: o relatório "IRAS do período" ainda soma suspeitas e descartadas na densidade (tarefa à
   parte); conferência das contagens mensais com o relatório do laboratório.
+
+## Antibióticos sem setor: conferir onde o paciente está (09/12/2026)
+
+A prévia do novo Painel mostrou 39 alertas de antibiótico sem avaliação, muitos sem setor. Na análise
+do banco de teste: dos 32 alertas sem setor, 15 eram de pacientes internados agora (o setor existe nas
+passagens), 12 de pacientes com alta registrada depois do início do curso e 5 de atendimentos que o
+censo não conhece. Duas causas: (1) o curso guardava o setor só da 1ª prescrição — e a 1ª costuma ser
+a solicitação do 2362, que não tem setor (corrigido: fica o setor mais recente informado); (2) o 2362
+traz a data de FIM PREVISTA da solicitação, então o curso "continua" depois da alta.
+Para entender o resto com dados reais, a avaliação de antibiótico (aba Antibióticos e Pendências) ganhou
+"Onde está o paciente?": setor conferido (pré-preenchido pelas passagens quando há) ou "Não está
+internado". Grava SetorRelatorio, SetorConferido e NaoInternado em antibioticos.avaliacoes, para
+comparar depois com o que os relatórios dizem.

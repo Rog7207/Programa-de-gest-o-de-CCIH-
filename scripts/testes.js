@@ -7978,6 +7978,47 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       cursos.length === 1 && cursos[0].Setor === 'Unidade 12 - Sao Lucas', JSON.stringify(cursos.map(c => c.Setor)));
   }
 
+  console.log('\n== 134. Painel: prazos dos cartões e mapa do hospital (09/12/2026) ==');
+  {
+    const pn = require(path.join(__dirname, '..', 'js', 'painel.js'));
+    global.categoriaDoSetor = imp.categoriaDoSetor;
+    const agora = Date.parse('2026-12-09T15:00:00Z');   /* 12h de Brasília */
+    verificar('MDR: 20 h no prazo; 40 h vence em breve; 60 h vencido (carimbo UTC)',
+      pn.situacaoNoPrazo('2026-12-08 19:00', 48, agora).estado === 'ok' && pn.situacaoNoPrazo('2026-12-07 23:00', 48, agora).estado === 'vence'
+      && pn.situacaoNoPrazo('2026-12-07 03:00', 48, agora).estado === 'vencido');
+    verificar('surto: sinal de hoje vence no fim do dia; de ontem está vencido',
+      pn.situacaoNoPrazo('2026-12-09', 0, agora).estado !== 'vencido' && pn.situacaoNoPrazo('2026-12-08', 0, agora).estado === 'vencido');
+    const r = pn.resumoCartao([{ inicio: '2026-12-01', setor: 'CTI', internado: true }, { inicio: '2026-12-09 14:00', setor: '', internado: false }], 48, agora);
+    verificar('resumo do cartão: vencidos, no prazo, internados e setores', r.total === 2 && r.vencidos === 1 && r.noPrazo === 1 && r.internados === 1 && r.setores.has('CTI') && r.estado === 'vencido');
+    verificar('início do alerta de antibiótico: cultura, 10º dia do curso ou início',
+      pn.inicioDoAlertaATB({ tipo: 'resistencia', detalhe: 'K. pneumoniae resistente a Meropenem (Urocultura de 2026-12-02)', curso: { inicio: '2026-11-20' } }) === '2026-12-02'
+      && pn.inicioDoAlertaATB({ tipo: 'duracao', curso: { inicio: '2026-11-25' } }) === '2026-12-05'
+      && pn.inicioDoAlertaATB({ tipo: 'dose', curso: { inicio: '2026-12-01' } }) === '2026-12-01');
+    verificar('alerta visto só com avaliação depois que ele surgiu',
+      pn.alertaATBVisto({ curso: { Prontuario: '1', Antibiotico: 'Meropenem' } }, [{ Prontuario: '1', Antibiotico: 'meropenem', DataDados: '2026-12-03' }], '2026-12-02')
+      && !pn.alertaATBVisto({ curso: { Prontuario: '1', Antibiotico: 'Meropenem' } }, [{ Prontuario: '1', Antibiotico: 'Meropenem', DataDados: '2026-11-30' }], '2026-12-02'));
+    verificar('zonas: CTI e Sala Vermelha críticos; UTI neonatal crítica; pediatria e alojamento materno-infantil; esperas do CC cirúrgico; emergência porta; laboratório apoio; outro hospital fora',
+      pn.zonaDoSetor('CTI - Dr. Joaquim') === 'criticos' && pn.zonaDoSetor('Unidade de Espera - Sala Vermelha') === 'criticos'
+      && pn.zonaDoSetor('UTI Neonatal / Pediátrica') === 'criticos' && pn.zonaDoSetor('Unidade 04 - Pediatria Menino Jesus') === 'materno'
+      && pn.zonaDoSetor('Unidade 01 - Alojamento Conjunto') === 'materno' && pn.zonaDoSetor('Unidade de Espera - Centro Cirúrgico') === 'cirurgico'
+      && pn.zonaDoSetor('Unidade de Espera Cirúrgica') === 'cirurgico' && pn.zonaDoSetor('Emergência') === 'portas' && pn.zonaDoSetor('Laboratório de Analises Clinicas') === 'apoio'
+      && pn.zonaDoSetor('Unidade 19 - Sao Vicente de Paula') === 'enfermarias' && pn.zonaDoSetor('UTI') === null,
+      ['CTI - Dr. Joaquim', 'Unidade 04 - Pediatria Menino Jesus', 'Unidade 01 - Alojamento Conjunto', 'Emergência', 'UTI'].map(pn.zonaDoSetor));
+    const zonas = pn.mapaDoHospital({
+      internados: [{ Prontuario: '1', SetorAtual: 'CTI - Dr. Joaquim', Leito: '19' }, { Prontuario: '2', SetorAtual: 'Unidade de Espera - Centro Cirúrgico' },
+        { Prontuario: '3', SetorAtual: 'Unidade de Espera Sala de Preparo' }, { Prontuario: '4', SetorAtual: 'Unidade 19 - Sao Vicente de Paula', Leito: '343-1' }],
+      isoladosPorPront: new Map([['1', 'Contato']]), mdrProntuarios: new Set(['1', '4']),
+      irasRecentes: [{ Setor: 'CTI - Dr. Joaquim' }], suspeitas: [{ Setor: 'Centro Cirúrgico' }], setoresMarcados: new Set(['Unidade 19 - Sao Vicente de Paula']) });
+    const bloco = (z, nome) => (zonas.find(x => x.id === z) || { blocos: [] }).blocos.find(b => b.nome === nome);
+    const uti = bloco('criticos', 'UTI adulto'), cc = bloco('cirurgico', 'Centro cirúrgico'), u19 = bloco('enfermarias', 'Unidade 19');
+    verificar('mapa: CTI com isolado, MR e IRAS; esperas do CC num bloco com a suspeita; Unidade 19 marcada pelo cartão',
+      uti && uti.internados === 1 && uti.isolados === 1 && uti.mdr === 1 && uti.iras === 1 && uti.pacientes[0].leito === '19'
+      && cc && cc.internados === 2 && cc.suspeitas === 1 && u19 && u19.marcado && u19.sub === 'Sao Vicente de Paula', JSON.stringify(zonas.map(z => z.blocos.map(b => [b.nome, b.internados, b.marcado]))));
+    const apoio = pn.controlesDeApoio([{ AvaliacaoCCIH: 'Leite', DataColeta: '2026-12-01', Microrganismo: 'Ausência de coliformes fecais na amostra analisada' },
+      { AvaliacaoCCIH: 'Leite', DataColeta: '2026-11-23', Microrganismo: 'Coliformes fecais' }, { AvaliacaoCCIH: 'Leite', DataColeta: '2026-09-01', Microrganismo: 'Coliformes fecais' }], '2026-12-09', 30);
+    verificar('apoio: controles de leite em 30 dias, só o positivo do período', apoio[0].total === 2 && apoio[0].positivos.length === 1 && apoio[0].positivos[0].data === '2026-11-23');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

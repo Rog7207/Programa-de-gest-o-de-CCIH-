@@ -23,6 +23,19 @@ const ESQUEMAS = {
       sensibilidade: ['ID_Cultura', 'Antibiotico', 'Resultado']
     }
   },
+  /* Tela "Bom dia, CCIH" (08/12/2026): edições de leitura curta que trocam a cada 48–72 h.
+     A edição inteira vai em Conteudo (JSON validado por validarEdicao, inicio.js). Leituras dizem
+     quem já viu a edição no dia (abre no 1º acesso do dia, nunca interrompe o trabalho). */
+  inicio: {
+    arquivo: 'inicio.xlsx',
+    abas: {
+      edicoes: ['ID_Edicao', 'Data', 'ProximaEm', 'Conteudo', 'PublicadoPor', 'PublicadoEm'],
+      leituras: ['ID_Edicao', 'Usuario', 'Data', 'Em'],
+      reacoes: ['ID_Edicao', 'Bloco', 'Tipo', 'Usuario', 'Em'],
+      respostas: ['ID_Edicao', 'Bloco', 'Usuario', 'Opcao', 'Certa', 'Em'],
+      comentarios: ['ID_Edicao', 'Usuario', 'Texto', 'Em']
+    }
+  },
   surtos: {
     arquivo: 'surtos.xlsx',
     abas: {

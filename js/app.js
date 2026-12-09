@@ -1,6 +1,7 @@
 /* Casca do aplicativo: conexão à pasta de dados, navegação e abas simples. */
 
 const ABAS = [
+  { id: 'inicio', rotulo: 'Início', ativa: true },
   { id: 'painel', rotulo: 'Painel', ativa: true },
   { id: 'pacientes', rotulo: 'Pacientes', ativa: true },
   { id: 'pendencias', rotulo: 'Pendências', ativa: true },
@@ -235,6 +236,15 @@ async function aposConectar() {
      menu e um link de ficha chegam aqui (28/10/2026). */
   const pedida = abaDoEndereco(location.hash);
   if (pedida) { app.abaAtual = pedida.aba; if (pedida.paciente) app.pacienteAberto = pedida.paciente; }
+  else {
+    /* "Bom dia, CCIH": abre no PRIMEIRO acesso do dia da pessoa (pelo nome, não pelo computador).
+       Só aqui, ao abrir o sistema — nunca no meio do trabalho (decisão de 08/12/2026). */
+    try {
+      const bi = await lerBanco('inicio');
+      const vig = edicaoVigente(bi.edicoes || [], hojeISO());
+      if (vig && deveAbrirInicio(bi.leituras || [], app.usuario, hojeISO(), vig.linha.ID_Edicao)) app.abaAtual = 'inicio';
+    } catch (e) { /* sem banco do Início: segue a aba de sempre */ }
+  }
   navegar(app.abaAtual, { historico: 'substituir' });
   buscarRespostasIAEmSegundoPlano();
 }
@@ -376,7 +386,8 @@ function renderizarAba(abaId) {
   const aguarde = el('p', { class: 'texto-suave' }, el('span', { class: 'girando girando-mini' }), ' Carregando…');
   conteudo.append(aguarde);
   const aoTerminar = promessa => Promise.resolve(promessa).catch(() => {}).finally(() => aguarde.remove());
-  if (abaId === 'importar') aoTerminar(montarImportar(conteudo));
+  if (abaId === 'inicio') aoTerminar(montarInicio(conteudo));
+  else if (abaId === 'importar') aoTerminar(montarImportar(conteudo));
   else if (abaId === 'painel') aoTerminar(montarPainel(conteudo));
   else if (abaId === 'pacientes') aoTerminar(montarPacientes(conteudo));
   else if (abaId === 'culturas') aoTerminar(montarCulturas(conteudo));

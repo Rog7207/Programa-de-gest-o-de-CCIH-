@@ -7926,6 +7926,40 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       ids === 'A,C,E', ids);
   }
 
+  console.log('\n== 132. Bom dia, CCIH: edição, vigência e primeiro acesso do dia (08/12/2026) ==');
+  {
+    const ini = require(path.join(__dirname, '..', 'js', 'inicio.js'));
+    const ed = { id: '2026-12-08', data: '2026-12-08', proxima: '2026-12-10', blocos: [
+      { tipo: 'alerta', id: 'a', titulo: 'Mpox', fonte: { rotulo: 'DIVE', url: 'https://dive.saude.sc.gov.br' } },
+      { tipo: 'artigo', id: 'b', titulo: 'IPCS', paragrafos: ['x'] },
+      { tipo: 'pergunta', id: 'c', pergunta: 'Qual?', opcoes: ['um', 'dois'], certa: 1 }] };
+    verificar('edição válida passa', ini.validarEdicao(ed).ok, ini.validarEdicao(ed).erros);
+    const ruim = ini.validarEdicao({ id: 'x', data: '08/12/2026', proxima: '2026-12-01', blocos: [
+      { tipo: 'video', id: 'v' }, { tipo: 'pergunta', id: 'p', pergunta: 'Q', opcoes: ['a', 'b'], certa: 5 },
+      { tipo: 'noticia', id: 'p', titulo: 'T', fonte: { url: 'javascript:alert(1)' } }] });
+    verificar('edição com data errada, bloco desconhecido, resposta inexistente, id repetido e link perigoso é recusada',
+      !ruim.ok && ruim.erros.length >= 5 && ruim.erros.some(e => /http/.test(e)), ruim.erros);
+    const linhas = [
+      { ID_Edicao: 'E1', Data: '2026-12-05', Conteudo: JSON.stringify({ id: 'E1' }) },
+      { ID_Edicao: 'E2', Data: '2026-12-08', Conteudo: JSON.stringify({ id: 'E2' }) },
+      { ID_Edicao: 'E3', Data: '2026-12-10', Conteudo: JSON.stringify({ id: 'E3' }) }];
+    verificar('vigente: a mais recente até hoje; a de data futura espera o dia dela',
+      ini.edicaoVigente(linhas, '2026-12-09').linha.ID_Edicao === 'E2' && ini.edicaoVigente(linhas, '2026-12-10').linha.ID_Edicao === 'E3'
+      && ini.edicaoVigente(linhas, '2026-12-01') === null);
+    const leituras = [{ ID_Edicao: 'E2', Usuario: 'Maria Silva', Data: '2026-12-08' }];
+    verificar('abre no 1º acesso do dia; não reabre no mesmo dia; reabre no dia seguinte; edição nova reabre',
+      ini.deveAbrirInicio(leituras, 'João', '2026-12-08', 'E2') && !ini.deveAbrirInicio(leituras, 'maria silva', '2026-12-08', 'E2')
+      && ini.deveAbrirInicio(leituras, 'Maria Silva', '2026-12-09', 'E2') && ini.deveAbrirInicio(leituras, 'Maria Silva', '2026-12-08', 'E3')
+      && !ini.deveAbrirInicio(leituras, '', '2026-12-08', 'E2') && !ini.deveAbrirInicio(leituras, 'João', '2026-12-08', null));
+    let r = ini.alternarReacao([], 'E2', 'b', 'aprendi', 'Maria');
+    r = ini.alternarReacao(r, 'E2', 'b', 'aprendi', 'João');
+    r = ini.alternarReacao(r, 'E2', 'b', 'aprendi', 'maria');
+    verificar('reação liga e desliga por pessoa', ini.contarReacoes(r, 'E2', 'b').aprendi === 1 && ini.reagiu(r, 'E2', 'b', 'aprendi', 'João') && !ini.reagiu(r, 'E2', 'b', 'aprendi', 'Maria'));
+    const resp = [{ ID_Edicao: 'E2', Bloco: 'c', Usuario: 'Maria', Opcao: '1', Certa: 'S' }, { ID_Edicao: 'E2', Bloco: 'c', Usuario: 'João', Opcao: '0', Certa: 'N' }];
+    const pl = ini.placarPergunta(resp, 'E2', 'c');
+    verificar('placar da pergunta e resposta de cada um', pl.total === 2 && pl.certas === 1 && ini.respostaDe(resp, 'E2', 'c', 'joão').Opcao === '0');
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

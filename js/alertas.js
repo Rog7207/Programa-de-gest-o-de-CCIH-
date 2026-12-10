@@ -106,9 +106,25 @@ function mesmaSuspeita(surto, investigacao, toleranciaDias) {
 }
 
 /* Cruza o que o banco já sabe sobre os pacientes de uma suspeita, procurando o que eles têm
-   em comum. Não conclui nada — levanta as coincidências que merecem investigação. */
-function correlacionarSurto(prontuarios, bancos) {
+   em comum. Não conclui nada — levanta as coincidências que merecem investigação.
+   Com opcoes {inicio, fim, culturasDoSurto, hoje} (10/12/2026) o cruzamento fica no PERÍODO do surto:
+   internação que cobre [início − 30 d, fim], cirurgia até 90 d antes, dispositivo em uso, e mecanismo/
+   material só das culturas DO surto. Antes lia a vida toda do paciente: internação antiga sem alta
+   virava "juntos por 26.702 dias" e o "resistente a carbapenêmicos" de outra bactéria aparecia num
+   surto de Candida. */
+function correlacionarSurto(prontuarios, bancos, opcoes) {
+  const op = opcoes || {};
   const alvo = new Set(prontuarios.map(normalizarProntuario));
+  const dia = iso => Date.parse(String(iso || '').slice(0, 10) + 'T00:00:00Z');
+  const hojeMs = dia(op.hoje || new Date().toISOString().slice(0, 10));
+  const janIni = op.inicio ? dia(op.inicio) - 30 * 86400000 : NaN, janFim = op.fim ? dia(op.fim) : NaN;
+  const comJanela = isFinite(janIni) && isFinite(janFim);
+  const naJanela = (ini, fim, antesDias) => {
+    if (!comJanela) return true;
+    const a = dia(ini), b = String(fim || '').trim() ? dia(fim) : (isFinite(a) ? Math.max(a, hojeMs) : NaN);
+    if (!isFinite(a)) return false;
+    return a <= janFim && (isFinite(b) ? b : a) >= janIni - (antesDias || 0) * 86400000;
+  };
   const doSurto = lista => (lista || []).filter(l => alvo.has(normalizarProntuario(l.Prontuario)));
   /* Só interessa o que é COMPARTILHADO: valor presente em mais de um paciente. */
   const contarPor = (lista, campo) => {
@@ -125,10 +141,19 @@ function correlacionarSurto(prontuarios, bancos) {
       .sort((a, b) => b.pacientes - a.pacientes);
   };
 
-  const internacoes = doSurto(bancos.internacoes);
-  const cirurgias = doSurto(bancos.cirurgias);
-  const dispositivos = doSurto(bancos.dispositivos);
-  const culturas = doSurto(bancos.culturas);
+  /* Internação sem alta seguida de outra do mesmo paciente terminou, no máximo, quando a seguinte
+     começou — registro antigo que ficou aberto no banco não "dura até hoje". */
+  const todasInt = doSurto(bancos.internacoes).map(i => ({ ...i })).sort((a, b) => String(a.DataInternacao).localeCompare(String(b.DataInternacao)));
+  for (let k = 0; k < todasInt.length; k++) {
+    if (String(todasInt[k].DataAlta || '').trim()) continue;
+    const prox = todasInt.slice(k + 1).find(x => normalizarProntuario(x.Prontuario) === normalizarProntuario(todasInt[k].Prontuario));
+    if (prox && String(prox.DataInternacao || '').trim()) todasInt[k].DataAlta = String(prox.DataInternacao).slice(0, 10);
+  }
+  const internacoes = todasInt.filter(i => naJanela(i.DataInternacao, i.DataAlta));
+  const cirurgias = doSurto(bancos.cirurgias).filter(c => naJanela(c.DataCirurgia, c.DataCirurgia, 60));
+  const dispositivos = doSurto(bancos.dispositivos).filter(d => naJanela(d.DataInstalacao, d.DataRetirada));
+  const idsDoSurto = new Set((op.culturasDoSurto || []).map(c => String(c.ID_Cultura || c)));
+  const culturas = idsDoSurto.size ? doSurto(bancos.culturas).filter(c => idsDoSurto.has(String(c.ID_Cultura))) : doSurto(bancos.culturas);
 
   /* Internações que se sobrepõem no tempo: sem coincidir no tempo não há transmissão cruzada. */
   const sobreposicoes = [];
@@ -137,9 +162,10 @@ function correlacionarSurto(prontuarios, bancos) {
       const a = internacoes[i], b = internacoes[j];
       if (normalizarProntuario(a.Prontuario) === normalizarProntuario(b.Prontuario)) continue;
       const inicioA = Date.parse(String(a.DataInternacao) + 'T00:00:00Z');
-      const fimA = Date.parse(String(a.DataAlta || '2099-12-31') + 'T00:00:00Z');
-      const inicioB = Date.parse(String(b.DataInternacao) + 'T00:00:00Z');
-      const fimB = Date.parse(String(b.DataAlta || '2099-12-31') + 'T00:00:00Z');
+      /* sem alta: está internado até hoje (antes era 2099 — dava dezenas de milhares de dias) */
+      const fimA = String(a.DataAlta || '').trim() ? Date.parse(String(a.DataAlta).slice(0, 10) + 'T00:00:00Z') : hojeMs;
+      const inicioB = Date.parse(String(b.DataInternacao).slice(0, 10) + 'T00:00:00Z');
+      const fimB = String(b.DataAlta || '').trim() ? Date.parse(String(b.DataAlta).slice(0, 10) + 'T00:00:00Z') : hojeMs;
       if (![inicioA, fimA, inicioB, fimB].every(isFinite)) continue;
       if (inicioA <= fimB && inicioB <= fimA) {
         sobreposicoes.push({

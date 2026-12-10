@@ -808,6 +808,24 @@ console.log('\n== 24. Investigação de surtos ==');
     !correlacao.pacientes.includes('999') && correlacao.totais.internacoes === 3, correlacao.totais);
   verificar('procedimento comum encontrado',
     correlacao.procedimentos.length === 1 && correlacao.procedimentos[0].pacientes === 2, correlacao.procedimentos);
+  /* 10/12/2026: no período do surto — internação antiga sem alta não vira "juntos por 26.702 dias",
+     e mecanismo/material vêm só das culturas do surto */
+  const corrJ = alertas.correlacionarSurto(['101', '102'], {
+    internacoes: [
+      { Prontuario: '101', DataInternacao: '2019-03-01', DataAlta: '', SetorAtual: 'Unidade 05' },
+      { Prontuario: '101', DataInternacao: '2026-11-20', DataAlta: '', SetorAtual: 'CTI' },
+      { Prontuario: '102', DataInternacao: '2026-11-25', DataAlta: '2026-12-06', SetorAtual: 'CTI' }],
+    cirurgias: [{ Prontuario: '101', DataCirurgia: '2025-01-10', ProcedimentoNHSN: 'X' }, { Prontuario: '102', DataCirurgia: '2025-02-10', ProcedimentoNHSN: 'X' }],
+    dispositivos: [],
+    culturas: [
+      { ID_Cultura: 'K1', Prontuario: '101', Material: 'Hemocultura', Microrganismo: 'Candida spp' },
+      { ID_Cultura: 'K2', Prontuario: '102', Material: 'Hemocultura', Microrganismo: 'Candida spp' },
+      { ID_Cultura: 'K3', Prontuario: '101', Material: 'Swab de vigilância', Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'Resistente a carbapenêmicos' },
+      { ID_Cultura: 'K4', Prontuario: '102', Material: 'Swab de vigilância', Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'Resistente a carbapenêmicos' }] },
+    { inicio: '2026-11-22', fim: '2026-12-04', culturasDoSurto: [{ ID_Cultura: 'K1' }, { ID_Cultura: 'K2' }], hoje: '2026-12-10' });
+  verificar('cruzamento no período do surto: sobreposição real, sem internação antiga, sem cirurgia antiga, sem mecanismo de outra bactéria',
+    corrJ.sobreposicoes.length === 1 && corrJ.sobreposicoes[0].dias === 12 && corrJ.sobreposicoes[0].mesmoSetor && corrJ.procedimentos.length === 0
+    && corrJ.mecanismos.length === 0 && corrJ.materiais.length === 1 && corrJ.materiais[0].valor === 'Hemocultura', JSON.stringify(corrJ));
   verificar('cirurgia de um paciente só não vira coincidência',
     !correlacao.procedimentos.some(p => p.valor === 'Colecistectomia'));
   verificar('internações simultâneas detectadas', correlacao.sobreposicoes.length === 3, correlacao.sobreposicoes.length);

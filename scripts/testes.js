@@ -8153,6 +8153,28 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     delete global.MINIAPPS_MODELOS;
   })();
 
+  console.log('\n== 137. DNC: fluxo da IA sobre o sinal da evolução (10/12/2026) ==');
+  await (async () => {
+    const fn = require(path.join(__dirname, '..', 'js', 'fluxo-notificaveis.js'));
+    const achado = { prontuario: '10', agravo: 'Tuberculose', detalhe: 'tuberculose', data: '2026-12-05 10:00', textoCompleto: 'Suspeita de tuberculose pulmonar' };
+    const ev = [{ Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-04 08:00', Texto: 'tosse há 3 semanas' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-05 10:00', Texto: 'Suspeita de tuberculose pulmonar' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-05 10:00', Texto: 'Suspeita de tuberculose pulmonar' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-12 08:00', Texto: 'fora da janela' }];
+    const j = fn.janelaDoSinal(achado, ev);
+    verificar('janela do sinal: ±2 dias, marcada por dia, sem repetir a mesma evolução',
+      /^D-1 \(médica\): tosse/.test(j) && (j.match(/tuberculose/g) || []).length === 1 && !/fora da janela/.test(j), j);
+    const roteiro = respostas => { let i = 0; return async () => ({ resposta: respostas[i++], evidencia: 'trecho', votos: [1] }); };
+    const r1 = await fn.executarFluxoNotificavel(achado, roteiro(['vacina']));
+    const r2 = await fn.executarFluxoNotificavel(achado, roteiro(['contato']));
+    const r3 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'nao', 'sim', 'nao']));
+    const r4 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'sim', 'sim', 'sim']));
+    const r5 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'nao', 'nao', 'nao']));
+    verificar('conclusões: vacina não é caso; contato à parte; atual com tratamento é provável; descartada não é caso; sem prova é possível',
+      r1.conclusao === 'nao_e_caso' && r1.caminho.length === 1 && r2.conclusao === 'contato' && r3.conclusao === 'provavel'
+      && r4.conclusao === 'nao_e_caso' && r5.conclusao === 'possivel', JSON.stringify([r1, r2, r3, r4, r5].map(r => r.conclusao)));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

@@ -500,3 +500,14 @@ Problemas que ele apontou analisando na CCIH, corrigidos juntos:
 - O miniapp da visita da UTI leva dado de paciente: não usa o envio direto à planilha do Google
   (ficaria aberto na nuvem). Volta ao arquivo baixado + e-mail; quando o servidor entrar, o
   miniapp enviará direto a ele.
+
+## Segunda análise de IRAS no celular (10/12/2026)
+
+Para não alternar a tela do aplicativo e a do Tasy, a aba Infecções gera ("📱 Segunda análise no
+celular") um miniapp com todas as suspeitas em investigação: dados do caso, análise da IA, evoluções
+médicas de 3 dias antes a 3 depois da data, culturas com antibiograma, antibióticos da semana,
+cirurgias anteriores e anotação da pós-alta. Vai CIFRADO com senha (AES-GCM/PBKDF2, como a visita à
+UTI), a senha por outro canal, e se bloqueia depois de 7 dias; no aparelho ficam só as decisões. As
+decisões voltam por e-mail num arquivo TAMBÉM cifrado com a mesma senha (pedido dele) e são importadas
+na mesma aba, com as regras da segunda análise; o nome digitado no miniapp é a segunda assinatura.
+Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.

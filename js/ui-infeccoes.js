@@ -185,6 +185,7 @@ async function montarInfeccoes(conteudo) {
      AQUI, quando um segundo profissional confirma — ou morre como descartada, com o rastro
      de quem decidiu. */
   const areaSuspeitas = el('div', {});
+  if (typeof cartaoValidacaoCelular === 'function') paineis.confirmar.append(cartaoValidacaoCelular());
   paineis.confirmar.append(areaSuspeitas);
 
   /* ---- Digitação no Tasy: fichas e conciliação (CCIH do HNSC, 22/09/2026) ----

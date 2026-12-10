@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCIH — Segunda análise de IRAS</title>
+<style>
+* { box-sizing: border-box; } body { font-family: system-ui, sans-serif; margin: 0; background: #f2f4f7; color: #1f2933; }
+header { background: #0d3f7a; color: #fff; padding: 14px 16px; font-size: 18px; font-weight: 700; position: sticky; top: 0; z-index: 2; }
+main { padding: 12px; max-width: 760px; margin: 0 auto; }
+.cartao { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+label { display: block; font-size: 13px; color: #61707f; margin-top: 8px; }
+input[type=text], input[type=password], input[type=date], select, textarea { width: 100%; font-size: 16px; padding: 9px; border: 1px solid #c3ccd6; border-radius: 8px; background: #fff; font-family: inherit; }
+button { font-size: 15px; font-weight: 600; border-radius: 8px; padding: 11px; border: none; cursor: pointer; width: 100%; margin-top: 8px; }
+.principal { background: #0d3f7a; color: #fff; } .secundario { background: #fff; color: #0d3f7a; border: 1px solid #0d3f7a; }
+.confirmar { background: #1b6b45; color: #fff; } .descartar { background: #fff; color: #b3261e; border: 1px solid #b3261e; }
+.linha { display: flex; gap: 8px; } .linha > * { flex: 1; }
+.item { border-bottom: 1px solid #eef1f5; padding: 10px 2px; cursor: pointer; }
+.item:active { background: #f2f7fd; }
+.item b { font-size: 15px; }
+.suave { color: #61707f; font-size: 13px; }
+.oculto { display: none; }
+.chip { display: inline-block; border-radius: 10px; padding: 2px 8px; font-size: 12px; font-weight: 600; margin: 4px 4px 0 0; }
+.ia-confirmar { background: #e5f3ec; color: #1b6b45; } .ia-descartar { background: #fbe9e7; color: #b3261e; } .ia-incerto { background: #fdf3dd; color: #7a5a00; }
+.feito { background: #0d3f7a; color: #fff; } .neutro { background: #e7effb; color: #0d3f7a; }
+details { border-top: 1px solid #eef1f5; padding: 8px 0; }
+summary { font-weight: 700; cursor: pointer; color: #0d3f7a; }
+.texto { white-space: pre-wrap; font-size: 14px; line-height: 1.5; background: #f8fafc; border-radius: 8px; padding: 8px; margin: 6px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td, th { border-bottom: 1px solid #eef1f5; padding: 5px 4px; text-align: left; vertical-align: top; }
+.sim { color: #1b6b45; font-weight: 600; } .nao { color: #b3261e; font-weight: 600; } .semdado { color: #777; }
+.aviso { border-left: 5px solid #e5b95c; background: #fdf3dd; color: #633806; }
+.erro { color: #b3261e; font-weight: 600; font-size: 14px; }
+.barra { position: sticky; bottom: 0; background: #f2f4f7; padding: 8px 0; }
+</style>
+</head>
+<body>
+<header>Segunda análise de IRAS <span style="font-size:12px;font-weight:400;opacity:.7">v1</span></header>
+<main>
+  <div class="cartao aviso" id="avisoAbertura">
+    <strong>Este arquivo precisa ser aberto no navegador.</strong>
+    <p>Se você está vendo só este texto, abra pelo Chrome do celular.</p>
+  </div>
+
+  <div class="cartao oculto" id="telaSenha">
+    <strong>Lista cifrada da CCIH</strong>
+    <p class="suave" id="infoLista"></p>
+    <label>Seu nome (fica registrado como segunda assinatura)</label>
+    <input type="text" id="validador" autocomplete="name">
+    <label>Senha da lista</label>
+    <input type="password" id="senha" autocomplete="current-password">
+    <p class="erro" id="erroSenha"></p>
+    <button class="principal" id="abrirLista">Abrir</button>
+  </div>
+
+  <div class="oculto" id="telaLista">
+    <div class="cartao">
+      <div class="linha"><div><b id="contagem"></b><div class="suave" id="infoLista2"></div></div></div>
+      <label>Mostrar</label>
+      <select id="filtro"><option value="pendentes">só as que faltam decidir</option><option value="todas">todas</option><option value="decididas">só as decididas</option></select>
+    </div>
+    <div class="cartao" id="lista"></div>
+    <div class="cartao">
+      <strong>Enviar as decisões à CCIH</strong>
+      <p class="suave">O arquivo sai CIFRADO com a mesma senha da lista. No aplicativo, importe-o em Infecções → "Segunda análise no celular".</p>
+      <button class="principal" id="exportar">Exportar decisões (arquivo cifrado)</button>
+      <div id="statusExporte"></div>
+      <button class="secundario" id="limparEnviadas">Apagar do aparelho as decisões já exportadas</button>
+    </div>
+  </div>
+
+  <div class="oculto" id="telaCaso">
+    <button class="secundario" id="voltar">← Voltar à lista</button>
+    <div class="cartao" id="detalhe"></div>
+    <div class="cartao" id="formulario"></div>
+  </div>
+</main>
+<!--LISTA-CIFRADA-->
+<script>
+const EMAIL_DESTINO = 'defina-o-email-da-ccih@exemplo.br';
+const CHAVE_LOCAL = 'ccih.validacao.iras.v1';
+const $ = id => document.getElementById(id);
+$('avisoAbertura').style.display = 'none';
+
+const LISTA = typeof CIFRADO !== 'undefined' ? CIFRADO : null;
+const META_LISTA = typeof META !== 'undefined' ? META : {};
+let dados = null, senhaAberta = '';
+/* decisões: { [ID_IRAS]: decisão } — no aparelho só o que foi decidido, sem nome do paciente */
+let store = { lista: '', decisoes: {}, exportadas: {} };
+try { const s = JSON.parse(localStorage.getItem(CHAVE_LOCAL) || 'null'); if (s) store = s; } catch (e) { /* aparelho sem armazenamento */ }
+const gravar = () => { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(store)); } catch (e) { /* segue na memória */ } };
+try { $('validador').value = localStorage.getItem(CHAVE_LOCAL + '.nome') || ''; } catch (e) { /* */ }
+
+function el(tag, attrs, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const f of filhos.flat()) if (f !== null && f !== undefined && f !== false) e.append(f.nodeType ? f : document.createTextNode(String(f)));
+  return e;
+}
+const dataBR = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(0, 10).split('-').reverse().join('/') + String(d).slice(10).replace('T', ' ') : String(d || '');
+function deBase64(b64) { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; }
+function paraBase64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
+async function chaveDe(senha, sal, uso) {
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sal, iterations: 150000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, [uso]);
+}
+
+if (LISTA) {
+  const idadeHoras = (Date.now() - new Date(META_LISTA.geradoEm).getTime()) / 3600000;
+  $('telaSenha').classList.remove('oculto');
+  $('infoLista').textContent = `${META_LISTA.total || ''} suspeita(s) · dados extraídos em ${new Date(META_LISTA.geradoEm).toLocaleString('pt-BR')}`
+    + (idadeHoras > 48 ? ` — atenção: mais de ${Math.round(idadeHoras)} h` : '');
+  if (idadeHoras > 7 * 24) {
+    $('telaSenha').replaceChildren(el('strong', {}, 'Esta lista tem mais de 7 dias e foi bloqueada por segurança.'),
+      el('p', { class: 'suave' }, 'Peça à CCIH uma versão atualizada.'));
+  } else {
+    $('abrirLista').onclick = abrir;
+    $('senha').addEventListener('keydown', e => { if (e.key === 'Enter') abrir(); });
+  }
+} else {
+  $('telaSenha').classList.remove('oculto');
+  $('telaSenha').replaceChildren(el('strong', {}, 'Este é o modelo vazio do miniapp.'), el('p', { class: 'suave' }, 'Gere a lista no aplicativo (Infecções → Segunda análise no celular).'));
+}
+
+async function abrir() {
+  if (!$('validador').value.trim()) { $('erroSenha').textContent = 'Informe seu nome.'; return; }
+  try {
+    const chave = await chaveDe($('senha').value, deBase64(LISTA.sal), 'decrypt');
+    const aberto = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deBase64(LISTA.iv) }, chave, deBase64(LISTA.dados));
+    dados = JSON.parse(new TextDecoder().decode(aberto));
+    senhaAberta = $('senha').value;
+    try { localStorage.setItem(CHAVE_LOCAL + '.nome', $('validador').value.trim()); } catch (e) { /* */ }
+    /* lista nova: as decisões de outra lista que já foram exportadas saem do aparelho */
+    if (store.lista && store.lista !== dados.geradoEm) {
+      for (const id of Object.keys(store.decisoes)) if (store.exportadas[id]) { delete store.decisoes[id]; delete store.exportadas[id]; }
+    }
+    store.lista = dados.geradoEm; gravar();
+    $('telaSenha').classList.add('oculto');
+    $('telaLista').classList.remove('oculto');
+    desenharLista();
+  } catch (e) { $('erroSenha').textContent = 'Senha incorreta.'; }
+}
+
+const chipIA = ia => ia ? el('span', { class: 'chip ia-' + (ia.decisao || 'incerto') },
+  '🤖 ' + ({ confirmar: 'IA: confirmar', descartar: 'IA: descartar', incerto: 'IA: incerto' }[ia.decisao] || ('IA: ' + ia.decisao))) : el('span', { class: 'chip neutro' }, 'sem análise de IA');
+
+function desenharLista() {
+  const filtro = $('filtro').value;
+  const casos = dados.casos.filter(k => filtro === 'todas' || (filtro === 'pendentes' ? !store.decisoes[k.id] : !!store.decisoes[k.id]));
+  const decididas = dados.casos.filter(k => store.decisoes[k.id]).length;
+  $('contagem').textContent = `${dados.casos.length} suspeita(s) · ${decididas} decidida(s)`;
+  $('infoLista2').textContent = `lista de ${new Date(dados.geradoEm).toLocaleString('pt-BR')}`;
+  $('lista').replaceChildren(...(casos.length ? casos.map(k => {
+    const d = store.decisoes[k.id];
+    return el('div', { class: 'item', onclick: () => abrirCaso(k) },
+      el('b', {}, `${k.nome || k.prontuario}`), el('div', { class: 'suave' }, `${dataBR(k.data)} · ${k.topografia || 'sem topografia'} · ${k.setor || ''}`),
+      chipIA(k.ia), d ? el('span', { class: 'chip feito' }, d.status === 'confirmado' ? '✓ confirmada' : '✗ descartada') : null,
+      d && store.exportadas[k.id] ? el('span', { class: 'chip neutro' }, 'exportada') : null);
+  }) : [el('p', { class: 'suave' }, 'Nada nesta lista.')]));
+}
+$('filtro').onchange = desenharLista;
+$('voltar').onclick = () => { $('telaCaso').classList.add('oculto'); $('telaLista').classList.remove('oculto'); desenharLista(); window.scrollTo(0, 0); };
+
+function secao(titulo, aberta, ...conteudo) { return el('details', aberta ? { open: true } : {}, el('summary', {}, titulo), ...conteudo); }
+
+function abrirCaso(k) {
+  $('telaLista').classList.add('oculto'); $('telaCaso').classList.remove('oculto'); window.scrollTo(0, 0);
+  const ia = k.ia;
+  const resp = r => ({ sim: 'sim', nao: 'não', sem_dado: '— sem dado', agravamento: 'agravamento' }[r] || r);
+  $('detalhe').replaceChildren(
+    el('b', { style: 'font-size:17px' }, k.nome || k.prontuario), el('div', { class: 'suave' }, `prontuário ${k.prontuario} · ${k.setor || ''}`),
+    el('p', {}, `${k.topografia || 'sem topografia'} · infecção em ${dataBR(k.data)}${k.deteccao && k.deteccao !== k.data ? ' (detectada ' + dataBR(k.deteccao) + ')' : ''}`
+      + `${k.dispositivo ? ' · dispositivo: ' + k.dispositivo : ''}${k.agente ? ' · agente: ' + k.agente : ''}`),
+    el('p', { class: 'suave' }, `Aberta por ${k.criadoPor || '?'} em ${dataBR(k.criadoEm)} · ${k.criterio || ''}`),
+    secao('🤖 Análise da IA', true, ia
+      ? [el('p', {}, chipIA(ia), ia.motivo ? ' ' + ia.motivo : ''), el('p', { class: 'suave' }, `${ia.ficha || ''}${ia.em ? ' · analisado em ' + dataBR(ia.em) : ''}`),
+        ia.culturaSugerida ? el('p', {}, el('b', {}, 'Classificação sugerida da cultura: '), ia.culturaSugerida) : null,
+        ia.caminho.length ? el('table', {}, el('tbody', {}, ia.caminho.map(c => el('tr', {},
+          el('td', {}, c.pergunta), el('td', { class: c.resposta === 'sim' ? 'sim' : c.resposta === 'nao' ? 'nao' : 'semdado' }, resp(c.resposta)),
+          el('td', { class: 'suave' }, c.evidencia || ''))))) : el('ol', {}, ia.passos.map(p => el('li', {}, p))),
+        el('p', { class: 'suave' }, 'Sugestão da IA local — a decisão é sua.')]
+      : el('p', { class: 'suave' }, 'Este caso ainda não passou pela análise noturna.')),
+    secao(`🩺 Evoluções médicas (${k.evolucoes.length}) — 3 dias antes a 3 depois da data`, true, k.evolucoes.length
+      ? k.evolucoes.map((e, i) => el('details', i === 0 ? { open: true } : {}, el('summary', { style: 'font-weight:600;color:#1f2933' }, `${dataBR(e.data)}${e.autor ? ' · ' + e.autor : ''}${e.setor ? ' · ' + e.setor : ''}`),
+          e.sinais ? el('p', { class: 'erro' }, '⚠ ' + e.sinais) : null, el('div', { class: 'texto' }, e.texto)))
+      : el('p', { class: 'suave' }, 'Nenhuma evolução médica guardada nesses dias.')),
+    secao(`🧫 Culturas (${k.culturas.length})`, false, k.culturas.length ? k.culturas.map(c => el('div', { style: 'margin:6px 0' },
+      el('b', {}, `${dataBR(c.data)} · ${c.material}`), el('div', {}, `${c.germe}${c.mecanismo ? ' (' + c.mecanismo + ')' : ''}${c.ligada ? ' · ligada ao caso' : ''}`),
+      c.antibiograma ? el('div', { class: 'suave' }, c.antibiograma) : null, c.classificacao ? el('div', { class: 'suave' }, 'classificação: ' + c.classificacao) : null))
+      : el('p', { class: 'suave' }, 'Sem cultura positiva no episódio.')),
+    secao(`💊 Antibióticos (${k.antibioticos.length})`, false, k.antibioticos.length ? el('ul', {}, k.antibioticos.map(a => el('li', {}, `${a.atb} · ${dataBR(a.inicio)} a ${dataBR(a.fim)} (${a.dias} dias)`)))
+      : el('p', { class: 'suave' }, 'Nenhum na semana da infecção.')),
+    k.cirurgias.length ? secao(`🔪 Cirurgias anteriores (${k.cirurgias.length})`, false, el('ul', {}, k.cirurgias.map(c => el('li', {},
+      `${dataBR(c.data)} · ${c.procedimento} · ${c.dias} dia(s) antes${c.implante ? ' · prótese/implante' : ''}${c.naJanela ? '' : ' · fora da janela'}`)))) : null,
+    k.posAlta ? secao('📞 Vigilância pós-alta (anotação da enfermagem)', true, el('div', { class: 'texto' }, k.posAlta)) : null,
+    k.observacoes ? secao('📝 Diário do caso', true, el('div', { class: 'texto' }, k.observacoes)) : null);
+  desenharFormulario(k);
+}
+
+function desenharFormulario(k) {
+  const d = store.decisoes[k.id] || {};
+  const ehIsc = t => /isc|sitiocirurg|cirurgic/.test(String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, ''));
+  const topos = dados.topografias.includes(k.topografia) || !k.topografia ? dados.topografias : [k.topografia, ...dados.topografias];
+  const selTopo = el('select', {}, topos.map(t => el('option', { value: t, selected: t === (d.topografia || k.topografia) }, t)));
+  const selDisp = el('select', {}, ['', 'CVC', 'VM', 'SVD', 'Nenhum'].map(x => el('option', { value: x, selected: x === (d.dispositivo !== undefined ? d.dispositivo : k.dispositivo) }, x || '—')));
+  const data = el('input', { type: 'date', value: d.data || k.deteccao || k.data });
+  const agAtual = d.agente || (k.culturaAgente ? { tipo: 'cultura', cultura: k.culturaAgente } : k.agente === dados.semCultura ? { tipo: 'sem' } : k.agente ? { tipo: 'outro', texto: k.agente } : {});
+  const selAgente = el('select', {}, el('option', { value: '' }, '— escolher —'),
+    k.culturas.map(c => el('option', { value: 'c:' + c.id, selected: agAtual.tipo === 'cultura' && agAtual.cultura === c.id }, `${dataBR(c.data)} · ${c.material} · ${c.germe}`)),
+    el('option', { value: 'sem', selected: agAtual.tipo === 'sem' }, dados.semCultura),
+    el('option', { value: 'outro', selected: agAtual.tipo === 'outro' }, 'Outro (digitar)…'));
+  const outro = el('input', { type: 'text', value: agAtual.tipo === 'outro' ? agAtual.texto || '' : '', placeholder: 'microrganismo', class: agAtual.tipo === 'outro' ? '' : 'oculto' });
+  selAgente.onchange = () => outro.classList.toggle('oculto', selAgente.value !== 'outro');
+  const selCir = el('select', {}, el('option', { value: '' }, k.cirurgias.length ? '— escolher a cirurgia —' : '— nenhuma cirurgia anterior —'),
+    k.cirurgias.map(c => el('option', { value: c.id, selected: c.id === (d.cirurgia || k.cirurgiaAtual) }, `${dataBR(c.data)} · ${c.procedimento.slice(0, 40)} · ${c.dias} d${c.naJanela ? '' : ' (fora da janela)'}`)));
+  const linhaCir = el('div', { class: ehIsc(selTopo.value) ? '' : 'oculto' }, el('label', {}, 'Cirurgia da ISC (a data da infecção passa a ser a da cirurgia)'), selCir);
+  selTopo.onchange = () => linhaCir.classList.toggle('oculto', !ehIsc(selTopo.value));
+  const obs = el('textarea', { rows: 3, placeholder: 'observação da segunda análise (opcional)' }, d.observacao || '');
+  const ligadas = k.culturas.filter(c => c.ligada);
+  const selsDescarte = ligadas.map(c => ({ c, sel: el('select', {}, el('option', { value: '' }, '— escolher —'),
+    dados.classesDescarte.map(o => el('option', { value: o, selected: (d.culturasDescarte || {})[c.id] === o }, o)),
+    el('option', { value: '__manter__', selected: d.status === 'descartado' && !(d.culturasDescarte || {})[c.id] }, 'manter como está')) }));
+  const blocoDescarte = el('div', { class: 'oculto' }, el('label', {}, 'Ao descartar, como classificar as culturas ligadas?'),
+    ...selsDescarte.map(x => el('div', {}, el('div', { class: 'suave' }, `${dataBR(x.c.data)} · ${x.c.material} · ${x.c.germe}`), x.sel)));
+  const erro = el('p', { class: 'erro' });
+  const registrar = status => {
+    if (status === 'descartado' && ligadas.length && blocoDescarte.classList.contains('oculto')) { blocoDescarte.classList.remove('oculto'); erro.textContent = 'Escolha a classificação das culturas e toque em descartar de novo.'; return; }
+    if (status === 'descartado' && selsDescarte.some(x => !x.sel.value)) { erro.textContent = 'Escolha a classificação de cada cultura (ou "manter como está").'; return; }
+    const agente = selAgente.value.startsWith('c:') ? { tipo: 'cultura', cultura: selAgente.value.slice(2) } : selAgente.value === 'sem' ? { tipo: 'sem' }
+      : selAgente.value === 'outro' ? { tipo: 'outro', texto: outro.value.trim() } : {};
+    const culturasDescarte = {};
+    if (status === 'descartado') selsDescarte.forEach(x => { if (x.sel.value && x.sel.value !== '__manter__') culturasDescarte[x.c.id] = x.sel.value; });
+    store.decisoes[k.id] = { id: k.id, status, topografia: selTopo.value, dispositivo: selDisp.value, data: data.value, agente,
+      cirurgia: ehIsc(selTopo.value) ? selCir.value : '', observacao: obs.value.trim(), culturasDescarte,
+      validador: $('validador').value.trim(), decididoEm: new Date().toISOString().slice(0, 16).replace('T', ' ') };
+    delete store.exportadas[k.id];
+    gravar();
+    $('voltar').click();
+  };
+  $('formulario').replaceChildren(
+    el('strong', {}, 'Sua decisão'),
+    d.status ? el('p', { class: 'suave' }, `Já decidido: ${d.status} em ${dataBR(d.decididoEm)} — pode alterar.`) : null,
+    el('label', {}, 'Data da infecção (início dos sintomas)'), data,
+    el('label', {}, 'Topografia'), selTopo, el('label', {}, 'Dispositivo'), selDisp,
+    el('label', {}, 'Agente'), selAgente, outro, linhaCir,
+    el('label', {}, 'Observação'), obs, blocoDescarte, erro,
+    el('div', { class: 'linha barra' }, el('button', { class: 'confirmar', onclick: () => registrar('confirmado') }, '✓ Confirmar IRAS'),
+      el('button', { class: 'descartar', onclick: () => registrar('descartado') }, '✗ Descartar')),
+    d.status ? el('button', { class: 'secundario', onclick: () => { delete store.decisoes[k.id]; delete store.exportadas[k.id]; gravar(); $('voltar').click(); } }, 'Desfazer a decisão') : null);
+}
+
+/* Exportação: decisões CIFRADAS com a senha da lista (pedido de 09/12/2026). Arquivo baixado
+   + botão de e-mail para anexar — como na visita à UTI. */
+async function exportar() {
+  const ids = Object.keys(store.decisoes);
+  const status = $('statusExporte');
+  if (!ids.length) { status.replaceChildren(el('p', { class: 'erro' }, 'Nenhuma decisão para exportar.')); return; }
+  const pacote = { tipo: 'validacao_iras', versao: 1, lista: dados.geradoEm, exportadoEm: new Date().toISOString(), validador: $('validador').value.trim(),
+    decisoes: ids.map(id => store.decisoes[id]) };
+  const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const chave = await chaveDe(senhaAberta, sal, 'encrypt');
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, new TextEncoder().encode(JSON.stringify(pacote))));
+  const texto = JSON.stringify({ sal: paraBase64(sal), iv: paraBase64(iv), dados: paraBase64(cifrado) });
+  const agora = new Date(), carimbo = agora.toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const nome = `validacao-iras-${carimbo}.ccih.json`;
+  const blob = new Blob([texto], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: nome }); document.body.appendChild(a); a.click(); a.remove();
+  ids.forEach(id => { store.exportadas[id] = agora.toISOString(); }); gravar();
+  const email = el('a', { href: 'mailto:' + EMAIL_DESTINO + '?subject=' + encodeURIComponent('CCIH — ' + nome) + '&body=' + encodeURIComponent('Segue em anexo o arquivo cifrado ' + nome + ' (anexe-o pela pasta Downloads).'),
+    style: 'display:block;margin-top:8px;padding:10px;border:1px solid #0d3f7a;border-radius:8px;color:#0d3f7a;font-weight:700;text-align:center;text-decoration:none' },
+    '✉ Abrir e-mail para ' + EMAIL_DESTINO + ' (anexe o arquivo baixado)');
+  status.replaceChildren(el('p', { class: 'suave' }, `Arquivo "${nome}" salvo em Downloads com ${ids.length} decisão(ões), cifrado.`), email,
+    el('a', { href: url, download: nome, style: 'display:block;margin-top:6px;text-align:center' }, '↓ Baixar de novo'));
+  desenharLista();
+}
+$('exportar').onclick = () => exportar().catch(e => $('statusExporte').replaceChildren(el('p', { class: 'erro' }, 'Não foi possível exportar: ' + e.message)));
+$('limparEnviadas').onclick = () => {
+  const n = Object.keys(store.exportadas).length;
+  for (const id of Object.keys(store.exportadas)) delete store.decisoes[id];
+  store.exportadas = {}; gravar(); desenharLista();
+  $('statusExporte').replaceChildren(el('p', { class: 'suave' }, `${n} decisão(ões) exportada(s) apagada(s) do aparelho.`));
+};
+</script>
+</body>
+</html>

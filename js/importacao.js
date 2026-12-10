@@ -2305,7 +2305,12 @@ function lerChecklistsTasy(matriz) {
   for (let i = 0; i < Math.min(limpas.length, 12); i++) {
     const n = limpas[i].map(c => normalizarTexto(c));
     const juntas = n.join(' ');
-    if (!titulo && /checklist|check list/.test(juntas.replace(/\s/g, ''))) { titulo = limpas[i].filter(Boolean).join(' '); reconhecido = true; tipoTitulo = tipoDeChecklist(titulo); }
+    /* Relatório de evoluções (2394) não é checklist, mesmo que algum texto de evolução cite um
+       "check-list" nas primeiras linhas (10/12/2026: o 2394 caía aqui e saía "veio vazio"). O título
+       é linha curta, de poucas células. */
+    if (n.includes('dsevolucao') || n.includes('cdevolucao')) return { reconhecido: false, linhas, problemas, titulo: '', resumo };
+    const celulasTitulo = limpas[i].filter(Boolean);
+    if (!titulo && celulasTitulo.length <= 3 && celulasTitulo.join(' ').length <= 200 && /checklist|check list/.test(juntas.replace(/\s/g, ''))) { titulo = celulasTitulo.join(' '); reconhecido = true; tipoTitulo = tipoDeChecklist(titulo); }
     const iAtd = n.findIndex(x => x === 'atendimento' || x === 'nratendimento');
     const iData = n.findIndex(x => x === 'dtavaliacao' || x === 'dataavaliacao' || x === 'dtavaliacao');
     if (iAtd >= 0 && iData >= 0) {

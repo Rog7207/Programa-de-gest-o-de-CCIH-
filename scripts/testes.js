@@ -6928,6 +6928,9 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('o 1116 só com o quadro-resumo é reconhecido (sem linhas) e os números do quadro são lidos',
       vazio.reconhecido && vazio.linhas.length === 0 && vazio.resumo.avaliacoes === 12 && vazio.resumo.conformes === 9 && vazio.resumo.taxa === '75,0', JSON.stringify(vazio));
     verificar('planilha comum não é reconhecida', !imp.lerChecklistsTasy([['Prontuário', 'Nome', 'Setor'], ['1', 'x', 'y']]).reconhecido);
+    /* 10/12/2026: o 2394 (evoluções) caía no leitor de checklists quando um texto citava "check-list" */
+    const ev2394 = [['Nr atendimento', 'Cd evolucao', 'Dt evolucao', 'Ds evolucao'], ['1523700', '9168927', '46365', 'Realizado check-list de cirurgia segura; paciente estável']];
+    verificar('relatório de evoluções (2394) que cita check-list no texto não é checklist', !imp.lerChecklistsTasy(ev2394).reconhecido);
     verificar('tipo pelo texto: CVC e SVD', imp.tipoDeChecklist('Check List CVC - Cateter venoso central') === 'CVC' && imp.tipoDeChecklist('Checklist SVD') === 'SVD');
     const internacoes = [{ Atendimento: '1476814', Prontuario: '500' }];
     const m1 = imp.mesclarChecklists(r.linhas, [], internacoes, 'Teste', '2026-11-16 10:00');

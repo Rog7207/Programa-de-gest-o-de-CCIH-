@@ -1823,8 +1823,8 @@ console.log('\n== 89. Sinais vitais na evolução e preparação da visita à UT
   const mp = require(path.join(__dirname, '..', 'js', 'miniapps-pasta.js'));
   global.injetarVocabularios = mp.injetarVocabularios;
   const protocoloFonte = fs.readFileSync(path.join(__dirname, '..', 'js', 'protocolo-atb.js'), 'utf-8');
-  verificar('modelos existem para visita, higiene e os 4 protocolos de decisão de ATB (apps.html fica de fora)',
-    Object.keys(modelo.MINIAPPS_MODELOS).sort().join(',') === 'decisao-atb-gestante.html,decisao-atb-pediatria.html,decisao-atb-uti.html,decisao-atb.html,higiene-maos.html,visita-uti.html');
+  verificar('modelos existem para visita, higiene, validação de IRAS e os 4 protocolos de decisão de ATB (apps.html fica de fora)',
+    Object.keys(modelo.MINIAPPS_MODELOS).sort().join(',') === 'decisao-atb-gestante.html,decisao-atb-pediatria.html,decisao-atb-uti.html,decisao-atb.html,higiene-maos.html,validacao-iras.html,visita-uti.html');
   verificar('cada variante da decisão leva o id do seu protocolo',
     modelo.MINIAPPS_MODELOS['decisao-atb.html'].includes("const PROTOCOLO_ID = 'emergencia-adulto';") && modelo.MINIAPPS_MODELOS['decisao-atb-uti.html'].includes("const PROTOCOLO_ID = 'uti-nosocomial';")
     && modelo.MINIAPPS_MODELOS['decisao-atb-gestante.html'].includes("const PROTOCOLO_ID = 'gestante';") && modelo.MINIAPPS_MODELOS['decisao-atb-pediatria.html'].includes("const PROTOCOLO_ID = 'pediatria';"));
@@ -8097,6 +8097,61 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       mp.MINIAPPS_COM_PACIENTE.includes('visita-uti.html') && !sem.ENVIO_URL && !sem.ENVIO_SEGREDO && sem.EMAIL_DESTINO === 'ccih@h'
       && mp.injetarInstalacao("const ENVIO_URL = '';\nconst EMAIL_DESTINO = 'x';", sem).includes("const ENVIO_URL = '';"));
   }
+
+  console.log('\n== 136. Segunda análise no celular: dados cifrados, decisões de volta (09/12/2026) ==');
+  await (async () => {
+    const va = require(path.join(__dirname, '..', 'js', 'validacao-iras.js'));
+    Object.assign(global, { identidadePorNome: imp.identidadePorNome, culturasDoEpisodio: imp.culturasDoEpisodio, culturasLigadasAoCaso: imp.culturasLigadasAoCaso,
+      cirurgiasDoEpisodio: imp.cirurgiasDoEpisodio, cursosDeAntibiotico: imp.cursosDeAntibiotico, acrescentarObservacao: imp.acrescentarObservacao,
+      vincularCirurgiaIsc: imp.vincularCirurgiaIsc, reclassificarCulturaComoAgente: imp.reclassificarCulturaComoAgente, reclassificarCulturasDoDescarte: imp.reclassificarCulturasDoDescarte,
+      grupoTopografia: imp.grupoTopografia, CLASSES_APOS_DESCARTE: imp.CLASSES_APOS_DESCARTE, SEM_CULTURA_VALIDA: 'Sem cultura positiva válida' });
+    const bancos = () => ({
+      pacientes: { pacientes: [{ Prontuario: '10', Nome: 'Fulana de Tal' }, { Prontuario: '20', Nome: 'Beltrano' }], internacoes: [{ Prontuario: '10', Atendimento: 'A10', DataInternacao: '2026-11-20' }] },
+      iras: { casos: [
+        { ID_IRAS: 'IRA-1', Prontuario: '10', DataInfeccao: '2026-12-01', Topografia: 'IPCS com confirmação laboratorial', Setor: 'CTI', StatusInvestigacao: 'em investigação', CriadoPor: 'Ana', Observacoes: '[2026-12-01 — Ana] febre' },
+        { ID_IRAS: 'IRA-2', Prontuario: '20', DataInfeccao: '2026-12-05', Topografia: 'ISC incisional superficial', Setor: 'Unidade 05', StatusInvestigacao: 'em investigação', ID_CirurgiaAssociada: 'K1' },
+        { ID_IRAS: 'IRA-3', Prontuario: '20', DataInfeccao: '2026-10-01', Topografia: 'PAV', StatusInvestigacao: 'confirmado' }] },
+      culturas: { culturas: [
+        { ID_Cultura: 'C1', Prontuario: '10', DataColeta: '2026-12-01', Material: 'Hemocultura', Microrganismo: 'Klebsiella pneumoniae', StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS', ID_IRAS: 'IRA-1' },
+        { ID_Cultura: 'C2', Prontuario: '20', DataColeta: '2026-12-05', Material: 'Secreção de ferida', Microrganismo: 'Staphylococcus aureus', StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS — ISC', ID_IRAS: 'IRA-2' }],
+        sensibilidade: [{ ID_Cultura: 'C1', Antibiotico: 'Meropenem', Resultado: 'R' }, { ID_Cultura: 'C1', Antibiotico: 'Amicacina', Resultado: 'S' }] },
+      cirurgias: { cirurgias: [{ ID_Cirurgia: 'K1', Prontuario: '20', DataCirurgia: '2026-11-25', Procedimento: 'Colecistectomia', ID_IRAS: 'IRA-2', ISC: 'S', StatusVigilancia: 'em investigação', ObservacoesVigilancia: '[2026-12-05 — Mayara] secreção na ferida' }] },
+      antibioticos: { prescricoes: [{ ID_Prescricao: 'P1', Prontuario: '10', Antibiotico: 'Meropenem', DataInicio: '2026-11-30', DataFim: '2026-12-08' }] },
+      evolucoes: { evolucoes: [{ Prontuario: '10', Atendimento: 'A10', Categoria: 'E', DataEvolucao: '2026-12-02 09:00', Texto: 'febre 39, hemocultura colhida' },
+        { Prontuario: '10', Atendimento: 'A10', Categoria: 'E', DataEvolucao: '2026-11-20 09:00', Texto: 'admissão' }] } });
+    const ia = new Map([['IRA-1', { decisao: { decisao: 'confirmar', motivo: 'hemocultura positiva' }, rotuloFicha: 'IPCS', em: '2026-12-07 16:19', caminho: [{ pergunta: 'Há hemocultura?', resposta: 'sim', fonte: 'banco', evidencia: 'Klebsiella' }] }]]);
+    const dados = va.montarDadosValidacao(bancos(), ia, '2026-12-09', { vocab: { topografias: ['PAV'] }, geradoEm: 'g' });
+    const k1 = dados.casos.find(k => k.id === 'IRA-1'), k2 = dados.casos.find(k => k.id === 'IRA-2');
+    verificar('miniapp leva só as suspeitas em investigação, com IA, evolução da semana, culturas com antibiograma, antibiótico e anotação da pós-alta',
+      dados.casos.length === 2 && k1.nome === 'Fulana de Tal' && k1.ia.decisao === 'confirmar' && k1.evolucoes.length === 1 && /hemocultura colhida/.test(k1.evolucoes[0].texto)
+      && k1.culturas[0].antibiograma === 'R: Meropenem · S: Amicacina' && k1.culturas[0].ligada && k1.antibioticos[0].atb === 'Meropenem'
+      && /secreção na ferida/.test(k2.posAlta) && k2.cirurgias[0].id === 'K1', JSON.stringify({ k1, k2 }).slice(0, 600));
+    /* decisões de volta: cifra com a senha e decifra no aplicativo */
+    const pacote = { tipo: 'validacao_iras', versao: 1, validador: 'Dra. B', decisoes: [
+      { id: 'IRA-1', status: 'confirmado', topografia: 'IPCS com confirmação laboratorial', dispositivo: 'CVC', data: '2026-11-30', agente: { tipo: 'cultura', cultura: 'C1' }, observacao: 'ok' },
+      { id: 'IRA-2', status: 'descartado', topografia: 'ISC incisional superficial', agente: { tipo: 'sem' }, culturasDescarte: { C2: 'Colonização' } },
+      { id: 'IRA-3', status: 'descartado' }] };
+    const env = await va.cifrarValidacao(pacote, 'senha-forte');
+    const aberto = await va.decifrarValidacao(JSON.stringify(env), 'senha-forte');
+    let erroSenha = ''; try { await va.decifrarValidacao(env, 'errada'); } catch (e) { erroSenha = e.message; }
+    verificar('arquivo de decisões cifrado: abre com a senha e recusa senha errada', aberto.decisoes.length === 3 && /Senha errada/.test(erroSenha));
+    const B = bancos(); const b = { casos: B.iras.casos, culturas: B.culturas.culturas, cirurgias: B.cirurgias.cirurgias };
+    const rs = aberto.decisoes.map(d => va.aplicarDecisaoValidacao(b, { ...d, validador: d.validador || aberto.validador }, { usuario: 'Teste', agora: '2026-12-09 10:00', hoje: '2026-12-09' }));
+    const c1 = b.casos[0], c2 = b.casos[1], cir = b.cirurgias[0], cul2 = b.culturas[1];
+    verificar('confirmação pelo celular: status, segunda assinatura do validador, agente da cultura, data e dispositivo',
+      rs[0].ok && c1.StatusInvestigacao === 'confirmado' && c1.ConfirmadoPor === 'Dra. B' && c1.ID_CulturaAgente === 'C1' && c1.DataInfeccao === '2026-11-30'
+      && c1.DispositivoAssociado === 'CVC' && /Segunda análise \(celular\)/.test(c1.Observacoes), JSON.stringify(c1));
+    verificar('descarte pelo celular: cultura reclassificada e desligada, cirurgia volta a "sem infecção"; caso já confirmado não é tocado',
+      rs[1].ok && c2.StatusInvestigacao === 'descartado' && cul2.AvaliacaoCCIH === 'Colonização' && cul2.ID_IRAS === '' && cir.ISC === '' && cir.StatusVigilancia === 'sem infecção'
+      && !rs[2].ok && /já está "confirmado"/.test(rs[2].motivo), JSON.stringify({ c2, cul2, cir, r3: rs[2] }));
+    const modelos = require(path.join(__dirname, '..', 'js', 'miniapps-modelos.js'));
+    global.MINIAPPS_MODELOS = modelos.MINIAPPS_MODELOS;
+    global.injetarInstalacao = require(path.join(__dirname, '..', 'js', 'miniapps-pasta.js')).injetarInstalacao;
+    const html = va.gerarHTMLValidacao(env, { geradoEm: '2026-12-09T10:00:00Z', total: 2 }, { ENVIO_URL: 'https://x', EMAIL_DESTINO: 'ccih@hospital' });
+    verificar('página do miniapp: lista cifrada embutida, e-mail da CCIH, sem envio direto e sem nome em claro',
+      html.includes('var CIFRADO = ') && html.includes("const EMAIL_DESTINO = 'ccih@hospital'") && !html.includes('https://x') && !html.includes('Fulana'));
+    delete global.MINIAPPS_MODELOS;
+  })();
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);

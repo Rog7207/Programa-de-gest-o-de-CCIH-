@@ -44,7 +44,18 @@ function injetarInstalacao(html, valores) {
   return saida;
 }
 
+/* Miniapps que levam DADO DE PACIENTE (a visita da UTI: prontuário, leito, observações) não
+   recebem o envio direto ao Apps Script: a planilha do Google guardaria esses dados abertos na
+   nuvem. Voltam ao arquivo baixado + e-mail (decisão de 09/12/2026; quando o servidor entrar,
+   o miniapp enviará direto a ele). */
+const MINIAPPS_COM_PACIENTE = ['visita-uti.html'];
+function semEnvioDireto(instalacao) {
+  const v = { ...(instalacao || {}) };
+  delete v.ENVIO_URL; delete v.ENVIO_SEGREDO;
+  return v;
+}
 function montarMiniappParaPasta(arquivo, vocabulario, instalacao) {
+  if (MINIAPPS_COM_PACIENTE.includes(arquivo)) instalacao = semEnvioDireto(instalacao);
   if (typeof MINIAPPS_MODELOS !== 'object' || !MINIAPPS_MODELOS[arquivo]) {
     throw new Error(`modelo de ${arquivo} não carregado — rode node scripts/montar-miniapps.js`);
   }
@@ -52,5 +63,5 @@ function montarMiniappParaPasta(arquivo, vocabulario, instalacao) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { MINIAPPS_PARA_PASTA, injetarVocabularios, injetarInstalacao, montarMiniappParaPasta };
+  module.exports = { MINIAPPS_PARA_PASTA, MINIAPPS_COM_PACIENTE, semEnvioDireto, injetarVocabularios, injetarInstalacao, montarMiniappParaPasta };
 }

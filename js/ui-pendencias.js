@@ -143,9 +143,7 @@ async function montarPendencias(conteudo) {
             return [tr, det];
           }))))
         : el('p', { class: 'texto-suave' }, 'Sem cultura positiva nos últimos 30 dias.'),
-      evoMedica ? el('details', {}, el('summary', {}, `🩺 Última evolução médica (${String(evoMedica.DataEvolucao || '').slice(0, 10)}${evoMedica.Autor ? ' — ' + evoMedica.Autor : ''})`),
-        evoMedica.SinaisInfeccao ? el('p', { class: 'aviso-erro-texto' }, `⚠ Sinais sugestivos de infecção: ${evoMedica.SinaisInfeccao}`) : null,
-        el('p', { class: 'texto-suave', style: 'white-space:pre-wrap' }, evoMedica.Texto || '')) : el('p', { class: 'texto-suave' }, 'Sem evolução médica registrada.'),
+      blocoEvolucoesRecentes(bancos.evolucoes.evolucoes || [], e => ehDele(e.Prontuario) || atds.has(normalizarProntuario(e.Atendimento)), hoje),
 
       /* ---- Blocos de pendência ---- */
       el('h3', {}, `Pendências (${fmtInt(p.total)})`),

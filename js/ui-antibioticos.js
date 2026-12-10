@@ -71,6 +71,12 @@ async function montarAntibioticosNovo(conteudo) {
     .sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)) || b.dias - a.dias);
   const ativosSemProntuario = cursos.filter(c => String(c.fim) >= hoje && !temProntuario(c)).length;
   const alertas = alertasDeAntibioticos({ antibioticos: banco, culturas: bancoCulturas }, hoje);
+  /* Alerta já VISTO (avaliação do mesmo paciente e antibiótico feita depois que o alerta
+     surgiu) sai do quadro vermelho — antes ele ficava lá mesmo depois de analisado (09/12/2026).
+     Mesma regra do cartão de antibióticos do Painel de controle (painel.js). */
+  const alertaVisto = a => typeof alertaATBVisto === 'function'
+    && alertaATBVisto(a, avaliacoes, inicioDoAlertaATB(a, DIAS_CURSO_PROLONGADO));
+  const alertasAbertos = alertas.filter(a => !alertaVisto(a));
   /* Por chave, não por referência: alertasDeAntibioticos monta os próprios cursos. */
   const chaveCurso = c => normalizarProntuario(c.Prontuario) + '|' + normalizarTexto(c.Antibiotico) + '|' + c.inicio;
   const alertasDoCurso = curso => alertas.filter(a => chaveCurso(a.curso) === chaveCurso(curso));
@@ -98,21 +104,22 @@ async function montarAntibioticosNovo(conteudo) {
     ['cursos ativos hoje', ativos.length],
     ['pacientes em antibiótico', pacientesEmATB],
     ['pendentes de avaliação', pendentes.length],
-    ['alertas', alertas.length],
+    ['alertas sem avaliação', alertasAbertos.length],
     ['avaliações registradas', avaliacoes.length]
   ].map(([r, n]) => el('div', { class: 'cartao cartao-numero' },
     el('div', { class: 'numero-grande' }, fmtInt(n)), el('div', { class: 'texto-suave' }, r)))));
 
   /* ---- Alertas ---- */
-  if (alertas.length) {
+  if (alertasAbertos.length) {
     const ICONE = { resistencia: '🦠', dose: '💊', duracao: '⏱' };
     conteudo.append(el('div', { class: 'aviso-erro' },
-      el('div', { class: 'alerta-titulo' }, `Alertas de antimicrobianos (${alertas.length})`),
-      alertas.slice(0, 12).map(a => el('div', { class: 'alerta-item linha-clicavel',
+      el('div', { class: 'alerta-titulo' }, `Alertas de antimicrobianos sem avaliação (${alertasAbertos.length})`
+        + (alertas.length > alertasAbertos.length ? ` · ${alertas.length - alertasAbertos.length} já avaliado(s)` : '')),
+      alertasAbertos.slice(0, 12).map(a => el('div', { class: 'alerta-item linha-clicavel',
         title: 'Abre a avaliação deste curso na fila',
         onclick: () => abrirCursoDoAlerta(a.curso) },
         `${ICONE[a.tipo]} ${nomeDe(a.curso.Prontuario)} (${a.curso.Setor || 'sem setor'}): ${a.detalhe}`)),
-      alertas.length > 12 ? el('div', { class: 'texto-suave' }, `… e mais ${alertas.length - 12}.`) : null));
+      alertasAbertos.length > 12 ? el('div', { class: 'texto-suave' }, `… e mais ${alertasAbertos.length - 12}.`) : null));
   }
 
   /* ---- Fila de avaliação ---- */
@@ -223,11 +230,9 @@ async function montarAntibioticosNovo(conteudo) {
           return [linha, detalhe];
         })))
         : el('p', { class: 'texto-suave' }, 'Sem cultura positiva nos últimos 30 dias.'),
-      evoMedica ? el('details', {},
-        el('summary', {}, `🩺 Última evolução médica (${String(evoMedica.DataEvolucao || '').slice(0, 10)}${evoMedica.Autor ? ' — ' + evoMedica.Autor : ''})`),
-        evoMedica.SinaisInfeccao ? el('p', { class: 'aviso-erro-texto' }, `⚠ Sinais sugestivos de infecção: ${evoMedica.SinaisInfeccao}`) : null,
-        el('p', { class: 'texto-suave', style: 'white-space:pre-wrap' }, evoMedica.Texto || ''))
-        : el('p', { class: 'texto-suave' }, 'Sem evolução médica registrada para este paciente.'),
+      /* últimos dias de evolução, não só a mais recente (09/12/2026) */
+      blocoEvolucoesRecentes(bancoEvolucoes.evolucoes || [],
+        e => normalizarProntuario(e.Prontuario) === chavePaciente || atds.has(normalizarProntuario(e.Atendimento)), hoje),
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(curso.Prontuario); } },
           'Ver ficha do paciente')),

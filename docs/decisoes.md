@@ -479,3 +479,24 @@ cobertura "não verificável"); multirresistente em paciente internado sem isola
 pinta o setor (a Unidade 12 é o setor de isolamento). ÂMBAR: 2 ou mais IRAS em 30 dias, alerta de
 antibiótico fora do prazo. A regra de cobertura fica pausada quando não há carga de prescrições de
 hoje ou de ontem.
+
+## Correções da análise de antibióticos e IRAS (09/12/2026)
+
+Problemas que ele apontou analisando na CCIH, corrigidos juntos:
+- Alerta de antibiótico já avaliado sai do quadro vermelho (avaliação feita depois que o alerta surgiu).
+- Antibiótico suspenso no Tasy: num dia em que o relatório diário (2365) foi importado, o paciente
+  que não aparece com a droga parou de recebê-la — inclusive quando era o único antibiótico dele.
+  Só a linha que é do relatório diário (dose ou dia de terapia) conta como dia carregado.
+- Descartar a suspeita de IRAS pede a classificação real de cada cultura ligada (colonização,
+  presente na admissão, contaminação, repetição) e a desliga do caso; as culturas de casos já
+  descartados aparecem numa lista na aba Infecções para reclassificar.
+- A avaliação de antimicrobianos pode abrir suspeita de IRAS (vai para a segunda análise).
+- O cartão do antibiótico e a tela de Pendências mostram as evoluções médicas dos últimos 5 dias
+  (banco do dia + histórico acumulado, lido só quando aberto).
+- Na segunda análise, a data da infecção é editável (início dos sintomas) e as cirurgias são
+  recalculadas por ela; "mostrar cirurgias mais antigas" tira o limite de 180 dias.
+- A anotação da pós-alta e o diário do caso aparecem em todos os cartões do caso, ao lado da
+  análise da IA — buscando a cirurgia pelos dois vínculos. "Uma coisa não pode apagar a outra."
+- O miniapp da visita da UTI leva dado de paciente: não usa o envio direto à planilha do Google
+  (ficaria aberto na nuvem). Volta ao arquivo baixado + e-mail; quando o servidor entrar, o
+  miniapp enviará direto a ele.

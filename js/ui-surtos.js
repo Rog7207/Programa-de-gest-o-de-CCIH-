@@ -163,7 +163,7 @@ async function montarSurtos(conteudo) {
     const correlacao = correlacionarSurto(prontuarios, {
       internacoes: pacientes.internacoes, cirurgias: cirurgias.cirurgias,
       dispositivos: dispositivos.dispositivos, culturas: culturas.culturas
-    });
+    }, { inicio: suspeita.Inicio, fim: suspeita.Fim, culturasDoSurto: suspeita.Culturas || [], hoje: hojeISO() });
 
     const campo = (rotulo, valor, linhas) => {
       const entrada = linhas

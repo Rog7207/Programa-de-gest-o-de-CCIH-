@@ -35,7 +35,8 @@ function montarDadosVisitaUTI(preparacao) {
 function gerarHTMLVisitaUTI(cifrado, meta, vocabulario, instalacao) {
   if (typeof VISITA_UTI_MODELO !== 'string') throw new Error('js/miniapps-modelos.js não carregado — rode node scripts/montar-miniapps.js');
   let html = injetarVocabularios(VISITA_UTI_MODELO, vocabulario);
-  if (instalacao && typeof injetarInstalacao === 'function') html = injetarInstalacao(html, instalacao);
+  /* sem envio direto à planilha: a visita leva dado de paciente (09/12/2026) — só o e-mail */
+  if (instalacao && typeof injetarInstalacao === 'function') html = injetarInstalacao(html, typeof semEnvioDireto === 'function' ? semEnvioDireto(instalacao) : { EMAIL_DESTINO: instalacao.EMAIL_DESTINO });
   /* "</" dentro de JSON fecharia o <script> da página — escapa. */
   const json = o => JSON.stringify(o).replace(/<\//g, '<\\/');
   if (!html.includes('<!--LISTA-CIFRADA-->')) throw new Error('modelo do miniapp sem o marcador <!--LISTA-CIFRADA-->');

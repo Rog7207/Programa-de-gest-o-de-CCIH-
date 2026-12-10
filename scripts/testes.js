@@ -5653,8 +5653,10 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       const antesDisplay = detalheAntibiograma.style.display;
       linhaCultura.ouvintes.click[0]({});
       verificar('avaliação de ATB: clicar na cultura alterna a exibição do antibiograma', detalheAntibiograma.style.display !== antesDisplay);
-      const evo = achar(cartao, n => n.tag === 'details' && /Última evolução médica/.test(texto(n)))[0];
-      verificar('avaliação de ATB: última evolução médica recolhida no cartão', !!evo && /estável, afebril/.test(texto(evo)), evo && texto(evo).slice(0, 120));
+      /* 09/12/2026: a mais recente aberta + os dias anteriores recolhidos */
+      const evo = achar(cartao, n => n.tag === 'details' && /estável, afebril/.test(texto(n)))[0];
+      verificar('avaliação de ATB: última evolução médica no cartão, com os dias anteriores à parte',
+        !!evo && /Última evolução médica/.test(texto(cartao)) && /últimos 5 dias/.test(texto(cartao)), evo && texto(evo).slice(0, 120));
       /* Ordem da fila e clique no alerta (23/10/2026) */
       const linhasFila = achar(raiz, n => n.tag === 'tr' && n.ouvintes.click && /Meropenem|Vancomicina/.test(texto(n)) && !/Klebsiella/.test(texto(n)));
       verificar('avaliação de ATB: fila do curso mais recente para o mais antigo (Vancomicina 04/10 antes de Meropenem 01/10)',
@@ -8002,6 +8004,64 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const apoio = pn.controlesDeApoio([{ AvaliacaoCCIH: 'Leite', DataColeta: '2026-12-01', Microrganismo: 'Ausência de coliformes fecais na amostra analisada' },
       { AvaliacaoCCIH: 'Leite', DataColeta: '2026-11-23', Microrganismo: 'Coliformes fecais' }, { AvaliacaoCCIH: 'Leite', DataColeta: '2026-09-01', Microrganismo: 'Coliformes fecais' }], '2026-12-09', 30);
     verificar('apoio: controles de leite em 30 dias, só o positivo do período', apoio[0].total === 2 && apoio[0].positivos.length === 1 && apoio[0].positivos[0].data === '2026-11-23');
+  }
+
+  console.log('\n== 135. Correções da análise de 09/12/2026 (antibióticos, IRAS, pós-alta, miniapp da UTI) ==');
+  {
+    /* 1. suspenso no Tasy: o único antibiótico do paciente some do 2365 → o curso para */
+    const prescr = [
+      { ID_Prescricao: 'S', Prontuario: '1', Atendimento: 'A1', Antibiotico: 'Meropenem', DataInicio: '2026-12-01', DataFim: '2026-12-20', IDOrigem: 'sol-1' },
+      { ID_Prescricao: 'D1', Prontuario: '1', Atendimento: 'A1', Antibiotico: 'Meropenem', DataInicio: '2026-12-02', DataFim: '2026-12-03', Dose: '1 g 8/8h', DiaTerapia: '2' },
+      { ID_Prescricao: 'D2', Prontuario: '1', Atendimento: 'A1', Antibiotico: 'Meropenem', DataInicio: '2026-12-03', DataFim: '2026-12-04', Dose: '1 g 8/8h', DiaTerapia: '3' },
+      { ID_Prescricao: 'X1', Prontuario: '2', Atendimento: 'A2', Antibiotico: 'Cefepima', DataInicio: '2026-12-04', DataFim: '2026-12-05', Dose: '2 g 8/8h', DiaTerapia: '1' },
+      { ID_Prescricao: 'X2', Prontuario: '2', Atendimento: 'A2', Antibiotico: 'Cefepima', DataInicio: '2026-12-05', DataFim: '2026-12-06', Dose: '2 g 8/8h', DiaTerapia: '2' },
+      /* solicitação só com atendimento; a diária do mesmo paciente traz prontuário e atendimento */
+      { ID_Prescricao: 'S3', Prontuario: '', Atendimento: 'A3', Antibiotico: 'Vancomicina', DataInicio: '2026-12-04', DataFim: '2026-12-20', IDOrigem: 'sol-3' },
+      { ID_Prescricao: 'V4', Prontuario: '3', Atendimento: 'A3', Antibiotico: 'Vancomicina', DataInicio: '2026-12-04', DataFim: '2026-12-05', Dose: '1 g 12/12h', DiaTerapia: '4' },
+      { ID_Prescricao: 'V5', Prontuario: '3', Atendimento: 'A3', Antibiotico: 'Vancomicina', DataInicio: '2026-12-05', DataFim: '2026-12-06', Dose: '1 g 12/12h', DiaTerapia: '5' }];
+    const ef = imp.prescricoesComFimEfetivo(prescr);
+    const sol = ef.find(p => p.ID_Prescricao === 'S'), sol3 = ef.find(p => p.ID_Prescricao === 'S3');
+    verificar('antibiótico único suspenso no Tasy: some do relatório diário de 04/12 e a solicitação para em 03/12',
+      sol.DataFim === '2026-12-03' && /sem o antibiótico em 2026-12-04/.test(sol.FimPrevistoCortado || ''), JSON.stringify(sol));
+    verificar('solicitação só com atendimento casa com a diária pelo atendimento (não corta enquanto a droga aparece)',
+      sol3.DataFim === '2026-12-20' && !sol3.FimPrevistoCortado, JSON.stringify(sol3));
+    /* 2. descarte reclassifica as culturas ligadas */
+    const culturas = [
+      { ID_Cultura: 'C1', ID_IRAS: 'IRA-9', AvaliacaoCCIH: 'IRAS — IPCS', StatusRevisao: 'avaliada' },
+      { ID_Cultura: 'C2', ID_IRAS: '', AvaliacaoCCIH: 'IRAS', StatusRevisao: 'avaliada' },
+      { ID_Cultura: 'C3', ID_IRAS: 'IRA-8', AvaliacaoCCIH: 'IRAS — ITU', StatusRevisao: 'avaliada' }];
+    const caso = { ID_IRAS: 'IRA-9', ID_CulturaAgente: 'C2' };
+    verificar('culturas ligadas ao caso: pelo ID_IRAS e pela cultura-agente', imp.culturasLigadasAoCaso(culturas, caso).map(c => c.ID_Cultura).join() === 'C1,C2');
+    const n = imp.reclassificarCulturasDoDescarte(culturas, 'IRA-9', { C1: 'Contaminação', C2: 'Colonização', C3: 'IRAS' }, 'Ana', '2026-12-09 10:00');
+    verificar('descarte reclassifica, desliga do caso e anota; classe fora da lista é ignorada',
+      n === 2 && culturas[0].AvaliacaoCCIH === 'Contaminação' && culturas[0].ID_IRAS === '' && /ao descartar a suspeita IRA-9/.test(culturas[0].ObservacaoAvaliacao)
+      && culturas[1].AvaliacaoCCIH === 'Colonização' && culturas[2].AvaliacaoCCIH === 'IRAS — ITU', JSON.stringify(culturas));
+    verificar('culturas "IRAS" de caso descartado aparecem para reclassificar',
+      imp.culturasIrasDeCasosDescartados(culturas, [{ ID_IRAS: 'IRA-8', StatusInvestigacao: 'descartado' }]).map(c => c.ID_Cultura).join() === 'C3');
+    /* 5. cirurgias candidatas pela data digitada e sem o limite de 180 dias */
+    const cirs = [{ ID_Cirurgia: 'K1', Prontuario: '7', DataCirurgia: '2026-06-10', Procedimento: 'Colecistectomia' },
+      { ID_Cirurgia: 'K2', Prontuario: '7', DataCirurgia: '2025-11-01', Procedimento: 'Herniorrafia' }];
+    const casoIsc = { Prontuario: '7', DataInfeccao: '2026-12-20' };
+    const ids = op => imp.cirurgiasDoEpisodio(cirs, casoIsc, op).map(x => x.cirurgia.ID_Cirurgia).join();
+    verificar('ISC detectada em dezembro: a cirurgia de junho só aparece com a data dos sintomas (julho) ou sem limite',
+      ids({}) === '' && ids({ dataReferencia: '2026-07-05' }) === 'K1' && ids({ semLimite: true }) === 'K1,K2', [ids({}), ids({ dataReferencia: '2026-07-05' }), ids({ semLimite: true })]);
+    /* 4. evoluções médicas dos últimos 5 dias: banco do dia + histórico, sem repetir */
+    const forms = require(path.join(__dirname, '..', 'js', 'ui-formularios.js'));
+    const ehDele = e => e.Prontuario === '1';
+    const dia = { Prontuario: '1', Atendimento: 'A1', Categoria: 'E', DataEvolucao: '2026-12-09 08:00', Texto: 'hoje' };
+    const hist = [dia, { Prontuario: '1', Atendimento: 'A1', Categoria: 'E', DataEvolucao: '2026-12-07 09:00', Texto: 'anteontem' },
+      { Prontuario: '1', Atendimento: 'A1', Categoria: 'E', DataEvolucao: '2026-12-01 09:00', Texto: 'antiga' },
+      { Prontuario: '1', Atendimento: 'A1', Categoria: 'N', DataEvolucao: '2026-12-08 09:00', Texto: 'enfermagem' },
+      { Prontuario: '2', Atendimento: 'A2', Categoria: 'E', DataEvolucao: '2026-12-08 09:00', Texto: 'outro paciente' }];
+    const rec = forms.evolucoesMedicasRecentes([[dia], hist], ehDele, '2026-12-09');
+    verificar('evoluções médicas recentes: 5 dias, só médicas do paciente, sem repetir, mais recente primeiro',
+      rec.map(e => e.Texto).join() === 'hoje,anteontem', JSON.stringify(rec.map(e => e.Texto)));
+    /* miniapp da UTI sem envio direto à planilha */
+    const mp = require(path.join(__dirname, '..', 'js', 'miniapps-pasta.js'));
+    const sem = mp.semEnvioDireto({ ENVIO_URL: 'https://x', ENVIO_SEGREDO: 's', EMAIL_DESTINO: 'ccih@h' });
+    verificar('visita da UTI (dado de paciente) não recebe o envio direto; o e-mail fica',
+      mp.MINIAPPS_COM_PACIENTE.includes('visita-uti.html') && !sem.ENVIO_URL && !sem.ENVIO_SEGREDO && sem.EMAIL_DESTINO === 'ccih@h'
+      && mp.injetarInstalacao("const ENVIO_URL = '';\nconst EMAIL_DESTINO = 'x';", sem).includes("const ENVIO_URL = '';"));
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

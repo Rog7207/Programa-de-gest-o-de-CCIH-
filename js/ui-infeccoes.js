@@ -63,10 +63,25 @@ async function montarInfeccoes(conteudo) {
   /* Suspeita que veio da vigilância pós-alta: a observação da enfermeira fica no diário da
      cirurgia (ObservacoesVigilancia), ligada ao caso por ID_IRAS. Indexamos para mostrá-la
      no cartão da segunda análise. */
-  const vigilanciaPorIras = new Map();
+  const vigilanciaPorIras = new Map(), vigilanciaPorCirurgia = new Map();
   for (const c of (bancoCirurgias.cirurgias || [])) {
-    if (c.ID_IRAS && String(c.ObservacoesVigilancia || '').trim()) vigilanciaPorIras.set(c.ID_IRAS, c.ObservacoesVigilancia);
+    if (!String(c.ObservacoesVigilancia || '').trim()) continue;
+    if (c.ID_IRAS) vigilanciaPorIras.set(c.ID_IRAS, c.ObservacoesVigilancia);
+    if (c.ID_Cirurgia) vigilanciaPorCirurgia.set(String(c.ID_Cirurgia), c.ObservacoesVigilancia);
   }
+  /* Pelos dois vínculos (09/12/2026): a análise da IA acha a cirurgia pelo caso
+     (ID_CirurgiaAssociada) e a tela achava só pela cirurgia (ID_IRAS) — se desencontrados, a IA
+     via a anotação da enfermeira e a tela não. Regra do usuário: uma coisa não apaga a outra. */
+  const anotacaoPosAlta = caso => vigilanciaPorIras.get(caso.ID_IRAS) || vigilanciaPorCirurgia.get(String(caso.ID_CirurgiaAssociada || '')) || '';
+  const blocoAnotacoes = caso => [
+    anotacaoPosAlta(caso)
+      ? el('div', { style: 'border-left:3px solid #2e7d32;padding-left:8px;margin:4px 0' },
+          el('p', { class: 'texto-suave', style: 'margin:0 0 2px' }, el('strong', {}, '🔎 Observação da vigilância pós-alta')),
+          el('p', { class: 'texto-suave', style: 'white-space:pre-line;margin:0' }, anotacaoPosAlta(caso)))
+      : null,
+    String(caso.Observacoes || '').trim()
+      ? el('p', { class: 'texto-suave', style: 'white-space:pre-line;border-left:3px solid #ccc;padding-left:8px' }, caso.Observacoes)
+      : null];
 
   const culturas = bancoCulturas.culturas || [];
   const casos = bancoIras.casos || [];
@@ -419,15 +434,15 @@ async function montarInfeccoes(conteudo) {
      janela: ≤30 dias, ou ≤90 com prótese) e a escolhida fica ligada ao caso. ---- */
   const cirurgiasTodas = bancoCirurgias.cirurgias || [];
   const ehISC = topo => grupoTopografia(topo) === 'isc';
-  function seletorCirurgia(caso) {
-    const candidatas = cirurgiasDoEpisodio(cirurgiasTodas, caso, { identidadeDe });
+  function seletorCirurgia(caso, opcoes) {
+    const candidatas = cirurgiasDoEpisodio(cirurgiasTodas, caso, { identidadeDe, ...(opcoes || {}) });
     const atual = String(caso.ID_CirurgiaAssociada || '').trim()
       || ((cirurgiasTodas.find(c => c.ID_IRAS === caso.ID_IRAS) || {}).ID_Cirurgia || '');
     /* sem escolha anterior: pré-seleciona a candidata na janela, se só houver uma */
     const naJanela = candidatas.filter(x => x.naJanela);
     const preSel = atual || (naJanela.length === 1 ? naJanela[0].cirurgia.ID_Cirurgia : '');
     return el('select', {},
-      el('option', { value: '' }, candidatas.length ? '— escolher a cirurgia —' : `— nenhuma cirurgia até ${ISC_CANDIDATAS_DIAS} dias antes —`),
+      el('option', { value: '' }, candidatas.length ? '— escolher a cirurgia —' : ((opcoes || {}).semLimite ? '— nenhuma cirurgia anterior —' : `— nenhuma cirurgia até ${ISC_CANDIDATAS_DIAS} dias antes —`)),
       ...candidatas.map(x => el('option', { value: x.cirurgia.ID_Cirurgia, selected: x.cirurgia.ID_Cirurgia === preSel ? '' : null },
         `${x.cirurgia.DataCirurgia} · ${String(x.cirurgia.Procedimento || '').slice(0, 50)} · ${x.dias} dia(s) antes`
         + (x.implante ? ' · prótese/implante' : '') + (x.naJanela ? '' : ` · fora da janela (${x.implante ? ISC_JANELA_IMPLANTE_DIAS : ISC_JANELA_DIAS} dias)`))));
@@ -504,6 +519,42 @@ async function montarInfeccoes(conteudo) {
   }
   desenharIndeterminados();
 
+  /* Culturas que seguem "IRAS" com o caso já DESCARTADO (antes de 09/12/2026 o descarte não
+     reclassificava): escolher a classificação real de cada uma. */
+  {
+    const pendentesDescarte = culturasIrasDeCasosDescartados(culturas, casos)
+      .sort((a, b) => String(b.DataColeta).localeCompare(String(a.DataColeta)));
+    if (pendentesDescarte.length) {
+      const linhas = pendentesDescarte.map(c => ({ c, sel: el('select', {}, el('option', { value: '' }, '— escolher —'),
+        CLASSES_APOS_DESCARTE.map(o => el('option', { value: o }, o))) }));
+      const aviso = el('p', { class: 'texto-suave' });
+      paineis.confirmar.append(el('details', { class: 'cartao' },
+        el('summary', {}, el('strong', {}, `Culturas ainda classificadas como IRAS de casos descartados (${fmtInt(pendentesDescarte.length)})`)),
+        el('p', { class: 'texto-suave' }, 'O caso foi descartado, mas a cultura continuou como IRAS. Escolha a classificação real; as que ficarem em branco não mudam.'),
+        el('table', { class: 'tabela' },
+          el('thead', {}, el('tr', {}, ['Coleta', 'Paciente', 'Material', 'Microrganismo', 'Caso', 'Classificação'].map(t => el('th', {}, t)))),
+          el('tbody', {}, linhas.map(({ c, sel }) => el('tr', {},
+            el('td', {}, c.DataColeta), el('td', {}, nomes.get(normalizarProntuario(c.Prontuario)) || c.Prontuario),
+            el('td', {}, c.Material), el('td', {}, c.Microrganismo), el('td', {}, c.ID_IRAS), el('td', {}, sel))))),
+        aviso,
+        el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-primario', onclick: async () => {
+          const porCaso = {};
+          linhas.forEach(({ c, sel }) => { if (sel.value) (porCaso[c.ID_IRAS] = porCaso[c.ID_IRAS] || {})[c.ID_Cultura] = sel.value; });
+          if (!Object.keys(porCaso).length) { aviso.textContent = 'Nenhuma classificação escolhida.'; return; }
+          try {
+            let n = 0;
+            await comTrava(['culturas'], async () => {
+              const b = await lerBanco('culturas');
+              for (const [idIras, escolhas] of Object.entries(porCaso)) n += reclassificarCulturasDoDescarte(b.culturas || [], idIras, escolhas, app.usuario, agoraCurto());
+              if (n) await gravarBanco('culturas', b);
+            });
+            aviso.textContent = `${fmtInt(n)} cultura(s) reclassificada(s).`;
+            navegar('iras', { historico: 'substituir' });
+          } catch (e) { aviso.textContent = 'Não foi possível gravar: ' + e.message; }
+        } }, 'Salvar as classificações escolhidas'))));
+    }
+  }
+
   function desenharSuspeitas() {
     const suspeitas = casos.filter(k => k.StatusInvestigacao === 'em investigação' && casaFiltro(k))
       .sort((a, b) => String(b.DataInfeccao).localeCompare(String(a.DataInfeccao)));
@@ -566,6 +617,7 @@ async function montarInfeccoes(conteudo) {
       el('h2', {}, `${caso.ID_IRAS} — ${caso.Topografia || 'sem topografia'} · ${caso.StatusInvestigacao}`),
       el('p', { class: 'texto-suave' }, `${nomes.get(normalizarProntuario(caso.Prontuario)) || ''} (${caso.Prontuario}) · ${caso.Setor || ''} · ${caso.DataInfeccao}`
         + (caso.Microrganismo ? ` · agente atual: ${caso.Microrganismo}${caso.ID_CulturaAgente ? ' (' + caso.ID_CulturaAgente + ')' : ' (sem cultura vinculada)'}` : ' · sem agente')),
+      ...blocoAnotacoes(caso),
       el('div', { class: 'linha-campos' }, el('label', {}, 'Agente (cultura do episódio, ±14 dias): ', sel), campo),
       selCirurgia ? el('div', { class: 'linha-campos' }, el('label', {}, 'Cirurgia da ISC: ', selCirurgia)) : null,
       el('div', { class: 'linha-botoes' },
@@ -600,9 +652,22 @@ async function montarInfeccoes(conteudo) {
       placeholder: 'microrganismo', style: selAgente.value === '__outro__' ? '' : 'display:none' });
     selAgente.addEventListener('change', () => { campoMicro.style.display = selAgente.value === '__outro__' ? '' : 'none'; });
     const campoCriterio = el('input', { type: 'text', value: caso.CriterioDiagnostico || '', style: 'width:320px' });
-    const selCirurgia = seletorCirurgia(caso);
+    /* Data da infecção editável (09/12/2026): a do caso costuma ser a da DETECÇÃO (cultura,
+       registro no Tasy); quem valida pode pôr o início dos sintomas, e as cirurgias candidatas
+       são recalculadas a partir dela. "Mostrar cirurgias mais antigas" tira o limite de 180 dias. */
+    const dataOriginal = String(caso.DataDeteccao || caso.DataInfeccao || '').slice(0, 10);
+    const campoData = el('input', { type: 'date', value: dataOriginal });
+    const caixaAntigas = el('input', { type: 'checkbox' });
+    let selCirurgia = seletorCirurgia(caso);
+    const rotuloCirurgia = el('label', {}, 'Cirurgia da ISC: ', selCirurgia);
+    const refazerCirurgias = () => {
+      const novo = seletorCirurgia(caso, { dataReferencia: campoData.value || dataOriginal, semLimite: caixaAntigas.checked });
+      selCirurgia.replaceWith(novo); selCirurgia = novo;
+    };
+    campoData.addEventListener('change', refazerCirurgias);
+    caixaAntigas.addEventListener('change', refazerCirurgias);
     const linhaCirurgia = el('div', { class: 'linha-campos', style: ehISC(selTopo.value) ? '' : 'display:none' },
-      el('label', {}, 'Cirurgia da ISC: ', selCirurgia),
+      rotuloCirurgia, el('label', {}, caixaAntigas, ' mostrar cirurgias mais antigas'),
       el('span', { class: 'texto-suave' }, 'a data da infecção passa a ser a data da cirurgia'));
     selTopo.addEventListener('change', () => { linhaCirurgia.style.display = ehISC(selTopo.value) ? '' : 'none'; });
     const campoNovaObs = el('textarea', { rows: 2, style: 'width:100%',
@@ -610,12 +675,20 @@ async function montarInfeccoes(conteudo) {
     const msg = el('p', { class: 'aviso-erro-texto' });
     const mesmaPessoa = normalizarTexto(caso.CriadoPor) === normalizarTexto(app.usuario);
 
-    async function decidir(statusNovo) {
+    async function decidir(statusNovo, escolhasCulturas) {
       try {
         await comTrava(['iras', 'cirurgias', 'culturas'], async () => {
           const atualIras = await lerBanco('iras');
           const alvo = atualIras.casos.find(k => k.ID_IRAS === caso.ID_IRAS);
           if (!alvo) throw new Error('Caso não encontrado no banco.');
+          /* data digitada na validação: na ISC é a da detecção (a da infecção vira a da cirurgia
+             quando ela for escolhida); nas demais, a própria data da infecção */
+          const dataNova = String(campoData.value || '').slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dataNova) && dataNova !== dataOriginal) {
+            alvo.Observacoes = acrescentarObservacao(alvo.Observacoes, 'Data', `data alterada na segunda análise: ${dataOriginal || '—'} → ${dataNova}`, app.usuario, agoraCurto());
+            if (ehISC(selTopo.value)) alvo.DataDeteccao = dataNova;
+            alvo.DataInfeccao = dataNova;
+          }
           alvo.Topografia = selTopo.value;
           alvo.DispositivoAssociado = selDisp.value;
           const escolha = selAgente.value;
@@ -636,6 +709,11 @@ async function montarInfeccoes(conteudo) {
           /* ISC confirmada: liga à cirurgia escolhida (antes de gravar o caso, que guarda o ID). */
           if (statusNovo === 'confirmado' && ehISC(alvo.Topografia)) await gravarVinculoCirurgia(alvo, selCirurgia.value);
           await gravarBanco('iras', atualIras);
+          /* Descarte: as culturas ligadas recebem a classificação escolhida e saem do caso. */
+          if (statusNovo === 'descartado' && escolhasCulturas && Object.keys(escolhasCulturas).length) {
+            const atualCul = await lerBanco('culturas');
+            if (reclassificarCulturasDoDescarte(atualCul.culturas || [], alvo.ID_IRAS, escolhasCulturas, app.usuario, agoraCurto())) await gravarBanco('culturas', atualCul);
+          }
           /* Corpus: a decisão final chega às linhas da evolução que abriu este caso. */
           if (typeof atualizarCorpusDecisao === 'function') await atualizarCorpusDecisao(caso.ID_IRAS, statusNovo);
           /* A cultura que definiu a infecção aponta para o caso (e só ela). */
@@ -680,6 +758,32 @@ async function montarInfeccoes(conteudo) {
       } catch (e) { msg.textContent = e.message; }
     }
 
+    /* Descarte com reclassificação das culturas ligadas (09/12/2026): cada cultura recebe a
+       classificação real — colonização, presente na admissão, contaminação ou repetição. */
+    const painelDescarte = el('div', {});
+    function abrirDescarte() {
+      const ligadas = culturasLigadasAoCaso(culturas, caso);
+      if (!ligadas.length) { decidir('descartado'); return; }
+      const selects = ligadas.map(c => ({ c, sel: el('select', {},
+        el('option', { value: '' }, '— escolher —'),
+        CLASSES_APOS_DESCARTE.map(o => el('option', { value: o }, o)),
+        el('option', { value: '__manter__' }, `manter como está (${c.AvaliacaoCCIH || 'sem classificação'})`)) }));
+      const aviso = el('p', { class: 'aviso-erro-texto' });
+      painelDescarte.replaceChildren(el('div', { class: 'cartao', style: 'margin-top:10px;border-color:#b3261e' },
+        el('strong', {}, 'Descartar a suspeita — como classificar as culturas ligadas a ela?'),
+        el('table', { class: 'tabela' }, el('tbody', {}, selects.map(({ c, sel }) => el('tr', {},
+          el('td', {}, c.DataColeta), el('td', {}, c.Material), el('td', {}, c.Microrganismo), el('td', {}, sel))))),
+        aviso,
+        el('div', { class: 'linha-botoes' },
+          el('button', { class: 'botao-primario', onclick: () => {
+            if (selects.some(x => !x.sel.value)) { aviso.textContent = 'Escolha a classificação de cada cultura (ou "manter como está").'; return; }
+            const escolhas = {};
+            selects.forEach(x => { if (x.sel.value !== '__manter__') escolhas[x.c.ID_Cultura] = x.sel.value; });
+            decidir('descartado', escolhas);
+          } }, 'Confirmar descarte'),
+          el('button', { class: 'botao-secundario', onclick: () => painelDescarte.replaceChildren() }, 'Cancelar'))));
+    }
+
     const cartao = el('div', { class: 'cartao cartao-detalhe' },
       el('h2', {}, 'Segunda análise — ' + (nomes.get(normalizarProntuario(caso.Prontuario)) || caso.Prontuario)),
       el('p', { class: 'texto-suave' },
@@ -687,27 +791,21 @@ async function montarInfeccoes(conteudo) {
       mesmaPessoa ? el('p', { class: 'aviso-erro-texto' },
         '⚠ Você mesmo abriu esta suspeita — o ideal é que outro profissional faça a confirmação.') : null,
       el('div', { class: 'linha-campos' },
+        el('label', {}, 'Data da infecção (início dos sintomas): ', campoData),
         el('label', {}, 'Topografia: ', selTopo),
         el('label', {}, 'Dispositivo: ', selDisp)),
       el('div', { class: 'linha-campos' },
         el('label', {}, 'Agente (cultura): ', selAgente), campoMicro,
         el('label', {}, 'Critério: ', campoCriterio)),
       linhaCirurgia,
-      vigilanciaPorIras.has(caso.ID_IRAS)
-        ? el('div', { style: 'border-left:3px solid #2e7d32;padding-left:8px;margin:4px 0' },
-            el('p', { class: 'texto-suave', style: 'margin:0 0 2px' }, el('strong', {}, '🔎 Observação da vigilância pós-alta')),
-            el('p', { class: 'texto-suave', style: 'white-space:pre-line;margin:0' }, vigilanciaPorIras.get(caso.ID_IRAS)))
-        : null,
-      String(caso.Observacoes || '').trim()
-        ? el('p', { class: 'texto-suave', style: 'white-space:pre-line;border-left:3px solid #ccc;padding-left:8px' },
-            caso.Observacoes)
-        : null,
+      ...blocoAnotacoes(caso),
       campoNovaObs,
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(caso.Prontuario); } },
           'Ver ficha do paciente'),
         el('button', { class: 'botao-primario', onclick: () => decidir('confirmado') }, '✓ Confirmar notificação'),
-        el('button', { class: 'botao-secundario', onclick: () => decidir('descartado') }, 'Descartar suspeita')),
+        el('button', { class: 'botao-secundario', onclick: abrirDescarte }, 'Descartar suspeita')),
+      painelDescarte,
       /* análise pela IA local (só no modo servidor — ia-iras.js) */
       typeof areaAnaliseIA === 'function' ? areaAnaliseIA(caso) : null,
       msg);

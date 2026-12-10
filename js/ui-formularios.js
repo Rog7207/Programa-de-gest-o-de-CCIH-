@@ -166,6 +166,57 @@ async function salvarAvaliacaoCultura(culturas, avaliacao, topografia, dispositi
   return { culturas: lista.map(x => x.ID_Cultura), avaliacao, casoIras: casoAberto };
 }
 
+/* ---- Evoluções médicas dos últimos dias (09/12/2026) ----
+   Uma evolução só é pouco para avaliar antibiótico ou IRAS. O banco do dia (2394) é uma foto
+   substituída a cada importação; o histórico (evolucoes_historico, acumulado na importação,
+   28 dias) guarda as anteriores. Junta os dois sem repetir. Função pura. */
+const EVOLUCOES_RECENTES_DIAS = 5;
+function evolucoesMedicasRecentes(listas, ehDoPaciente, hoje, dias) {
+  const corte = (() => { const d = new Date(String(hoje || '').slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - ((dias || EVOLUCOES_RECENTES_DIAS) - 1)); return d.toISOString().slice(0, 10); })();
+  const vistas = new Set(), saida = [];
+  for (const lista of listas || []) {
+    for (const e of lista || []) {
+      if (String(e.Categoria || '').trim() !== 'E' || !ehDoPaciente(e)) continue;
+      const dia = String(e.DataEvolucao || '').slice(0, 10);
+      if (!/^\d{4}-/.test(dia) || dia < corte) continue;
+      const chave = normalizarProntuario(e.Atendimento) + '|' + String(e.DataEvolucao || '').slice(0, 16) + '|' + normalizarTexto(e.Texto).slice(0, 200);
+      if (vistas.has(chave)) continue;
+      vistas.add(chave);
+      saida.push(e);
+    }
+  }
+  return saida.sort((a, b) => String(b.DataEvolucao).localeCompare(String(a.DataEvolucao)));
+}
+/* Bloco para o cartão: a evolução mais recente aberta, as dos dias anteriores recolhidas. O
+   histórico (arquivo pesado no Excel) só é lido quando a pessoa abre "dias anteriores". */
+function blocoEvolucoesRecentes(operacionais, ehDoPaciente, hoje) {
+  const desenharEvo = (e, aberta) => el('details', aberta ? { open: '' } : {},
+    el('summary', {}, `${String(e.DataEvolucao || '').slice(0, 16).replace('T', ' ')}${e.Autor ? ' — ' + e.Autor : ''}${e.Setor ? ' · ' + e.Setor : ''}`),
+    e.SinaisInfeccao ? el('p', { class: 'aviso-erro-texto' }, `⚠ Sinais sugestivos de infecção: ${e.SinaisInfeccao}`) : null,
+    el('p', { class: 'texto-suave', style: 'white-space:pre-wrap' }, e.Texto || ''));
+  const doDia = evolucoesMedicasRecentes([operacionais], ehDoPaciente, hoje);
+  const anteriores = el('details', {}, el('summary', {}, `Evoluções médicas dos últimos ${EVOLUCOES_RECENTES_DIAS} dias`));
+  let carregado = false;
+  anteriores.addEventListener('toggle', async () => {
+    if (!anteriores.open || carregado) return;
+    carregado = true;
+    const aguarde = el('p', { class: 'texto-suave' }, 'Lendo o histórico de evoluções…');
+    anteriores.append(aguarde);
+    let historico = [];
+    try { historico = (await lerBanco('evolucoes_historico')).evolucoes || []; } catch (e) { /* sem histórico: só o banco do dia */ }
+    const todas = evolucoesMedicasRecentes([operacionais, historico], ehDoPaciente, hoje);
+    aguarde.remove();
+    if (!todas.length) { anteriores.append(el('p', { class: 'texto-suave' }, 'Nenhuma evolução médica nesses dias.')); return; }
+    const porDia = new Map();
+    todas.forEach(e => { const d = String(e.DataEvolucao).slice(0, 10); if (!porDia.has(d)) porDia.set(d, []); porDia.get(d).push(e); });
+    for (const [dia, lista] of porDia) anteriores.append(el('div', { style: 'margin:6px 0 2px;font-weight:600' }, dia), ...lista.map(e => desenharEvo(e, false)));
+  });
+  return el('div', {},
+    doDia.length ? el('p', { class: 'texto-suave', style: 'margin:8px 0 2px' }, '🩺 Última evolução médica') : el('p', { class: 'texto-suave' }, 'Sem evolução médica no relatório do dia.'),
+    doDia.length ? desenharEvo(doDia[0], true) : null,
+    anteriores);
+}
+
 /* ---- Antibiótico ---- */
 
 /* curso: item de cursosDeAntibiotico. opcoes.permitirVazio como na cultura; opcoes.hoje;
@@ -193,10 +244,25 @@ function formularioAvaliacaoAntibiotico(curso, opcoes) {
     AVALIACOES_ATB.map(o => el('option', { value: o }, o)));
   const selRec = el('select', {}, RECOMENDACOES_ATB.map(o => el('option', { value: o }, o)));
   const campoParecer = el('textarea', { rows: 2, style: 'width:100%', placeholder: 'parecer (opcional)' });
+  /* "Abrir suspeita de IRAS" na própria avaliação (09/12/2026): a suspeita nasce "em
+     investigação" e segue para a segunda análise na aba Infecções, como as abertas pela
+     revisão de culturas; o mesmo episódio aberto por outro caminho não duplica. */
+  const topografias = (config.vocabulario || {}).topografias || [];
+  const indicacao = normalizarTexto([curso.ultima && curso.ultima.Indicacao, curso._ia && curso._ia.decisao && curso._ia.decisao.rotuloFoco].filter(Boolean).join(' '));
+  const topoSugerida = indicacao ? topografias.find(t => { const n = normalizarTexto(t); return n && (indicacao.includes(n) || n.includes(indicacao)); }) : '';
+  const caixaSuspeita = el('input', { type: 'checkbox' });
+  const selTopoSusp = el('select', {}, el('option', { value: '' }, '— topografia —'),
+    topografias.map(t => el('option', { value: t, selected: t === topoSugerida ? '' : null }, t)));
+  const dataSusp = el('input', { type: 'date', value: String(curso.inicio || '').slice(0, 10) });
+  const camposSuspeita = el('span', { style: 'display:none' }, el('label', {}, ' ', selTopoSusp), el('label', {}, ' data: ', dataSusp));
+  caixaSuspeita.addEventListener('change', () => { camposSuspeita.style.display = caixaSuspeita.checked ? '' : 'none'; });
+  const blocoSuspeita = el('div', { class: 'linha-campos', style: 'align-items:center' },
+    el('label', { style: 'font-weight:600' }, caixaSuspeita, ' Abrir suspeita de IRAS'), camposSuspeita);
   const no = el('div', { class: 'form-decisao form-decisao-atb' },
     el('div', { class: 'linha-campos' }, el('label', {}, 'Avaliação: ', selAval), el('label', {}, 'Recomendação: ', selRec)),
-    campoParecer, avisoSetor, blocoLocal);
+    campoParecer, avisoSetor, blocoLocal, blocoSuspeita);
   const valores = () => ({ avaliacao: selAval.value, recomendacao: selRec.value, parecer: campoParecer.value,
+    suspeita: caixaSuspeita.checked ? { topografia: selTopoSusp.value, data: dataSusp.value } : null,
     local: { setorRelatorio, setor: caixaNaoInternado.checked ? '' : campoSetor.value.trim(), naoInternado: caixaNaoInternado.checked } });
   return {
     no, selAval, selRec, campoParecer, campoSetor, caixaNaoInternado, valores,
@@ -204,9 +270,35 @@ function formularioAvaliacaoAntibiotico(curso, opcoes) {
     salvar: async () => {
       const v = valores();
       if (!v.avaliacao) return null;
-      return salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO(), v.local);
+      if (v.suspeita && (!v.suspeita.topografia || !/^\d{4}-\d{2}-\d{2}$/.test(v.suspeita.data))) throw new Error('Para abrir a suspeita de IRAS, escolha a topografia e a data.');
+      const r = await salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO(), v.local);
+      if (v.suspeita) {
+        const s = await abrirSuspeitaDaAvaliacaoATB(curso, v.suspeita.topografia, v.suspeita.data,
+          (v.local && v.local.setor) || String(curso.Setor || '').trim(), v.parecer);
+        if (r) r.casoIras = s.caso.ID_IRAS;
+      }
+      return r;
     }
   };
+}
+
+/* Suspeita de IRAS aberta na avaliação de antimicrobianos. registrarCasoIras não duplica o
+   episódio (mesmo paciente, mesmo grupo de topografia, datas próximas): só completa o caso. */
+async function abrirSuspeitaDaAvaliacaoATB(curso, topografia, data, setor, nota) {
+  let saida = null;
+  await comTrava(['iras'], async () => {
+    const bancoIras = await lerBanco('iras');
+    const pacientes = ((await lerBanco('pacientes').catch(() => ({}))).pacientes) || [];
+    saida = registrarCasoIras(bancoIras.casos, {
+      Prontuario: curso.Prontuario, DataInfeccao: data, Topografia: topografia,
+      CriterioDiagnostico: `Avaliação de antimicrobianos (${curso.Antibiotico})`, Setor: setor || '',
+      DispositivoAssociado: '', Microrganismo: '', Desfecho: '', StatusInvestigacao: 'em investigação',
+      NotificadoANVISA: '', CriadoPor: app.usuario, CriadoEm: agoraCurto()
+    }, () => proximoIDLista(bancoIras.casos, 'ID_IRAS', 'IRA'), identidadePorNome(pacientes));
+    if (String(nota || '').trim()) saida.caso.Observacoes = acrescentarObservacao(saida.caso.Observacoes, `Avaliação de ${curso.Antibiotico}`, String(nota).trim(), app.usuario, agoraCurto());
+    await gravarBanco('iras', bancoIras);
+  });
+  return saida;
 }
 
 /* Grava a avaliação do curso. A mesma pessoa avaliando o mesmo curso no mesmo dia por outro
@@ -248,5 +340,5 @@ async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parece
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { AVALIACOES_ATB, RECOMENDACOES_ATB, formularioClassificacaoCultura, salvarAvaliacaoCultura,
-    formularioAvaliacaoAntibiotico, salvarAvaliacaoAntibiotico, opcoesCirurgiasIsc, opcoesCulturasAgente, selectDeOpcoes };
+    formularioAvaliacaoAntibiotico, salvarAvaliacaoAntibiotico, abrirSuspeitaDaAvaliacaoATB, evolucoesMedicasRecentes, EVOLUCOES_RECENTES_DIAS, opcoesCirurgiasIsc, opcoesCulturasAgente, selectDeOpcoes };
 }

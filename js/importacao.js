@@ -3746,17 +3746,49 @@ function cirurgiasDoEpisodio(cirurgias, caso, opcoes) {
   const alvo = idDe(normalizarProntuario(caso.Prontuario));
   /* Caso já ligado a uma cirurgia tem DataInfeccao = data da cirurgia; a referência para
      procurar candidatas é a data da DETECÇÃO (DataDeteccao), quando existe. */
-  const dataInf = String(caso.DataDeteccao || caso.DataInfeccao || '').slice(0, 10);
+  /* op.dataReferencia: data digitada na validação (início dos sintomas); op.semLimite: todas
+     as cirurgias anteriores do paciente, não só as de até 180 dias (09/12/2026) */
+  const dataInf = String(op.dataReferencia || caso.DataDeteccao || caso.DataInfeccao || '').slice(0, 10);
   if (!/^\d{4}-/.test(dataInf)) return [];
   const saida = [];
   for (const c of (cirurgias || [])) {
     if (idDe(normalizarProntuario(c.Prontuario)) !== alvo) continue;
     const dias = diasDesde(c.DataCirurgia, dataInf);
-    if (dias === null || dias < 0 || dias > ISC_CANDIDATAS_DIAS) continue;
+    if (dias === null || dias < 0 || (!op.semLimite && dias > ISC_CANDIDATAS_DIAS)) continue;
     const implante = classificarParaVigilancia(c, []).implante;
     saida.push({ cirurgia: c, dias, implante, naJanela: dias <= ISC_JANELA_DIAS || (implante && dias <= ISC_JANELA_IMPLANTE_DIAS) });
   }
   return saida.sort((a, b) => (b.naJanela - a.naJanela) || a.dias - b.dias);
+}
+/* ---- Culturas de suspeita DESCARTADA (09/12/2026) ----
+   Descartar a IRAS deixava a cultura "IRAS — <topografia>" e ligada ao caso. Ao descartar, a
+   equipe escolhe a classificação real de cada cultura ligada; as dos casos descartados antes
+   disso aparecem numa lista para reclassificar. */
+const CLASSES_APOS_DESCARTE = ['Colonização', 'Presente na admissão', 'Contaminação', 'Repetição'];
+function culturasLigadasAoCaso(culturas, caso) {
+  const id = String((caso || {}).ID_IRAS || '');
+  return (culturas || []).filter(c => (id && String(c.ID_IRAS || '') === id) || (caso.ID_CulturaAgente && c.ID_Cultura === caso.ID_CulturaAgente));
+}
+/* escolhas: { ID_Cultura: classe } (classe vazia = manter). Muda a classificação, desliga do caso
+   e anota no histórico da cultura. Devolve quantas mudaram. */
+function reclassificarCulturasDoDescarte(culturas, idIras, escolhas, quem, quando) {
+  let n = 0;
+  for (const c of culturas || []) {
+    const nova = (escolhas || {})[c.ID_Cultura];
+    if (!nova || !CLASSES_APOS_DESCARTE.includes(nova)) continue;
+    const antes = String(c.AvaliacaoCCIH || '').trim();
+    c.AvaliacaoCCIH = nova;
+    c.StatusRevisao = 'avaliada';
+    if (idIras && String(c.ID_IRAS || '') === String(idIras)) c.ID_IRAS = '';
+    c.ObservacaoAvaliacao = acrescentarObservacao(c.ObservacaoAvaliacao, '', `reclassificada de "${antes || '—'}" para "${nova}" ao descartar a suspeita ${idIras || ''}`.trim(), quem, quando);
+    n++;
+  }
+  return n;
+}
+/* Culturas que seguem classificadas como IRAS mas cujo caso ligado foi DESCARTADO. */
+function culturasIrasDeCasosDescartados(culturas, casos) {
+  const descartados = new Set((casos || []).filter(k => normalizarTexto(k.StatusInvestigacao) === 'descartado').map(k => String(k.ID_IRAS)));
+  return (culturas || []).filter(c => String(c.AvaliacaoCCIH || '').startsWith('IRAS') && descartados.has(String(c.ID_IRAS || '')));
 }
 /* Tipo de ISC (chave de TIPOS_ISC) a partir da topografia. */
 function tipoIscDaTopografia(topografia) {
@@ -4732,13 +4764,25 @@ function prescricoesComFimEfetivo(prescricoes) {
   const lista = (prescricoes || []).filter(p => p.Antibiotico && /^\d{4}-/.test(String(p.DataInicio)));
   const addDias = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const vistoPaciente = new Set(), vistoDroga = new Set(), diaUm = new Set();
+  /* Dias cobertos pelo relatório diário (2365): há prescrição diária de QUALQUER paciente.
+     Num dia coberto, o paciente que não aparece com a droga parou de recebê-la — inclusive
+     quando era o único antibiótico dele e ele sumiu do relatório (09/12/2026: o suspenso no
+     Tasy seguia até o fim previsto da solicitação 2362). */
+  const diasCobertos = new Set();
+  /* chaves por prontuário E por atendimento: a solicitação às vezes só tem um dos dois */
+  const chavesDe = p => [normalizarProntuario(p.Prontuario) ? 'p:' + normalizarProntuario(p.Prontuario) : '',
+    normalizarProntuario(p.Atendimento) ? 'a:' + normalizarProntuario(p.Atendimento) : ''].filter(Boolean);
   for (const p of lista) {
     if (!_ehPrescricaoDiaria(p)) continue;
     const quem = _quemDaPrescricao(p), droga = normalizarTexto(p.Antibiotico);
     /* A linha diária é a prescrição DO DIA (a validade é só o vencimento dela): conta como
        "visto" apenas no dia da prescrição. */
     const ini = String(p.DataInicio).slice(0, 10);
+    /* só a linha que É do relatório diário (dose ou dia de terapia) prova que o dia foi
+       carregado — prescrição curta sem esses campos não cobre o dia */
+    if (String(p.Dose || '').trim() || String(p.DiaTerapia || '').trim()) diasCobertos.add(ini);
     vistoPaciente.add(quem + '|' + ini); vistoDroga.add(quem + '|' + droga + '|' + ini);
+    for (const k of chavesDe(p)) vistoDroga.add(k + '|' + droga + '|' + ini);
     if (String(p.DiaTerapia || '').trim() === '1') diaUm.add(quem + '|' + droga + '|' + ini);
   }
   return lista.map(p => {
@@ -4746,8 +4790,10 @@ function prescricoesComFimEfetivo(prescricoes) {
     const ini = String(p.DataInicio).slice(0, 10), fim = String(p.DataFim || '').slice(0, 10);
     if (!/^\d{4}-/.test(fim) || fim <= ini) return p;
     const quem = _quemDaPrescricao(p), droga = normalizarTexto(p.Antibiotico);
+    const chaves = chavesDe(p);
+    const comADroga = d => vistoDroga.has(quem + '|' + droga + '|' + d) || chaves.some(k => vistoDroga.has(k + '|' + droga + '|' + d));
     for (let d = addDias(ini, 1); d <= fim; d = addDias(d, 1)) {
-      const semADroga = vistoPaciente.has(quem + '|' + d) && !vistoDroga.has(quem + '|' + droga + '|' + d);
+      const semADroga = (vistoPaciente.has(quem + '|' + d) || diasCobertos.has(d)) && !comADroga(d);
       if (semADroga || diaUm.has(quem + '|' + droga + '|' + d)) {
         return { ...p, DataFim: addDias(d, -1), FimPrevistoCortado: semADroga ? 'relatório diário sem o antibiótico em ' + d : 'dia 1 de terapia no Tasy em ' + d };
       }
@@ -5923,7 +5969,7 @@ function normalizarDispositivo(valor) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { culturaNoPerfil, ehSCN, cirurgiaNaVigilancia, atendimentosDoCenso, atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
+  module.exports = { CLASSES_APOS_DESCARTE, culturasLigadasAoCaso, reclassificarCulturasDoDescarte, culturasIrasDeCasosDescartados, culturaNoPerfil, ehSCN, cirurgiaNaVigilancia, atendimentosDoCenso, atendimentosDeOutroEstabelecimento, atendimentosDoHospital, provisorioSoDoHospital, preencherNascimentoPelaIdade, reconciliarInternacoes, repararCodigoPessoa, lerRegistroInfeccaoHospitalar, lerConsumoFarmacia, categoriaDoSetor, contaComoInternacao, removerOutroEstabelecimento, ALTA_INFERIDA_SAIDA, ALTA_INFERIDA_AUSENCIA,
     editarRegistro, procedimentoAnvisa, PROCEDIMENTOS_ANVISA, atualizarCirurgiasExistentes, etapa90, contato90Respondido, JANELA_VIGILANCIA,
     textoEvolucaoNormalizado,
     normalizarData, normalizarProntuario, normalizarValorAntibiograma,

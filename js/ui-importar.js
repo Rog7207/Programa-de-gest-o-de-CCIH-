@@ -396,6 +396,11 @@ async function processarArquivo(arquivo, codificacao, opcoesAba) {
       renderDetalhesArquivo();
       return;
     }
+    /* decisões da segunda análise no celular (validacao-iras-*.ccih.json, cifrado) — 11/12/2026 */
+    if (/\.(json|txt)$/i.test(arquivo.name) && typeof pareceEnvelopeValidacao === 'function') {
+      const texto = decodificarTexto(imp.buffer, 'auto').texto;
+      if (pareceEnvelopeValidacao(texto)) { telaImportarValidacao(texto, arquivo); return; }
+    }
     if (/\.(csv|txt)$/i.test(arquivo.name)) {
       const pacote = analisarPacoteCSV(decodificarTexto(imp.buffer, 'auto').texto);
       if (pacote) { await ingerirMiniapp(pacote.tipo, pacote.abas, arquivo); return; }
@@ -1031,6 +1036,21 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
 /* SINAN — export NINDINET (.dbf): notificações JÁ FEITAS pela CCIH/NHE, para cruzar com os
    internados. Minimização LGPD: resolvemos o Prontuario pela identidade (nome + nascimento) e
    gravamos SÓ o prontuário + agravo/datas — nome, mãe, endereço e CNS não entram no banco. */
+/* Arquivo de decisões do miniapp de segunda análise (11/12/2026): pede a senha da lista e aplica,
+   como no cartão "Segunda análise no celular" da aba Infecções. */
+function telaImportarValidacao(texto, arquivo) {
+  const senha = el('input', { type: 'password', placeholder: 'senha da lista', autocomplete: 'off' });
+  const saida = el('div', {});
+  const aplicar = async () => { saida.replaceChildren(el('p', { class: 'texto-suave' }, 'Abrindo…')); saida.replaceChildren(await telaResultadoValidacao(texto, senha.value)); };
+  senha.addEventListener('keydown', e => { if (e.key === 'Enter') aplicar(); });
+  imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
+    el('h2', {}, 'Decisões da segunda análise (celular)'),
+    el('p', {}, `Reconheci ${arquivo.name} como o arquivo cifrado de decisões do miniapp de validação de IRAS.`),
+    el('p', { class: 'texto-suave' }, 'Digite a senha usada para gerar a lista no celular. Cada decisão só é aplicada se o caso ainda estiver "em investigação".'),
+    el('div', { class: 'linha-campos' }, senha, el('button', { class: 'botao-primario', onclick: aplicar }, 'Aplicar as decisões')),
+    saida));
+}
+
 async function telaNotificacoesSinan(arquivo, leitura) {
   const foraLNC = leitura.linhas.filter(n => !n.NaLNC).length;
   const porPrazo = { imediata: 0, semanal: 0 };

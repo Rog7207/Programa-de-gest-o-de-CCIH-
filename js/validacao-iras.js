@@ -216,6 +216,40 @@ if (typeof module !== 'undefined' && module.exports) {
     aplicarDecisaoValidacao, cifrarValidacao, decifrarValidacao, gerarHTMLValidacao };
 }
 
+/* Abre o arquivo de decisões que voltou do celular e aplica (aba Infecções e aba Importar, 11/12/2026).
+   Devolve o nó com o resultado ou o erro. */
+async function telaResultadoValidacao(texto, senha) {
+  let pacote;
+  try { pacote = await decifrarValidacao(texto, senha); }
+  catch (e) { return el('p', { class: 'aviso-erro-texto' }, /JSON|Unexpected/.test(e.message) ? 'O arquivo não é o JSON exportado pelo miniapp de validação.' : e.message); }
+  const relatorio = [];
+  try {
+    await comTrava(['iras', 'culturas', 'cirurgias'], async () => {
+      const [bi, bc, bx] = await Promise.all([lerBanco('iras'), lerBanco('culturas'), lerBanco('cirurgias').catch(() => ({ cirurgias: [] }))]);
+      const b = { casos: bi.casos || [], culturas: bc.culturas || [], cirurgias: bx.cirurgias || [] };
+      let mudouC = false, mudouX = false, aplicadas = 0;
+      for (const d of pacote.decisoes) {
+        const r = aplicarDecisaoValidacao(b, { ...d, validador: d.validador || pacote.validador }, { usuario: app.usuario, agora: agoraCurto(), hoje: hojeISO() });
+        relatorio.push({ id: d.id, status: d.status, r });
+        if (r.ok) { aplicadas++; mudouC = mudouC || r.mudouCulturas; mudouX = mudouX || r.mudouCirurgias; }
+      }
+      if (aplicadas) await gravarBanco('iras', bi);
+      if (mudouC) await gravarBanco('culturas', bc);
+      if (mudouX) await gravarBanco('cirurgias', bx);
+    });
+  } catch (e) { return el('p', { class: 'aviso-erro-texto' }, 'Não foi possível gravar: ' + e.message); }
+  for (const x of relatorio) if (x.r.ok && typeof atualizarCorpusDecisao === 'function') await atualizarCorpusDecisao(x.id, x.status).catch(() => {});
+  const ok = relatorio.filter(x => x.r.ok), nao = relatorio.filter(x => !x.r.ok);
+  return el('div', { class: 'texto-suave' }, ...[
+    el('p', {}, `${fmtInt(ok.length)} decisão(ões) aplicada(s) — segunda assinatura de ${pacote.validador || '?'}.`),
+    nao.length ? el('ul', {}, nao.map(x => el('li', {}, `${x.id}: não aplicada (${x.r.motivo})`))) : null,
+    el('button', { class: 'botao-secundario', onclick: () => navegar('iras', { historico: 'substituir' }) }, 'Abrir a aba Infecções')].filter(Boolean));
+}
+/* É o envelope cifrado do miniapp de validação? ({sal, iv, dados} em JSON) */
+function pareceEnvelopeValidacao(texto) {
+  try { const e = JSON.parse(texto); return !!(e && e.sal && e.iv && e.dados && !e.arquivo && !e.parte); } catch (x) { return false; }
+}
+
 /* ---- Tela (aba Infecções): gerar o miniapp e importar as decisões ---- */
 function cartaoValidacaoCelular() {
   if (typeof document === 'undefined') return null;
@@ -259,37 +293,16 @@ function cartaoValidacaoCelular() {
   };
 
   /* importar o arquivo cifrado que voltou por e-mail */
-  const arquivo = el('input', { type: 'file', accept: '.json,application/json' });
+  /* sem filtro de tipo: o celular às vezes salva como .txt ou sem extensão */
+  const arquivo = el('input', { type: 'file' });
   const senhaImp = el('input', { type: 'password', placeholder: 'senha da lista', autocomplete: 'off' });
   const resultado = el('div', {});
   const importar = async () => {
     resultado.className = 'aviso-erro-texto';
     const f = arquivo.files && arquivo.files[0];
     if (!f) { resultado.textContent = 'Escolha o arquivo que veio por e-mail.'; return; }
-    let pacote;
-    try { pacote = await decifrarValidacao(await f.text(), senhaImp.value); } catch (e) { resultado.textContent = e.message; return; }
-    const relatorio = [];
-    try {
-      await comTrava(['iras', 'culturas', 'cirurgias'], async () => {
-        const [bi, bc, bx] = await Promise.all([lerBanco('iras'), lerBanco('culturas'), lerBanco('cirurgias').catch(() => ({ cirurgias: [] }))]);
-        const b = { casos: bi.casos || [], culturas: bc.culturas || [], cirurgias: bx.cirurgias || [] };
-        let mudouC = false, mudouX = false, aplicadas = 0;
-        for (const d of pacote.decisoes) {
-          const r = aplicarDecisaoValidacao(b, { ...d, validador: d.validador || pacote.validador }, { usuario: app.usuario, agora: agoraCurto(), hoje: hojeISO() });
-          relatorio.push({ id: d.id, status: d.status, r });
-          if (r.ok) { aplicadas++; mudouC = mudouC || r.mudouCulturas; mudouX = mudouX || r.mudouCirurgias; }
-        }
-        if (aplicadas) await gravarBanco('iras', bi);
-        if (mudouC) await gravarBanco('culturas', bc);
-        if (mudouX) await gravarBanco('cirurgias', bx);
-      });
-    } catch (e) { resultado.textContent = 'Não foi possível gravar: ' + e.message; return; }
-    for (const x of relatorio) if (x.r.ok && typeof atualizarCorpusDecisao === 'function') await atualizarCorpusDecisao(x.id, x.status).catch(() => {});
-    const ok = relatorio.filter(x => x.r.ok);
-    resultado.className = 'texto-suave';
-    resultado.replaceChildren(el('p', {}, `${fmtInt(ok.length)} decisão(ões) aplicada(s) — segunda assinatura de ${pacote.validador || '?'}.`),
-      relatorio.filter(x => !x.r.ok).length ? el('ul', {}, relatorio.filter(x => !x.r.ok).map(x => el('li', {}, `${x.id}: não aplicada (${x.r.motivo})`))) : null,
-      el('button', { class: 'botao-secundario', onclick: () => navegar('iras', { historico: 'substituir' }) }, 'Atualizar a lista'));
+    resultado.className = 'texto-suave'; resultado.textContent = 'Abrindo o arquivo…';
+    resultado.replaceChildren(await telaResultadoValidacao(await f.text(), senhaImp.value));
   };
 
   return el('details', { class: 'cartao' },

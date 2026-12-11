@@ -8187,14 +8187,25 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('janela do sinal: ±2 dias, marcada por dia, sem repetir a mesma evolução',
       /^D-1 \(médica\): tosse/.test(j) && (j.match(/tuberculose/g) || []).length === 1 && !/fora da janela/.test(j), j);
     const roteiro = respostas => { let i = 0; return async () => ({ resposta: respostas[i++], evidencia: 'trecho', votos: [1] }); };
-    const r1 = await fn.executarFluxoNotificavel(achado, roteiro(['vacina']));
-    const r2 = await fn.executarFluxoNotificavel(achado, roteiro(['contato']));
-    const r3 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'nao', 'sim', 'nao']));
-    const r4 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'sim', 'sim', 'sim']));
-    const r5 = await fn.executarFluxoNotificavel(achado, roteiro(['atual', 'nao', 'nao', 'nao']));
+    const semSuspeita = { ...achado, textoCompleto: 'tuberculose pulmonar' };
+    const r1 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['vacina']));
+    const r2 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['contato']));
+    const r3 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'nao', 'sim', 'nao']));
+    const r4 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'sim', 'nao', 'sim', 'sim']));
+    const r5 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'nao', 'nao', 'nao']));
     verificar('conclusões: vacina não é caso; contato à parte; atual com tratamento é provável; descartada não é caso; sem prova é possível',
       r1.conclusao === 'nao_e_caso' && r1.caminho.length === 1 && r2.conclusao === 'contato' && r3.conclusao === 'provavel'
       && r4.conclusao === 'nao_e_caso' && r5.conclusao === 'possivel', JSON.stringify([r1, r2, r3, r4, r5].map(r => r.conclusao)));
+    /* ajustes de 10/12/2026 */
+    const srag = { agravo: 'Síndrome respiratória aguda grave (SRAG) por coronavírus / COVID-19', detalhe: 'srag', data: '2026-12-05', textoCompleto: 'Pelo SCIH: Caso suspeito SRAG conforme normas e rotinas do SCIH' };
+    const r6 = await fn.executarFluxoNotificavel(srag, roteiro(['outro']), '');
+    const r7 = await fn.executarFluxoNotificavel({ ...srag, textoCompleto: 'Comorbidades : COVID Funcionalidade' }, roteiro(['outro']), '');
+    const r8 = await fn.executarFluxoNotificavel({ agravo: 'Hepatites virais', detalhe: 'hepatite b', data: '2026-12-05', textoCompleto: 'TR Hepatite B reagente HBSAg: não reagente' }, roteiro(['atual', 'sim', 'sim', 'nao', 'nao']), '');
+    const r9 = await fn.executarFluxoNotificavel({ agravo: 'Sífilis adquirida', detalhe: 'sifilis', data: '2026-12-05', textoCompleto: 'Comorbidades: DMG, CIUR, Sífilis. VDRL reagente' }, roteiro(['atual', 'sim', 'nao', 'nao', 'nao']), '');
+    verificar('trava: "caso suspeito SRAG" não é descartado; comorbidade é; exames conflitantes ficam possíveis; sífilis em gestante sugerida',
+      r6.conclusao === 'possivel' && r7.conclusao === 'nao_e_caso' && r8.conclusao === 'possivel' && /conflitantes/.test(r8.motivo)
+      && r9.conclusao === 'provavel' && r9.agravoSugerido === 'Sífilis em gestante' && /penicilina benzatina/.test(fn.tratamentoEspecifico('Sífilis adquirida')),
+      JSON.stringify([r6, r7, r8, r9].map(r => [r.conclusao, r.motivo, r.agravoSugerido])));
   })();
 
   console.log('\n== 138. Página do setor: período, multirresistentes e pontos para conversar (10/12/2026) ==');

@@ -457,3 +457,7 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .st-pontos { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 14.5px; max-width: 70ch; }
 .st-motivos { margin: 0; } .st-nota { margin-top: 8px; }
 .st .tabela { width: 100%; } .st .cartao:has(> table) { overflow-x: auto; }
+.st-dnc { margin-top: 12px; } .st-dnc-prov { color: var(--pn-vermelho); font-weight: 700; margin: 0 0 4px; }
+.ia-notif { border-left: 4px solid #c3ccd6; padding: 4px 10px; margin: 6px 0; background: #f7f9fb; border-radius: 6px; }
+.ia-notif p { margin: 2px 0; } .ia-notif-provavel { border-left-color: #b3261e; background: #fdeceb; }
+.ia-notif-possivel { border-left-color: #e0a43c; background: #fff3dc; } .ia-notif-nao_e_caso { border-left-color: #7cc39a; }

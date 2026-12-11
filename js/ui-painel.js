@@ -18,8 +18,8 @@ async function montarPainelNovo(conteudo) {
   /* ---- 4. Notificação imediata (internados, sem decisão, não notificado no SINAN) ----
      Só entra no cartão o que a análise da IA julgou provável (decisão de 09/12/2026: a busca por
      termos dá muito falso positivo); os demais sinais ficam contados à parte. */
-  const calcularNotificacao = evolucoes => {
-    let c = resumoCartao([], PAINEL_PRAZOS.notificacao.horas, agora), agravos = [], aguardando = 0;
+  const calcularNotificacao = (evolucoes, iaNotif) => {
+    let c = resumoCartao([], PAINEL_PRAZOS.notificacao.horas, agora), agravos = [], aguardando = 0, possiveis = 0;
     try {
       const idx = indexarCasosNotif(B.sinan.casos || []);
       const internacoesPorPront = new Map();
@@ -30,17 +30,21 @@ async function montarPainelNovo(conteudo) {
         .filter(a => a.prazo === 'imediata' && internadoAgoraDe(mapaInt, a.prontuario, '', idf))
         .filter(a => {
           const ints = internacoesPorPront.get(a.prontuario) || [];
-          const caso = idx.get(chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, ints, hoje)));
+          const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, ints, hoje));
+          /* cultura (laboratório) não passa pela IA: conta direto */
+          a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel' } : ((iaNotif && iaNotif.get(chave)) || null);
+          const caso = idx.get(chave);
           const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
           return (!st || st === 'suspeita') && !episodioJaNotificado(a, ints, notifPorPront.get(a.prontuario) || [], hoje);
         });
       const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
       agravos = [...new Set(analisados.map(a => a.agravo))];
-      aguardando = achados.length - analisados.length;
+      aguardando = achados.filter(a => !a.ia).length;
+      possiveis = achados.filter(a => a.ia && a.ia.conclusao === 'possivel').length;
       c = resumoCartao(analisados.map(a => ({ inicio: String(a.data || '').slice(0, 10), setor: (internadoAgoraDe(mapaInt, a.prontuario, '', idf) || {}).setor || '', internado: true })),
         PAINEL_PRAZOS.notificacao.horas, agora);
     } catch (e) { /* sem o módulo de notificáveis: cartão vazio */ }
-    return { c, agravos, aguardando };
+    return { c, agravos, aguardando, possiveis };
   };
 
   /* ---- cabeçalho: de quando são os dados ---- */
@@ -72,7 +76,7 @@ async function montarPainelNovo(conteudo) {
     r => r.vencidos ? `caso(s) provável(is) sem notificação, fora do prazo` : `caso(s) provável(is) para notificar`,
     () => n.agravos.slice(0, 3).join(', ') + '.',
     () => navegar('notificaveis'),
-    lendo ? 'Lendo as evoluções…' : n.aguardando ? `${fmtInt(n.aguardando)} sinal(is) da busca por termos aguardam a análise da IA antes de entrar aqui.` : '');
+    lendo ? 'Lendo as evoluções…' : [n.possiveis ? `${fmtInt(n.possiveis)} possível(is) para a CCIH conferir na aba Notificáveis` : '', n.aguardando ? `${fmtInt(n.aguardando)} sinal(is) aguardam a análise da IA` : ''].filter(Boolean).join(' · '));
   const cartoes = el('section', { class: 'pn-cartoes' },
     cartao('Abrir a aba Surtos', 'Surtos', PAINEL_PRAZOS.surto.rotulo, cSurto,
       r => r.vencidos ? `suspeita(s) sem investigação aberta, fora do prazo` : `suspeita(s) nova(s) hoje para investigar`,
@@ -157,8 +161,8 @@ async function montarPainelNovo(conteudo) {
   });
 
   /* cartão de notificação completo quando as evoluções chegarem */
-  lerBanco('evolucoes').then(ev => {
-    const novo = cartaoNotificacao(calcularNotificacao(ev.evolucoes || []), false);
+  Promise.all([typeof evolucoesParaNotificacao === 'function' ? evolucoesParaNotificacao() : lerBanco('evolucoes'), typeof analisesIANotificaveis === 'function' ? analisesIANotificaveis() : new Map()]).then(([ev, iaNotif]) => {
+    const novo = cartaoNotificacao(calcularNotificacao(ev.evolucoes || [], iaNotif), false);
     const velho = cartoes.lastElementChild;
     if (velho && velho.parentNode) velho.replaceWith(novo);
   }).catch(() => {});

@@ -53,6 +53,22 @@ async function montarSetores(conteudo) {
     desenhar();
   } }, r));
   const corpo = el('div', {});
+  /* sinais de notificação dos internados (cultura conta direto; evolução só com a IA), uma vez por tela */
+  let _dnc = null;
+  const dncDoSetor = () => _dnc || (_dnc = Promise.all([evolucoesParaNotificacao(), analisesIANotificaveis()]).then(([ev, iaNotif]) => {
+    const ints = new Map();
+    for (const i of (B.pacientes.internacoes || [])) { const p = normalizarProntuario(i.Prontuario); if (!ints.has(p)) ints.set(p, []); ints.get(p).push(i); }
+    const notif = new Map();
+    for (const n of (B.sinan.notificacoes || [])) { const p = normalizarProntuario(n.Prontuario); if (!p) continue; if (!notif.has(p)) notif.set(p, []); notif.get(p).push(n); }
+    const idx = indexarCasosNotif(B.sinan.casos || []);
+    return detectarNotificaveis({ culturas: B.culturas.culturas || [], evolucoes: ev.evolucoes || [] }).filter(a => {
+      const i = ints.get(a.prontuario) || [];
+      const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje));
+      const caso = idx.get(chave); const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
+      a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel', motivo: 'cultura' } : (iaNotif.get(chave) || null);
+      return (!st || st === 'suspeita') && !episodioJaNotificado(a, i, notif.get(a.prontuario) || [], hoje);
+    });
+  }));
 
   function desenhar() {
     estado.chave = selSetor.value; estado.inicio = inIni.value || estado.inicio; estado.fim = inFim.value || estado.fim;
@@ -87,8 +103,21 @@ async function montarSetores(conteudo) {
     const lista = (itens, f) => itens.length ? el('ul', { class: 'st-lista' }, itens.map(f)) : null;
     const li = (texto, pr) => el('li', { class: pr ? 'linha-clicavel' : '', onclick: pr ? () => abrirPaciente(pr) : null }, texto);
     const isolados = b.pacientes.filter(p => p.isolamento).length;
+    /* notificação compulsória: precisa das evoluções (banco pesado) e da IA — chega depois */
+    const caixaDNC = el('div', { class: 'cartao st-dnc' }, el('h4', {}, 'Doenças de notificação compulsória'), el('p', { class: 'texto-suave' }, 'Lendo as evoluções e a análise da IA…'));
+    dncDoSetor().then(sinais => {
+      const aqui = sinais.filter(a => prontsAqui.has(a.prontuario));
+      const prov = aqui.filter(a => a.ia && a.ia.conclusao === 'provavel'), poss = aqui.filter(a => a.ia && a.ia.conclusao === 'possivel');
+      const sem = aqui.filter(a => !a.ia).length;
+      const linha = a => li(`${a.agravo}${a.ia && a.ia.agravoSugerido ? ' (IA sugere: ' + a.ia.agravoSugerido + ')' : ''} — ${a.fonte === 'cultura' ? 'cultura' : (a.ia ? a.ia.motivo : 'sem análise')} — ${nomeDe(a.prontuario)}`, a.prontuario);
+      caixaDNC.replaceChildren(...[el('h4', {}, 'Doenças de notificação compulsória'),
+        prov.length ? el('div', {}, el('p', { class: 'st-dnc-prov' }, `${prov.length} provável(is) — notificar`), lista(prov, linha)) : el('p', { class: 'texto-suave' }, 'Nenhuma provável.'),
+        poss.length ? el('details', {}, el('summary', {}, `${poss.length} possível(is) para a CCIH conferir`), lista(poss, linha)) : null,
+        sem ? el('p', { class: 'texto-suave' }, `${sem} sinal(is) ainda sem análise da IA.`) : null,
+        el('button', { class: 'botao-link', onclick: () => navegar('notificaveis') }, 'abrir Notificáveis →')].filter(Boolean));
+    }).catch(() => caixaDNC.replaceChildren(el('h4', {}, 'Doenças de notificação compulsória'), el('p', { class: 'texto-suave' }, 'Não foi possível ler as evoluções.')));
 
-    corpo.replaceChildren(
+    corpo.replaceChildren(...[
       el('div', { class: 'st-cab st-cab-' + (b.nivel || 'calmo') },
         el('div', {}, el('h2', {}, b.nome, b.sub ? el('small', {}, ' · ' + b.sub) : null),
           el('p', { class: 'texto-suave' }, `${[...b.setores].join(' · ')} — última IRAS confirmada: ${br(ultimaIras)}`)),
@@ -122,7 +151,7 @@ async function montarSetores(conteudo) {
           lista(alertas, i => li(`${i.estado === 'vencido' ? '⚠ ' : ''}${i.droga} — ${({ resistencia: 'germe resistente', duracao: 'curso de 10 dias ou mais', dose: 'dose acima do teto' })[i.tipo] || i.tipo} — ${nomeDe(i.prontuario)}`, i.prontuario))) : null,
         semSwabAqui.length ? el('div', { class: 'cartao' }, el('h4', {}, 'UTI sem swab de vigilância'),
           lista(semSwabAqui, x => li(`leito ${x.leito || '—'} · ${x.dias} dias na UTI, último swab ${br(x.ultimoSwab)} — ${x.nome}`, x.prontuario))) : null),
-      el('p', { class: 'texto-suave st-nota' }, 'Doenças de notificação compulsória entram aqui quando a análise da IA for ligada (em teste: só as classificadas como prováveis).'),
+      caixaDNC,
 
       el('h3', { class: 'st-h' }, 'Leito a leito'),
       b.pacientes.length ? el('div', { class: 'st-leitos' }, b.pacientes.slice().sort((p, q) => p.leito.localeCompare(q.leito, 'pt', { numeric: true })).map(p => {
@@ -161,7 +190,7 @@ async function montarSetores(conteudo) {
 
       el('h3', { class: 'st-h' }, 'Pontos para conversar com a equipe'),
       pontos.length ? el('ol', { class: 'st-pontos' }, pontos.map(t => el('li', {}, t))) : el('p', { class: 'texto-suave' }, 'Nada a destacar no período — setor tranquilo.'),
-      el('p', { class: 'pn-rodape' }, 'Números absolutos: não há denominador confiável por setor para calcular taxa. IRAS = confirmadas ou digitadas (sem repetições do Tasy), pelo setor onde o caso foi registrado. "Agora" usa as mesmas regras do Painel de controle.'));
+      el('p', { class: 'pn-rodape' }, 'Números absolutos: não há denominador confiável por setor para calcular taxa. IRAS = confirmadas ou digitadas (sem repetições do Tasy), pelo setor onde o caso foi registrado. "Agora" usa as mesmas regras do Painel de controle.')].filter(Boolean));
   }
 
   selSetor.addEventListener('change', desenhar);

@@ -511,3 +511,23 @@ UTI), a senha por outro canal, e se bloqueia depois de 7 dias; no aparelho ficam
 decisões voltam por e-mail num arquivo TAMBÉM cifrado com a mesma senha (pedido dele) e são importadas
 na mesma aba, com as regras da segunda análise; o nome digitado no miniapp é a segunda assinatura.
 Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
+
+## IA das doenças de notificação compulsória e página do setor (10/12/2026, ramo de teste)
+
+- **DNC só pela IA**: a busca por termos nas evoluções dá muito falso positivo (tela de testes
+  rápidos, sorologia do pré-natal, "Comorbidades: COVID"). Cada sinal de EVOLUÇÃO de internado,
+  dos últimos 30 dias (foto do dia + histórico), ainda não notificado nem decidido, passa por
+  `js/fluxo-notificaveis.js`: contexto do termo (atual / antecedente / vacina / negada / contato /
+  rastreio / outro), exame confirmatório, exames conflitantes, tratamento ESPECÍFICO do agravo
+  (lista por agravo na pergunta) e descarte. Conclusão: provável → Painel e página do setor;
+  possível → aba Notificáveis para a CCIH conferir; não é caso → recolhido na aba. Travas: texto
+  com "caso suspeito", "suspeita de", "isolamento", "SCIH" perto do agravo nunca é descartado pelo
+  contexto; sífilis com sinais de gestação sugere "sífilis em gestante". Sinal de CULTURA conta direto.
+- Roda no consultório: `node servidor/ia-notificaveis.js` (lê a API local, grava `ia/notif-*.json`).
+  Teste de 10/12: 82 sinais → 4 prováveis, 14 possíveis, 1 contato, 63 não é caso; os dois "caso
+  suspeito SRAG" que a 1ª versão descartava agora ficam possíveis. Falta levar para o lote do hospital.
+- **Notificações antigas do SINAN** (importadas antes de 04/12) estão sem data e com "CID A169":
+  reimportar os NINDINET de out e nov (Importados/2026-10 e 2026-11) completa sem duplicar.
+- **Página do setor** (aba Setores): por setor do mapa; agora, leito a leito, IRAS do período com
+  comparação ao anterior, multirresistentes, DNC e pontos para conversar. Setores especiais (CC,
+  CO, Emergência) depois. Perfis de acesso por profissão ficam para quando houver servidor.

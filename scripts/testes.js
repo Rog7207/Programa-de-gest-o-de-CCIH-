@@ -6948,6 +6948,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('planilha comum não é reconhecida', !imp.lerChecklistsTasy([['Prontuário', 'Nome', 'Setor'], ['1', 'x', 'y']]).reconhecido);
     /* 10/12/2026: o 2394 (evoluções) caía no leitor de checklists quando um texto citava "check-list" */
     const ev2394 = [['Nr atendimento', 'Cd evolucao', 'Dt evolucao', 'Ds evolucao'], ['1523700', '9168927', '46365', 'Realizado check-list de cirurgia segura; paciente estável']];
+    verificar('"PARTO (VIA VAGINAL)" do 2550 não é cirurgia (10/12/2026)', imp.pareceNaoCirurgia('PARTO (VIA VAGINAL)') && !imp.pareceNaoCirurgia('PARTO CESARIANO'));
     verificar('relatório de evoluções (2394) que cita check-list no texto não é checklist', !imp.lerChecklistsTasy(ev2394).reconhecido);
     verificar('tipo pelo texto: CVC e SVD', imp.tipoDeChecklist('Check List CVC - Cateter venoso central') === 'CVC' && imp.tipoDeChecklist('Checklist SVD') === 'SVD');
     const internacoes = [{ Atendimento: '1476814', Prontuario: '500' }];

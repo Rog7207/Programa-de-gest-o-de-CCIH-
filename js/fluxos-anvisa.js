@@ -433,9 +433,21 @@ function setorDeAtribuicao(setores, diaEvento) {
 /* Texto da JANELA para as perguntas à IA: evoluções e sinais vitais de D-3 a D+3 do evento (a
    janela de infecção da NT 03/2026). Orçamento POR DIA (cortar no fim apagava os dias finais da
    janela): em cada dia, sinais vitais, depois médica, depois as demais; texto repetido sai. */
-function textoDaJanela(evolucoes, vitais, diaEvento, limite) {
+/* Culturas positivas do laboratório em torno do evento (11/12/2026): sem este bloco o modelo, que só lia
+   evoluções, respondia "não há cultura" a perguntas como "infecção documentada no outro sítio
+   (urocultura)?" quando a cultura estava no banco e não citada no texto. Só dia relativo, material,
+   germe e antibiograma — nada de data, ID ou classificação da CCIH. */
+function blocoCulturasDaJanela(culturas, diaEvento) {
+  const lista = (culturas || []).filter(c => c && c.positiva && c.dia !== null && c.dia !== undefined && c.dia >= diaEvento - 14 && c.dia <= diaEvento + 3)
+    .sort((a, b) => a.dia - b.dia);
+  if (!lista.length) return '';
+  return '## Culturas positivas do laboratório (D' + (diaEvento - 14) + ' a D' + (diaEvento + 3) + ')\n' + lista.map(c => `D${c.dia} — ${c.material || 'cultura'}${c.sitio ? ' (' + c.sitio + ')' : ''}: ${c.microrganismo}`
+    + (c.mecanismo ? ` — ${c.mecanismo}` : '') + ((c.resistentes || []).length ? ` · R: ${c.resistentes.slice(0, 8).join(', ')}` : '') + ((c.sensiveis || []).length ? ` · S: ${c.sensiveis.slice(0, 8).join(', ')}` : '')).join('\n');
+}
+function textoDaJanela(evolucoes, vitais, diaEvento, limite, culturas) {
   const max = limite || 24000;
   if (diaEvento == null) return '';
+  const cab = blocoCulturasDaJanela(culturas, diaEvento);
   const dias = [];
   for (let dd = diaEvento - 3; dd <= diaEvento + 3; dd++) {
     const L = (vitais || []).filter(v => v.dia === dd).map(v => `D${dd} — sinais vitais alterados: ${v.alterados.join(', ')}`);
@@ -450,9 +462,9 @@ function textoDaJanela(evolucoes, vitais, diaEvento, limite) {
     }
     if (L.length) dias.push(L);
   }
-  if (!dias.length) return '';
-  const porDia = Math.floor(max / dias.length);
-  return dias.map(L => { const t = L.join('\n'); return t.length > porDia ? t.slice(0, porDia) + ' […]' : t; }).join('\n');
+  if (!dias.length) return cab;
+  const porDia = Math.floor((max - cab.length) / dias.length);
+  return (cab ? cab + '\n\n' : '') + dias.map(L => { const t = L.join('\n'); return t.length > porDia ? t.slice(0, porDia) + ' […]' : t; }).join('\n');
 }
 
 /* Percorre o fluxograma. `perguntarIA(texto, ctx)` → { resposta, evidencia, votos }. Devolve

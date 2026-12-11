@@ -8344,6 +8344,17 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && wa.casoSepseExistente(exist, { ...a, Prontuario: '55', DataProtocolo: '2026-03-10' }) === null);
   })();
 
+  console.log('\n== 144. A janela da IA leva as culturas do laboratório (11/12/2026) ==');
+  (() => {
+    const fx = require(path.join(__dirname, '..', 'js', 'fluxos-anvisa.js'));
+    const culturas = [{ positiva: true, dia: 9, material: 'Urocultura', microrganismo: 'Enterococcus spp', resistentes: ['Gentamicina'], sensiveis: ['Ampicilina'] },
+      { positiva: false, dia: 10, material: 'Hemocultura', microrganismo: '' }, { positiva: true, dia: -20, material: 'Hemocultura', microrganismo: 'SCN' }];
+    const j = fx.textoDaJanela([{ dia: 10, texto: 'febre 38,5', grupoCategoria: 'medica' }], [], 10, undefined, culturas);
+    verificar('janela: bloco de culturas positivas do período com dia relativo e antibiograma, antes das evoluções; sem data absoluta',
+      /^## Culturas positivas do laborat/.test(j) && /D9 — Urocultura: Enterococcus spp · R: Gentamicina · S: Ampicilina/.test(j) && !/SCN/.test(j) && /D10 — Evolu/.test(j) && !/\d{4}-\d{2}-\d{2}/.test(j), j);
+    verificar('janela: sem culturas, igual a antes', !/Culturas positivas/.test(fx.textoDaJanela([{ dia: 10, texto: 'febre' }], [], 10)));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

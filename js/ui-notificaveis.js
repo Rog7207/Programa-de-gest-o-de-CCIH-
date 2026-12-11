@@ -127,6 +127,9 @@ async function montarNotificaveis(container) {
     if (!notifPorPront.has(p)) notifPorPront.set(p, []);
     notifPorPront.get(p).push(n);
   }
+  /* o NINDINET vem sem nome: o índice também traz as notificações sem prontuário (semelhança) */
+  const indiceSinan = indexarNotificacoesSinan(sinanB.notificacoes || []);
+  const pacPorPront = new Map((pacientesB.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
   const casos = sinanB.casos || [];
   /* Status são tokens exatos (a_digitar, descartado, digitado, excluido, suspeita). NÃO usar
      normalizarTexto (ela remove o "_" e "a_digitar" viraria "adigitar"). */
@@ -155,7 +158,8 @@ async function montarNotificaveis(container) {
     a._epi = inicioDoEpisodio(a.data, a._int, hoje);
     a._key = chaveCasoNotif(a.prontuario, a.agravo, a._epi);
     a._caso = casosIdx.get(a._key) || null;
-    a._notificadoSinan = episodioJaNotificado(a, a._int, notifPorPront.get(a.prontuario) || [], hoje);
+    a._sinan = situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje);
+    a._notificadoSinan = !!a._sinan;
   }
   const iaNotif = await analisesIANotificaveis();
   for (const a of achados) a._ia = iaNotif.get(a._key) || null;

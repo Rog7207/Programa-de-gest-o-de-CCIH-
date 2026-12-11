@@ -220,7 +220,10 @@ const ESQUEMAS = {
     abas: {
       notificacoes: ['ID_Notificacao', 'NumeroSinan', 'Prontuario', 'Agravo', 'CID', 'Prazo',
         'DataNotificacao', 'DataSintomas', 'Municipio', 'Unidade', 'Classificacao', 'Evolucao',
-        'Identificado', 'NotificadoPor', 'CriadoPor', 'CriadoEm'],
+        'Identificado', 'NotificadoPor', 'CriadoPor', 'CriadoEm',
+        /* O NINDINET vem SEM nome (10/12/2026): para reconhecer o caso já notificado guardamos só o
+           sexo, a INICIAL do nome (1ª letra do SOUNDEX) e a idade — nada que identifique sozinho. */
+        'Sexo', 'Inicial', 'IdadeAnos'],
       /* Decisão da CCIH sobre cada suspeita de agravo notificável (aba Notificáveis). Uma linha
          por (paciente + agravo + episódio). Status: descartado (não é de notificação) / a_digitar
          (notificar — vai para a lista de digitação) / digitado (conciliado com o SINAN importado) /

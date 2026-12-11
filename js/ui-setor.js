@@ -58,15 +58,15 @@ async function montarSetores(conteudo) {
   const dncDoSetor = () => _dnc || (_dnc = Promise.all([evolucoesParaNotificacao(), analisesIANotificaveis()]).then(([ev, iaNotif]) => {
     const ints = new Map();
     for (const i of (B.pacientes.internacoes || [])) { const p = normalizarProntuario(i.Prontuario); if (!ints.has(p)) ints.set(p, []); ints.get(p).push(i); }
-    const notif = new Map();
-    for (const n of (B.sinan.notificacoes || [])) { const p = normalizarProntuario(n.Prontuario); if (!p) continue; if (!notif.has(p)) notif.set(p, []); notif.get(p).push(n); }
+    const indiceSinan = indexarNotificacoesSinan(B.sinan.notificacoes || []);
+    const pacPorPront = new Map((B.pacientes.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
     const idx = indexarCasosNotif(B.sinan.casos || []);
     return detectarNotificaveis({ culturas: B.culturas.culturas || [], evolucoes: ev.evolucoes || [] }).filter(a => {
       const i = ints.get(a.prontuario) || [];
       const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje));
       const caso = idx.get(chave); const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
       a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel', motivo: 'cultura' } : (iaNotif.get(chave) || null);
-      return (!st || st === 'suspeita') && !episodioJaNotificado(a, i, notif.get(a.prontuario) || [], hoje);
+      return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), i, indiceSinan, hoje);
     });
   }));
 

@@ -24,8 +24,8 @@ async function montarPainelNovo(conteudo) {
       const idx = indexarCasosNotif(B.sinan.casos || []);
       const internacoesPorPront = new Map();
       for (const i of (B.pacientes.internacoes || [])) { const p = normalizarProntuario(i.Prontuario); if (!internacoesPorPront.has(p)) internacoesPorPront.set(p, []); internacoesPorPront.get(p).push(i); }
-      const notifPorPront = new Map();
-      for (const n of (B.sinan.notificacoes || [])) { const p = normalizarProntuario(n.Prontuario); if (!p) continue; if (!notifPorPront.has(p)) notifPorPront.set(p, []); notifPorPront.get(p).push(n); }
+      const indiceSinan = indexarNotificacoesSinan(B.sinan.notificacoes || []);
+      const pacPorPront = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), p]));
       const achados = detectarNotificaveis({ culturas, evolucoes: evolucoes || [] })
         .filter(a => a.prazo === 'imediata' && internadoAgoraDe(mapaInt, a.prontuario, '', idf))
         .filter(a => {
@@ -35,7 +35,7 @@ async function montarPainelNovo(conteudo) {
           a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel' } : ((iaNotif && iaNotif.get(chave)) || null);
           const caso = idx.get(chave);
           const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
-          return (!st || st === 'suspeita') && !episodioJaNotificado(a, ints, notifPorPront.get(a.prontuario) || [], hoje);
+          return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), ints, indiceSinan, hoje);
         });
       const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
       agravos = [...new Set(analisados.map(a => a.agravo))];

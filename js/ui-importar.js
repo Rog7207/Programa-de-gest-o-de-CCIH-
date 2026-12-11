@@ -1041,7 +1041,7 @@ async function telaNotificacoesSinan(arquivo, leitura) {
     el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.linhas.length)} notificação(ões), `
       + `${fmtInt(porPrazo.imediata)} imediata(s) e ${fmtInt(porPrazo.semanal)} semanal(is), em ${fmtInt(agravos.length)} agravo(s).`),
     el('p', { class: 'texto-suave' }, 'Vou resolver o prontuário de cada uma pela identidade (nome + nascimento) e gravar '
-      + 'SÓ o prontuário, o agravo e as datas — nome, filiação, endereço e CNS NÃO são gravados. O app não envia nada ao SINAN; '
+      + 'SÓ o prontuário, o agravo, as datas, o sexo, a idade e a inicial do nome — nome, filiação, endereço e CNS NÃO são gravados. O app não envia nada ao SINAN; '
       + 'guarda a notificação já feita para cruzar com os internados (notificado ✓ × pendente ⚠).'),
     foraLNC ? el('p', { class: 'texto-suave' }, `⚠ ${fmtInt(foraLNC)} notificação(ões) com CID fora da lista semente — entram pelo CID; revise o vocabulário depois.`) : null,
     el('details', {}, el('summary', {}, `${fmtInt(agravos.length)} agravo(s)`), el('p', { class: 'texto-suave' }, agravos.join(' · '))),
@@ -1079,7 +1079,8 @@ async function telaNotificacoesSinan(arquivo, leitura) {
               const ja = n.NumeroSinan ? porNumero.get(String(n.NumeroSinan)) : null;
               if (ja) {
                 let mudou = false;
-                for (const [k, v] of [['DataNotificacao', n.DataNotificacao], ['DataSintomas', n.DataSintomas], ['Classificacao', n.Classificacao], ['Evolucao', n.Evolucao], ['Prazo', n.Prazo]]) {
+                for (const [k, v] of [['DataNotificacao', n.DataNotificacao], ['DataSintomas', n.DataSintomas], ['Classificacao', n.Classificacao], ['Evolucao', n.Evolucao], ['Prazo', n.Prazo],
+                  ['Sexo', n.Sexo], ['Inicial', n.Inicial], ['IdadeAnos', n.IdadeAnos]]) {
                   if (v && !String(ja[k] || '').trim()) { ja[k] = v; mudou = true; }
                 }
                 if (n.Agravo && !/^CID /.test(n.Agravo) && /^CID /.test(String(ja.Agravo || ''))) { ja.Agravo = n.Agravo; mudou = true; }
@@ -1094,6 +1095,7 @@ async function telaNotificacoesSinan(arquivo, leitura) {
               bSin.notificacoes.push({ ID_Notificacao: gerar(), NumeroSinan: n.NumeroSinan, Prontuario: pront,
                 Agravo: n.Agravo, CID: n.CID, Prazo: n.Prazo, DataNotificacao: n.DataNotificacao, DataSintomas: n.DataSintomas,
                 Municipio: n.Municipio, Unidade: n.Unidade, Classificacao: n.Classificacao, Evolucao: n.Evolucao,
+                Sexo: n.Sexo, Inicial: n.Inicial, IdadeAnos: n.IdadeAnos,
                 Identificado: pront ? 'sim' : 'nao', NotificadoPor: '', CriadoPor: app.usuario, CriadoEm: agora });
               novas++;
             }

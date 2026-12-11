@@ -57,21 +57,17 @@ function perguntadorDe(janela) {
   }
   const porPront = new Map();
   for (const e of evolucoes) { const p = normalizarProntuario(e.Prontuario); if (!porPront.has(p)) porPront.set(p, []); porPront.get(p).push(e); }
-  const ints = new Map(), notifs = new Map();
+  const ints = new Map();
   for (const i of pac.internacoes || []) { const p = normalizarProntuario(i.Prontuario); if (!ints.has(p)) ints.set(p, []); ints.get(p).push(i); }
-  /* notificações antigas gravadas como "CID A169" antes do mapa do SINAN: o agravo sai do CID */
-  for (const n0 of sinan.notificacoes || []) {
-    const porCid = /^CID /.test(n0.Agravo || '') ? agravoPorCID(n0.CID || n0.Agravo.slice(4)) : null;
-    const n = porCid ? { ...n0, Agravo: porCid.nome } : n0;
-    const p = normalizarProntuario(n.Prontuario); if (!p) continue;
-    if (!notifs.has(p)) notifs.set(p, []); notifs.get(p).push(n);
-  }
+  /* sem nome no NINDINET: o índice traz também as notificações sem prontuário (semelhança) */
+  const indiceSinan = indexarNotificacoesSinan(sinan.notificacoes || []);
+  const pacPorPront = new Map((pac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
   const idx = indexarCasosNotif(sinan.casos || []);
   const mapaInt = mapaInternadosAgora({ pacientes: pac, denominadores: den });
   const fila = detectarNotificaveis({ culturas: [], evolucoes })
     .filter(a => /^evolucao/.test(a.fonte) && String(a.data).slice(0, 10) >= desde && internadoAgoraDe(mapaInt, a.prontuario, ''))
     .map(a => { const i = ints.get(a.prontuario) || []; const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje)); return { ...a, _int: i, chave }; })
-    .filter(a => { const c = idx.get(a.chave); const st = c ? String(c.Status || '').trim().toLowerCase() : ''; return (!st || st === 'suspeita') && !episodioJaNotificado(a, a._int, notifs.get(a.prontuario) || [], hoje); });
+    .filter(a => { const c = idx.get(a.chave); const st = c ? String(c.Status || '').trim().toLowerCase() : ''; return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje); });
   log(`${fila.length} sinal(is) das evoluções para analisar (internados, últimos ${DIAS} dias, não notificados)`);
   fs.mkdirSync(PASTA_IA, { recursive: true });
   let feitos = 0, pulados = 0;

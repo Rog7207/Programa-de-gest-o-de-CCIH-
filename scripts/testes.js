@@ -5852,7 +5852,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     };
     const chaves = ['el', 'fmtInt', 'lerBanco', 'gravarBanco', 'comTrava', 'navegar', 'abrirPaciente', 'normalizarProntuario', 'normalizarTexto',
       'hojeISO', 'agoraCurto', 'proximoID', 'app', 'detectarNotificaveis', 'PRECAUCAO_ROTULO', 'textoEvolucaoNormalizado',
-      'episodioJaNotificado', 'indexarCasosNotif', 'inicioDoEpisodio', 'chaveCasoNotif', 'anexarObservacao'];
+      'episodioJaNotificado', 'indexarCasosNotif', 'inicioDoEpisodio', 'chaveCasoNotif', 'anexarObservacao', 'indexarNotificacoesSinan', 'situacaoNoSinan'];
     const antes = {}; chaves.forEach(k => { antes[k] = global[k]; });
     let gravado = null;
     Object.assign(global, {
@@ -5865,7 +5865,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       hojeISO: () => '2026-10-11', agoraCurto: () => '2026-10-11 10:00',
       detectarNotificaveis: notif.detectarNotificaveis, PRECAUCAO_ROTULO: notif.PRECAUCAO_ROTULO,
       episodioJaNotificado: notif.episodioJaNotificado, indexarCasosNotif: notif.indexarCasosNotif,
-      inicioDoEpisodio: notif.inicioDoEpisodio, chaveCasoNotif: notif.chaveCasoNotif, anexarObservacao: notif.anexarObservacao
+      inicioDoEpisodio: notif.inicioDoEpisodio, chaveCasoNotif: notif.chaveCasoNotif, anexarObservacao: notif.anexarObservacao,
+      indexarNotificacoesSinan: notif.indexarNotificacoesSinan, situacaoNoSinan: notif.situacaoNoSinan
     });
     try {
       const prefixo = 'var el=global.el,fmtInt=global.fmtInt,lerBanco=global.lerBanco,gravarBanco=global.gravarBanco,'
@@ -5874,7 +5875,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
         + 'hojeISO=global.hojeISO,agoraCurto=global.agoraCurto,proximoID=global.proximoID,app=global.app,'
         + 'detectarNotificaveis=global.detectarNotificaveis,PRECAUCAO_ROTULO=global.PRECAUCAO_ROTULO,'
         + 'episodioJaNotificado=global.episodioJaNotificado,indexarCasosNotif=global.indexarCasosNotif,'
-        + 'inicioDoEpisodio=global.inicioDoEpisodio,chaveCasoNotif=global.chaveCasoNotif,anexarObservacao=global.anexarObservacao;\n';
+        + 'inicioDoEpisodio=global.inicioDoEpisodio,chaveCasoNotif=global.chaveCasoNotif,anexarObservacao=global.anexarObservacao,'
+        + 'indexarNotificacoesSinan=global.indexarNotificacoesSinan,situacaoNoSinan=global.situacaoNoSinan;\n';
       eval(prefixo + fs.readFileSync(path.join(__dirname, '..', 'js', 'ui-notificaveis.js'), 'utf-8') + '\nglobal.__montarNotif = montarNotificaveis;');
       const raiz = mkNode('div');
       await global.__montarNotif(raiz);
@@ -8233,6 +8235,27 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const pontos = st.pontosParaConversar({ periodo: p, anterior: ant2, mdrPeriodo: m, agora: { semIsolamento: 1, semCobertura: 0, alertasVencidos: 2, surtos: 0, semSwab: 0 } });
     verificar('pontos para conversar: aumento, dispositivo, agente repetido, MDR, sem isolamento, alertas',
       pontos.length === 6 && /aumento/.test(pontos[0]) && /pav/.test(pontos[0]) && /Klebsiella pneumoniae \(2\)/.test(pontos[2]) && /SEM isolamento/.test(pontos[4]), JSON.stringify(pontos));
+  })();
+
+  console.log('\n== 139. SINAN sem nome: inicial, sexo e idade ligam a notificação ao caso (10/12/2026) ==');
+  (() => {
+    const notif = require(path.join(__dirname, '..', 'js', 'notificaveis.js'));
+    const cab = ['NU_NOTIFIC', 'ID_AGRAVO', 'DT_NOTIFIC', 'NM_PACIENT', 'DT_NASC', 'CS_SEXO', 'SOUNDEX', 'NU_IDADE_N'];
+    const r = notif.lerNotificacoesSinan([cab, ['1', 'G039', '2026-11-25', '', '', 'M', 'A42135000', '4061'], ['2', 'A169', '2026-11-20', '', '', 'F', 'M1200', '3008']]);
+    verificar('NINDINET sem nome: guarda sexo, inicial do SOUNDEX e idade em anos', r.linhas[0].Inicial === 'A' && r.linhas[0].Sexo === 'M' && r.linhas[0].IdadeAnos === '61' && r.linhas[1].IdadeAnos === '0', JSON.stringify(r.linhas));
+    const ints = [{ Prontuario: '10', DataInternacao: '2026-11-23', DataAlta: '' }];
+    const achado = { prontuario: '10', agravo: 'Doença meningocócica e outras meningites', data: '2026-12-08' };
+    const n = { Agravo: 'CID G039', CID: 'G039', DataNotificacao: '2026-11-25', Sexo: 'M', Inicial: 'A', IdadeAnos: '61', Prontuario: '' };
+    const idx = notif.indexarNotificacoesSinan([n]);
+    const pac = { Prontuario: '10', Nome: 'Antonio Exemplo', Sexo: 'M', DataNascimento: '' };
+    verificar('mesmo agravo (mesmo gravado como "CID G039"), sexo, inicial e data na internação → semelhante',
+      notif.situacaoNoSinan(achado, pac, ints, idx, '2026-12-10') === 'semelhante');
+    verificar('outra inicial, outro sexo ou idade incompatível → não liga',
+      notif.situacaoNoSinan(achado, { ...pac, Nome: 'Bruno' }, ints, idx, '2026-12-10') === ''
+      && notif.situacaoNoSinan(achado, { ...pac, Sexo: 'F' }, ints, idx, '2026-12-10') === ''
+      && notif.situacaoNoSinan(achado, { ...pac, DataNascimento: '1990-01-01' }, ints, idx, '2026-12-10') === '');
+    verificar('notificação antes da internação (outro episódio) não liga',
+      notif.situacaoNoSinan(achado, pac, ints, notif.indexarNotificacoesSinan([{ ...n, DataNotificacao: '2026-10-01' }]), '2026-12-10') === '');
   })();
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

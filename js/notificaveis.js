@@ -273,7 +273,7 @@ function lerNotificacoesSinan(matriz) {
         municipio: achar(n => n === 'idmunicip' || n === 'nmmunicip'),
         unidade: achar(n => n === 'idunidade' || n === 'nmunidade'),
         classif: achar(n => n === 'classifin'), evolucao: achar(n => n === 'evolucao'),
-        encerra: achar(n => n === 'dtencerra')
+        encerra: achar(n => n === 'dtencerra'), soundex: achar(n => n === 'soundex'), idade: achar(n => n === 'nuidaden')
       };
       break;
     }
@@ -318,7 +318,10 @@ function lerNotificacoesSinan(matriz) {
       Municipio: valor(l, col.municipio),
       Unidade: valor(l, col.unidade),
       Classificacao: valor(l, col.classif),
-      Evolucao: valor(l, col.evolucao)
+      Evolucao: valor(l, col.evolucao),
+      Inicial: valor(l, col.soundex).charAt(0).toUpperCase(),
+      /* NU_IDADE_N: 1º dígito é a unidade (4 = anos, 3 = meses, 2 = dias), o resto o valor */
+      IdadeAnos: (m => !m ? '' : m[1] === '4' ? String(Number(m[2])) : '0')(/^([1-4])(\d{3})$/.exec(valor(l, col.idade)))
     });
   }
   return { reconhecido: true, linhas: saida, problemas };
@@ -364,6 +367,55 @@ function episodioJaNotificado(achado, internacoesDoPaciente, notificacoesDoPacie
   return false;
 }
 
+/* Índice das notificações do SINAN: por prontuário e a lista das SEM prontuário. Notificação antiga
+   gravada como "CID A169" (antes do mapa de 04/12/2026) ganha o nome do agravo pelo CID. */
+function indexarNotificacoesSinan(notificacoes) {
+  const porPront = new Map(), semProntuario = [];
+  for (const n0 of notificacoes || []) {
+    const porCid = /^CID /.test(String(n0.Agravo || '')) ? agravoPorCID(n0.CID || String(n0.Agravo).slice(4)) : null;
+    const n = porCid ? { ...n0, Agravo: porCid.nome } : n0;
+    const p = normalizarProntuario(n.Prontuario);
+    if (!p) { semProntuario.push(n); continue; }
+    if (!porPront.has(p)) porPront.set(p, []);
+    porPront.get(p).push(n);
+  }
+  return { porPront, semProntuario };
+}
+
+/* Já notificado? Pelo prontuário (episodioJaNotificado) ou, sem prontuário, por semelhança. */
+function situacaoNoSinan(achado, paciente, internacoesDoPaciente, indice, hoje) {
+  if (episodioJaNotificado(achado, internacoesDoPaciente, indice.porPront.get(normalizarProntuario(achado.prontuario)) || [], hoje)) return 'notificado';
+  return notificacaoSemNomeCompativel(achado, paciente, internacoesDoPaciente, indice.semProntuario, hoje) ? 'semelhante' : '';
+}
+
+/* Notificação SEM prontuário que é, quase certamente, do mesmo paciente (10/12/2026). O NINDINET
+   exportado vem com NM_PACIENT vazio e o cadastro quase não tem nascimento, então a ligação por nome
+   falha (0 dos 82 sinais de dez/2026 cruzavam). Aqui o cruzamento é do lado do SINAL: mesmo agravo,
+   notificação dentro da janela do episódio, mesmo sexo e mesma inicial do nome — e, quando os dois
+   lados têm, idade compatível (±1 ano). Exige sexo E inicial preenchidos. Devolve a notificação ou null. */
+function notificacaoSemNomeCompativel(achado, paciente, internacoesDoPaciente, notificacoesSemProntuario, hoje) {
+  const p = paciente || {};
+  const sexo = String(p.Sexo || '').trim().toUpperCase().charAt(0);
+  const inicial = normalizarTexto(String(p.Nome || '').trim().split(/\s+/)[0]).charAt(0).toUpperCase();
+  if (!sexo || !inicial) return null;
+  const janela = janelaDoEpisodio(achado.data, internacoesDoPaciente, hoje);
+  if (!janela) return null;
+  const agr = normalizarTexto(achado.agravo);
+  const nasc = String(p.DataNascimento || '').slice(0, 10);
+  for (const n of notificacoesSemProntuario || []) {
+    if (normalizarTexto(n.Agravo) !== agr) continue;
+    if (String(n.Sexo || '').trim().toUpperCase().charAt(0) !== sexo || String(n.Inicial || '').toUpperCase() !== inicial) continue;
+    const dn = String(n.DataNotificacao || n.DataSintomas || '').slice(0, 10);
+    if (!dn || dn < _addDiasISO(janela.inicio, -3) || dn > janela.fim) continue;
+    if (nasc && String(n.IdadeAnos || '') !== '') {
+      const idade = Math.floor((Date.parse(dn) - Date.parse(nasc)) / (365.25 * 864e5));
+      if (Math.abs(idade - Number(n.IdadeAnos)) > 1) continue;
+    }
+    return n;
+  }
+  return null;
+}
+
 /* ---- Decisões da CCIH por suspeita (aba sinan.casos) ----
    Chave estável de um caso = paciente + agravo + início do episódio. O episódio vem da
    janelaDoEpisodio (mesma internação, ou janela ambulatorial): assim a decisão acompanha o
@@ -392,7 +444,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     LISTA_NOTIFICACAO_COMPULSORIA, PRECAUCAO_POR_AGRAVO, PRECAUCAO_ROTULO,
     AGRAVOS_POR_MICRORGANISMO, agravoNaLista, agravoDaCultura, notificaveisNaEvolucao, detectarNotificaveis,
-    agravoPorCID, lerNotificacoesSinan, janelaDoEpisodio, episodioJaNotificado, JANELA_AMBULATORIAL_DIAS,
+    agravoPorCID, lerNotificacoesSinan, janelaDoEpisodio, episodioJaNotificado, notificacaoSemNomeCompativel, indexarNotificacoesSinan, situacaoNoSinan, JANELA_AMBULATORIAL_DIAS,
     inicioDoEpisodio, chaveCasoNotif, indexarCasosNotif, anexarObservacao
   };
 }

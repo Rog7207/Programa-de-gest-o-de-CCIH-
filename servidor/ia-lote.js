@@ -61,6 +61,7 @@ const ca = require(path.join(raiz, 'js', 'criterios-anvisa.js'));
 const fx = require(path.join(raiz, 'js', 'fluxos-anvisa.js'));
 const fl = require(path.join(raiz, 'js', 'fluxo-atb.js'));
 const lote = require(path.join(raiz, 'js', 'ia-lote.js'));
+const fn = require(path.join(raiz, 'js', 'fluxo-notificaveis.js'));
 
 const log = (...a) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), ...a);
 
@@ -108,6 +109,12 @@ async function analisarCaso(caso) {
   fatos.janelaTexto = caso.janela;
   const perguntar = perguntadorDe(caso.janela);
   const t0 = Date.now();
+  if (caso.tipo === 'notif') {
+    /* doença de notificação compulsória (11/12/2026): o fluxo de js/fluxo-notificaveis.js sobre a janela do sinal */
+    const r = await fn.executarFluxoNotificavel({ agravo: caso.agravo, detalhe: caso.termo, textoCompleto: '' }, (tipo, texto, opcoes) => perguntar(tipo, texto, opcoes), caso.janela);
+    return { fase: 'notif', decisao: { conclusao: r.conclusao, motivo: r.motivo, agravoSugerido: r.agravoSugerido, suspeitaEscrita: r.suspeitaEscrita },
+      caminho: r.caminho, perguntasIA: r.caminho.length, modelo: MODELO, segundos: Math.round((Date.now() - t0) / 100) / 10 };
+  }
   if (caso.tipo === 'atb') {
     const dec = await fl.executarFluxoATB(fatos, pa.PROTOCOLOS_ATB, perguntar);
     return { fase: 'fluxograma', decisao: { avaliacao: dec.avaliacao, recomendacao: dec.recomendacao, achados: dec.achados, sindrome: dec.sindrome, rotuloFoco: dec.rotuloFoco, protocoloId: dec.protocoloId, origem: dec.origem, possivelIRAS: dec.possivelIRAS, esquemaEsperado: dec.esquemaEsperado, dependeDe: dec.dependeDe },
@@ -141,7 +148,7 @@ async function rodarUmaVez() {
       try {
         const rel = await analisarCaso(caso);
         respostas.push(lote.respostaDoLote(caso.codigo, caso.tipo, rel));
-        log(`  ${caso.tipo} ${caso.codigo} → ${rel.decisao ? (rel.decisao.avaliacao || rel.decisao.decisao) : rel.fase} · ${rel.perguntasIA || 0} pergunta(s) · ${rel.segundos} s`);
+        log(`  ${caso.tipo} ${caso.codigo} → ${rel.decisao ? (rel.decisao.avaliacao || rel.decisao.decisao || rel.decisao.conclusao) : rel.fase} · ${rel.perguntasIA || 0} pergunta(s) · ${rel.segundos} s`);
       } catch (e) { log(`  ${caso.tipo} ${caso.codigo} falhou: ${e.message}`); respostas.push(lote.respostaDoLote(caso.codigo, caso.tipo, { fase: 'erro', erro: e.message })); }
     }
     const envelope2 = await lote.cifrarLote({ v: lote.IA_LOTE_VERSAO, dia: pacote.dia, instalacao: pacote.instalacao, respostas }, chaveUsada);

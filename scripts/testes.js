@@ -8292,6 +8292,16 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       al.curvaSemanalDoSurto(culturas, { Setor: 'Procedimento: Colecistectomia', Microrganismo: 'Klebsiella pneumoniae' }, { hoje: '2026-12-10' }) === null);
   })();
 
+  console.log('\n== 141. Lote noturno: sinal de notificação compulsória viaja limpo (11/12/2026) ==');
+  await (async () => {
+    const lt = require(path.join(__dirname, '..', 'js', 'ia-lote.js'));
+    const caso = lt.casoDoLote('abc123', 'notif', '', {}, 'D0 (médica): Caso suspeito de tuberculose, solicitado BAAR', { agravo: 'Tuberculose', termo: 'suspeito de tuberculose' });
+    const pac = lt.pacoteDoLote([caso], 'hnsc');
+    verificar('caso "notif" aceito no pacote, sem campos de identificação', caso.tipo === 'notif' && caso.agravo === 'Tuberculose' && lt.conferirPacoteLimpo(pac).length === 0, JSON.stringify(caso));
+    let erro = ''; try { lt.casoDoLote('x', 'outro', '', {}, ''); } catch (e) { erro = e.message; }
+    verificar('tipo desconhecido continua recusado', /iras, atb ou notif/.test(erro));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

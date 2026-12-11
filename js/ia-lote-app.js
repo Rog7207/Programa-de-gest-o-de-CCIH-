@@ -65,7 +65,7 @@ const iaLote = {
 
   /* ---- montar os casos ---- */
   async _bancos() {
-    const nomes = ['pacientes', 'culturas', 'antibioticos', 'cirurgias', 'dispositivos', 'uti', 'iras', 'isolamentos', 'sepse', 'evolucoes', 'denominadores', 'evolucoes_historico'];
+    const nomes = ['pacientes', 'culturas', 'antibioticos', 'cirurgias', 'dispositivos', 'uti', 'iras', 'isolamentos', 'sepse', 'evolucoes', 'denominadores', 'evolucoes_historico', 'sinan'];
     const lidos = await Promise.all(nomes.map(n => lerBanco(n).catch(() => ({}))));
     return Object.fromEntries(nomes.map((n, i) => [n, lidos[i]]));
   },
@@ -180,6 +180,46 @@ const iaLote = {
     return { casos: saida, mapa };
   },
 
+  /* Doenças de notificação compulsória (11/12/2026): sinal da busca nas EVOLUÇÕES (cultura não
+     precisa de IA), paciente internado agora, últimos 30 dias (foto do dia + histórico), sem decisão
+     da CCIH e não notificado (SINAN, com as regras de renotificação). Vai a janela de texto do sinal
+     (±2 dias, desidentificada), o agravo e o termo achado. Sinal já analisado depois da última
+     menção não volta. A resposta vira ia/notif-<caso>.json, o mesmo arquivo do servidor de teste. */
+  async casosNotificaveis(bancos, sal) {
+    const hoje = hojeISO();
+    const desde = new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 864e5).toISOString().slice(0, 10);
+    const vistas = new Set(), evolucoes = [];
+    for (const e of [...(((bancos.evolucoes || {}).evolucoes) || []), ...(((bancos.evolucoes_historico || {}).evolucoes) || []).filter(x => String(x.DataEvolucao || '').slice(0, 10) >= desde)]) {
+      const k = normalizarProntuario(e.Prontuario) + '|' + String(e.DataEvolucao).slice(0, 16) + '|' + String(e.Texto || '').slice(0, 120);
+      if (vistas.has(k)) continue; vistas.add(k); evolucoes.push(e);
+    }
+    const porPront = new Map();
+    for (const e of evolucoes) { const p = normalizarProntuario(e.Prontuario); if (!porPront.has(p)) porPront.set(p, []); porPront.get(p).push(e); }
+    const ints = new Map();
+    for (const i of (((bancos.pacientes || {}).internacoes) || [])) { const p = normalizarProntuario(i.Prontuario); if (!ints.has(p)) ints.set(p, []); ints.get(p).push(i); }
+    const pacPorPront = new Map((((bancos.pacientes || {}).pacientes) || []).map(p => [normalizarProntuario(p.Prontuario), p]));
+    const indiceSinan = indexarNotificacoesSinan((((bancos.sinan || {}).notificacoes) || []));
+    const idxCasos = indexarCasosNotif((((bancos.sinan || {}).casos) || []));
+    const mapaInt = mapaInternadosAgora({ pacientes: bancos.pacientes, denominadores: bancos.denominadores });
+    const jaFeitas = typeof analisesIANotificaveis === 'function' ? await analisesIANotificaveis() : new Map();
+    const saida = [], mapa = {};
+    for (const a of detectarNotificaveis({ culturas: [], evolucoes })) {
+      if (!/^evolucao/.test(a.fonte) || String(a.data).slice(0, 10) < desde || !internadoAgoraDe(mapaInt, a.prontuario, '')) continue;
+      const i = ints.get(a.prontuario) || [];
+      const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje));
+      const caso = idxCasos.get(chave); const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
+      if ((st && st !== 'suspeita') || situacaoNoSinan(a, pacPorPront.get(a.prontuario), i, indiceSinan, hoje, config.renotificacao)) continue;
+      const feita = jaFeitas.get(chave);
+      if (feita && String(feita.em || '').slice(0, 10) >= String(a.data).slice(0, 10)) continue;
+      const nome = this._nome(bancos, a.prontuario);
+      const janela = desidentificarTexto(janelaDoSinal(a, porPront.get(a.prontuario) || []), { nomePaciente: nome });
+      const codigo = await codigoDoCaso(sal, chave);
+      saida.push(casoDoLote(codigo, 'notif', '', {}, janela, { agravo: a.agravo, termo: desidentificarTexto(String(a.detalhe || '').slice(0, 120), { nomePaciente: nome }) }));
+      mapa[codigo] = { tipo: 'notif', id: arquivoIANotif(chave), chave, prontuario: a.prontuario, agravo: a.agravo, prazo: a.prazo, fonte: a.fonte, dataSinal: String(a.data).slice(0, 16), termo: a.detalhe };
+    }
+    return { casos: saida, mapa };
+  },
+
   async enviarPendencias(progresso) {
     const avisar = progresso || (() => {});
     const cfg = await this.config();
@@ -194,7 +234,10 @@ const iaLote = {
     const atb = await this.casosATB(bancos, chave);
     avisar('Montando as culturas pendentes…');
     const cul = await this.casosCulturas(bancos, chave);
-    const casos = iras.casos.concat(atb.casos, cul.casos);
+    avisar('Montando os sinais de notificação compulsória…');
+    let notif = { casos: [], mapa: {} };
+    try { notif = await this.casosNotificaveis(bancos, chave); } catch (e) { console.warn('notificáveis fora do lote:', e); }
+    const casos = iras.casos.concat(atb.casos, cul.casos, notif.casos);
     if (!casos.length) return { enviados: 0, mensagem: 'Nenhuma pendência com internação aberta para enviar.' };
     const pacote = pacoteDoLote(casos, 'hnsc');
     const problemas = conferirPacoteLimpo(pacote);
@@ -207,10 +250,10 @@ const iaLote = {
     /* mapa código → caso fica só aqui */
     const dir = await pasta.subpasta('ia');
     const w = await (await dir.getFileHandle(`lote-${nome}.json`, { create: true })).createWritable();
-    await w.write(JSON.stringify({ dia: pacote.dia, mapa: { ...iras.mapa, ...atb.mapa, ...cul.mapa } })); await w.close();
+    await w.write(JSON.stringify({ dia: pacote.dia, mapa: { ...iras.mapa, ...atb.mapa, ...cul.mapa, ...notif.mapa } })); await w.close();
     const quando = new Date().toISOString().slice(0, 16).replace('T', ' ');
     await this.gravarMeta({ ia_lote_enviado_em: quando });
-    return { enviados: casos.length, iras: iras.casos.length, atb: atb.casos.length, culturas: cul.casos.length, mensagem: `${casos.length} caso(s) enviado(s) (${iras.casos.length} IRAS, ${cul.casos.length} cultura(s) pendente(s), ${atb.casos.length} antibióticos), cifrados, às ${quando.split(' ')[1]}.` };
+    return { enviados: casos.length, iras: iras.casos.length, atb: atb.casos.length, culturas: cul.casos.length, notif: notif.casos.length, mensagem: `${casos.length} caso(s) enviado(s) (${iras.casos.length} IRAS, ${cul.casos.length} cultura(s) pendente(s), ${atb.casos.length} antibióticos, ${notif.casos.length} sinal(is) de notificação), cifrados, às ${quando.split(' ')[1]}.` };
   },
 
   /* ---- Banco inteiro para o consultório (04/12/2026) ----
@@ -284,6 +327,7 @@ const iaLote = {
       }
       await this.api(cfg, null, { acao: 'apagar', id: arq.id });
     }
+    if (typeof _iaNotif !== 'undefined') _iaNotif = null;   /* a lista de ia/notif-*.json mudou */
     const quando = new Date().toISOString().slice(0, 16).replace('T', ' ');
     await this.gravarMeta({ ia_lote_buscado_em: quando });
     return { recebidas, semMapa, mensagem: `${recebidas} análise(s) recebida(s)${semMapa ? ` (${semMapa} sem correspondência local, ignoradas)` : ''}.` };
@@ -293,6 +337,13 @@ const iaLote = {
   _relatorioLocal(m, r) {
     const rel = r.relatorio || {};
     const base = { modelo: rel.modelo || '', em: r.em || '', por: 'análise noturna', segundos: rel.segundos || 0, lote: true };
+    if (m.tipo === 'notif') {
+      const d = rel.decisao || {};
+      const falhou = rel.fase === 'erro' || !d.conclusao;
+      return { tipo: 'notificavel', versao: 2, chave: m.chave, prontuario: m.prontuario, agravo: m.agravo, agravoSugerido: d.agravoSugerido || '', prazo: m.prazo, fonte: m.fonte,
+        dataSinal: m.dataSinal, termo: m.termo, conclusao: falhou ? 'possivel' : d.conclusao, motivo: falhou ? 'a análise noturna falhou — a CCIH confere' + (rel.erro ? ': ' + rel.erro : '') : d.motivo,
+        suspeitaEscrita: !!d.suspeitaEscrita, caminho: rel.caminho || [], modelo: base.modelo, em: base.em, por: base.por, segundos: base.segundos };
+    }
     if (m.tipo === 'atb') {
       const decisao = { ...(rel.decisao || {}), caminho: rel.caminho || [], perguntasIA: rel.perguntasIA || 0 };
       if (rel.fase === 'erro') decisao.avaliacao = 'A CCIH decide', decisao.recomendacao = 'Manter', decisao.achados = [{ avaliacao: 'A CCIH decide', recomendacao: 'Manter', texto: 'a análise noturna falhou: ' + rel.erro }];

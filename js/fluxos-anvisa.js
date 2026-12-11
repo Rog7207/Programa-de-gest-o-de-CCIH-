@@ -121,11 +121,13 @@ function _respiratorio() {
       vmIA: { pergunta: 'Ventilação mecânica há mais de 2 dias (pelas evoluções)?', fonte: 'ia', gatilho: /\bVM\b|\bTOT\b|ventila|intuba|traqueost|\bTQT\b|extuba|peep|fio2/i,
         perguntaIA: () => 'O paciente estava em ventilação mecânica invasiva (tubo orotraqueal ou traqueostomia em ventilador) há mais de 2 dias nesses dias, ou foi extubado na véspera?',
         sim: 'imagem', nao: 'imagem', sem_dado: 'imagem' },
-      imagem: { pergunta: 'Imagem (RX/TC/US de tórax) com infiltrado, consolidação, cavitação ou pneumatocele novo, persistente ou progressivo?', fonte: 'ia',
+      imagem: { pergunta: 'Imagem (RX/TC/US de tórax) com opacidade, infiltrado, consolidação, cavitação ou pneumatocele novo, persistente ou progressivo?', fonte: 'ia',
         gatilho: /\bRX\b|raio|radiograf|tomograf|\bTC\b|ultrass|infiltr|consolid|opacid|opacif|cavita|pneumatocele|velament|imagem|torax|tórax/i,
         /* medido em 03/12/2026: sem os exemplos, "RX de tórax sem consolidações" virava sem_dado; e o trecho
            precisa falar de imagem, senão o modelo cita qualquer coisa e responde "ausente" */
-        perguntaIA: () => 'Há descrição ou laudo de exame de imagem do TÓRAX (raio-X, tomografia, ultrassom) nesses dias? Responda "presente" se a imagem mostra infiltrado, opacificação/consolidação, cavitação ou pneumatocele NOVO, persistente ou progressivo; "ausente" se a imagem é descrita SEM esses achados (ex.: "RX de tórax sem consolidações", "sem infiltrado", "RX limpo", "sem alterações"); "sem_dado" só se nenhuma imagem do tórax é descrita ou está apenas aguardando laudo.',
+        /* 11/12/2026 (pedido da CCIH): "opacidade" conta — o laudo "opacidade na base esquerda com broncogramas
+           aéreos, podendo representar consolidação ou atelectasia" saía "ausente" */
+        perguntaIA: () => 'Há descrição ou laudo de exame de imagem do TÓRAX (raio-X, tomografia, ultrassom) nesses dias? Responda "presente" se a imagem mostra OPACIDADE (opacificação, velamento), infiltrado, consolidação, broncograma aéreo, cavitação ou pneumatocele — inclusive quando o laudo diz "podendo representar consolidação ou atelectasia" — e o texto não diz que o achado é antigo/inalterado de antes da internação; "ausente" se a imagem é descrita SEM esses achados (ex.: "RX de tórax sem consolidações", "sem infiltrado", "RX limpo", "sem alterações"); "sem_dado" só se nenhuma imagem do tórax é descrita ou está apenas aguardando laudo.',
         trechoDeve: /\bRX\b|raio|radiograf|tomograf|\bTC\b|ultrass|infiltr|consolid|opacid|opacif|cavita|pneumatocele|velament|imagem|t[oó]rax|pulm/i,
         sim: 'doencaBase', nao: 'tbCultura', sem_dado: 'tbCultura' },
       doencaBase: { pergunta: 'Doença pulmonar ou cardíaca de base (DPOC, SDRA, displasia, edema pulmonar)?', fonte: 'ia', gatilho: /dpoc|sdra|displasia|edema pulm|\bICC\b|insufici[eê]ncia card|fibrose|enfisema|bronquiect/i,

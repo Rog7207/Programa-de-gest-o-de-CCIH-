@@ -8321,6 +8321,18 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('janela: sem culturas, igual a antes', !/Culturas positivas/.test(fx.textoDaJanela([{ dia: 10, texto: 'febre' }], [], 10)));
   })();
 
+  console.log('\n== 145. Antibiótico prolongado: "avisar de novo em N dias" (11/12/2026) ==');
+  (() => {
+    const pn = require(path.join(__dirname, '..', 'js', 'painel.js'));
+    const alerta = { tipo: 'duracao', curso: { Prontuario: '10', Antibiotico: 'Meropenem' } };
+    const av = (data, volta) => ({ Prontuario: '10', Antibiotico: 'Meropenem', DataDados: data, AvisarDeNovoEm: volta || '' });
+    verificar('avaliado sem data de volta: alerta continua visto', pn.alertaATBVisto(alerta, [av('2026-12-05')], '2026-12-04', '2026-12-20'));
+    verificar('"avisar de novo" em 08/12: visto até 07/12, volta em 08/12',
+      pn.alertaATBVisto(alerta, [av('2026-12-05', '2026-12-08')], '2026-12-04', '2026-12-07') && !pn.alertaATBVisto(alerta, [av('2026-12-05', '2026-12-08')], '2026-12-04', '2026-12-08'));
+    verificar('reavaliado depois da volta: vale a avaliação mais recente',
+      pn.alertaATBVisto(alerta, [av('2026-12-05', '2026-12-08'), av('2026-12-08', '2026-12-11')], '2026-12-04', '2026-12-09'));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

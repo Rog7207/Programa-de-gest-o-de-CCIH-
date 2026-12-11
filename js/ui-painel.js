@@ -211,7 +211,7 @@ function calcularBasePainel(B) {
   const avaliacoes = (B.antibioticos.avaliacoes || []);
   const alertasAtb = alertasDeAntibioticos({ antibioticos: B.antibioticos, culturas: B.culturas }, hoje)
     .map(a => ({ a, inicio: inicioDoAlertaATB(a, typeof DIAS_CURSO_PROLONGADO !== 'undefined' ? DIAS_CURSO_PROLONGADO : 10) }))
-    .filter(x => !alertaATBVisto(x.a, avaliacoes, x.inicio));
+    .filter(x => !alertaATBVisto(x.a, avaliacoes, x.inicio, hoje));
   const cAtb = resumoCartao(alertasAtb.map(x => {
     const ag = internadoAgoraDe(mapaInt, x.a.curso.Prontuario, (x.a.curso.ultima || {}).Atendimento, idf);
     return { inicio: x.inicio, setor: ag ? ag.setor : '', internado: !!ag, tipo: x.a.tipo, prontuario: normalizarProntuario(x.a.curso.Prontuario), droga: x.a.curso.Antibiotico || '' };

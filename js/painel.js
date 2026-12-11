@@ -68,11 +68,19 @@ function inicioDoAlertaATB(alerta, diasProlongado) {
   return c.inicio;
 }
 /* Alerta já VISTO: há avaliação do mesmo paciente e antibiótico feita depois que ele surgiu. */
-function alertaATBVisto(alerta, avaliacoes, inicio) {
+/* Visto = há avaliação do mesmo paciente e antibiótico feita depois que o alerta surgiu. Se a
+   avaliação mais recente marcou "avisar de novo em" (curso prolongado, 11/12/2026), o alerta volta
+   nessa data. */
+function alertaATBVisto(alerta, avaliacoes, inicio, hoje) {
   const c = alerta.curso || {};
-  return (avaliacoes || []).some(v => normalizarProntuario(v.Prontuario) === normalizarProntuario(c.Prontuario)
+  const depois = (avaliacoes || []).filter(v => normalizarProntuario(v.Prontuario) === normalizarProntuario(c.Prontuario)
     && normalizarTexto(v.Antibiotico) === normalizarTexto(c.Antibiotico)
-    && String(v.DataDados || v.CriadoEm || '').slice(0, 10) >= String(inicio).slice(0, 10));
+    && String(v.DataDados || v.CriadoEm || '').slice(0, 10) >= String(inicio).slice(0, 10))
+    .sort((a, b) => String(a.DataDados || a.CriadoEm || '').localeCompare(String(b.DataDados || b.CriadoEm || '')));
+  if (!depois.length) return false;
+  const volta = String(depois[depois.length - 1].AvisarDeNovoEm || '').slice(0, 10);
+  const dia = String(hoje || (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()).slice(0, 10);
+  return !(/^\d{4}-\d{2}-\d{2}$/.test(volta) && dia >= volta);
 }
 
 /* ---- O que pinta o setor de VERMELHO (decisão do usuário em 09/12/2026) ----

@@ -75,7 +75,9 @@ const ESQUEMAS = {
       /* SetorRelatorio/SetorConferido/NaoInternado (09/12/2026): onde o paciente está de verdade,
          anotado na avaliação — para entender os cursos que chegam sem setor ou depois da alta. */
       avaliacoes: ['ID_Prescricao', 'Prontuario', 'Antibiotico', 'Indicacao', 'Topografia', 'OrigemInfeccao', 'Avaliacao', 'Recomendacao', 'ParecerTexto', 'Avaliador', 'DataDados', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao',
-        'SetorRelatorio', 'SetorConferido', 'NaoInternado'],
+        'SetorRelatorio', 'SetorConferido', 'NaoInternado',
+        /* Curso prolongado (11/12/2026): quando o alerta de tempo excessivo deve voltar */
+        'AvisarDeNovoEm'],
       /* Decisões empíricas registradas pelos médicos assistentes no miniapp: o que foi
          perguntado (Respostas), o que o protocolo sugeriu e o que foi de fato prescrito.
          É a matéria-prima do cruzamento futuro entre conduta e desfecho microbiológico. */

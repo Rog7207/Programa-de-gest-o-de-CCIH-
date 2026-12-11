@@ -75,7 +75,7 @@ async function montarAntibioticosNovo(conteudo) {
      surgiu) sai do quadro vermelho — antes ele ficava lá mesmo depois de analisado (09/12/2026).
      Mesma regra do cartão de antibióticos do Painel de controle (painel.js). */
   const alertaVisto = a => typeof alertaATBVisto === 'function'
-    && alertaATBVisto(a, avaliacoes, inicioDoAlertaATB(a, DIAS_CURSO_PROLONGADO));
+    && alertaATBVisto(a, avaliacoes, inicioDoAlertaATB(a, DIAS_CURSO_PROLONGADO), hoje);
   const alertasAbertos = alertas.filter(a => !alertaVisto(a));
   /* Por chave, não por referência: alertasDeAntibioticos monta os próprios cursos. */
   const chaveCurso = c => normalizarProntuario(c.Prontuario) + '|' + normalizarTexto(c.Antibiotico) + '|' + c.inicio;

@@ -258,20 +258,27 @@ function formularioAvaliacaoAntibiotico(curso, opcoes) {
   caixaSuspeita.addEventListener('change', () => { camposSuspeita.style.display = caixaSuspeita.checked ? '' : 'none'; });
   const blocoSuspeita = el('div', { class: 'linha-campos', style: 'align-items:center' },
     el('label', { style: 'font-weight:600' }, caixaSuspeita, ' Abrir suspeita de IRAS'), camposSuspeita);
+  /* Curso prolongado (11/12/2026): o alerta de tempo excessivo volta sozinho na data escolhida */
+  const prolongado = Number(curso.dias) >= (typeof DIAS_CURSO_PROLONGADO !== 'undefined' ? DIAS_CURSO_PROLONGADO : 10);
+  const campoAvisar = el('input', { type: 'number', min: '1', max: '60', value: prolongado ? '3' : '', style: 'width:5em', placeholder: 'dias' });
+  const blocoAvisar = el('div', { class: 'linha-campos', style: 'align-items:center' },
+    el('label', { style: 'font-weight:600' }, 'Avisar de novo em ', campoAvisar, ' dia(s)'),
+    el('span', { class: 'texto-suave' }, prolongado ? ` — curso com ${curso.dias} dias; o alerta volta nessa data (vazio = não avisar de novo)` : ' — opcional: o alerta deste antibiótico volta nessa data'));
   const no = el('div', { class: 'form-decisao form-decisao-atb' },
     el('div', { class: 'linha-campos' }, el('label', {}, 'Avaliação: ', selAval), el('label', {}, 'Recomendação: ', selRec)),
-    campoParecer, avisoSetor, blocoLocal, blocoSuspeita);
+    campoParecer, blocoAvisar, avisoSetor, blocoLocal, blocoSuspeita);
   const valores = () => ({ avaliacao: selAval.value, recomendacao: selRec.value, parecer: campoParecer.value,
+    avisarDias: Number(campoAvisar.value) > 0 ? Math.round(Number(campoAvisar.value)) : 0,
     suspeita: caixaSuspeita.checked ? { topografia: selTopoSusp.value, data: dataSusp.value } : null,
     local: { setorRelatorio, setor: caixaNaoInternado.checked ? '' : campoSetor.value.trim(), naoInternado: caixaNaoInternado.checked } });
   return {
-    no, selAval, selRec, campoParecer, campoSetor, caixaNaoInternado, valores,
+    no, selAval, selRec, campoParecer, campoSetor, caixaNaoInternado, campoAvisar, valores,
     temDecisao: () => !!selAval.value,
     salvar: async () => {
       const v = valores();
       if (!v.avaliacao) return null;
       if (v.suspeita && (!v.suspeita.topografia || !/^\d{4}-\d{2}-\d{2}$/.test(v.suspeita.data))) throw new Error('Para abrir a suspeita de IRAS, escolha a topografia e a data.');
-      const r = await salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO(), v.local);
+      const r = await salvarAvaliacaoAntibiotico(curso, v.avaliacao, v.recomendacao, v.parecer, opcoes.hoje || hojeISO(), v.local, v.avisarDias);
       if (v.suspeita) {
         const s = await abrirSuspeitaDaAvaliacaoATB(curso, v.suspeita.topografia, v.suspeita.data,
           (v.local && v.local.setor) || String(curso.Setor || '').trim(), v.parecer);
@@ -304,7 +311,7 @@ async function abrirSuspeitaDaAvaliacaoATB(curso, topografia, data, setor, nota)
 /* Grava a avaliação do curso. A mesma pessoa avaliando o mesmo curso no mesmo dia por outro
    caminho (aba Antibióticos × tela por paciente) ATUALIZA a avaliação do dia em vez de
    acrescentar outra — é a regra "uma pendência, um registro". */
-async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parecer, hoje, local) {
+async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parecer, hoje, local, avisarDias) {
   hoje = hoje || hojeISO();
   let resultado = null;
   await comTrava(['antibioticos'], async () => {
@@ -318,7 +325,8 @@ async function salvarAvaliacaoAntibiotico(curso, avaliacao, recomendacao, parece
       ID_Prescricao: curso.ultima.ID_Prescricao, Prontuario: curso.Prontuario,
       Antibiotico: curso.Antibiotico, Indicacao: curso.ultima.Indicacao || '',
       Avaliacao: avaliacao, Recomendacao: recomendacao, ParecerTexto: parecer || '',
-      Avaliador: app.usuario, DataDados: hoje, CriadoEm: agoraCurto()
+      Avaliador: app.usuario, DataDados: hoje, CriadoEm: agoraCurto(),
+      AvisarDeNovoEm: avisarDias > 0 ? new Date(Date.parse(hoje + 'T12:00:00Z') + avisarDias * 864e5).toISOString().slice(0, 10) : ''
     };
     if (local) {
       linha.SetorRelatorio = local.setorRelatorio || String(curso.Setor || '').trim();

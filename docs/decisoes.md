@@ -560,3 +560,6 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   antibiótico na 1ª hora. Sepse confirmada/descartada sai do texto do desfecho; o que não diz fica
   sem conclusão para a CCIH completar.
 - A exportação da aba Sepse passou a levar só as iniciais (antes levava o nome).
+- **Antibiótico prolongado (11/12/2026)**: a avaliação ganha "avisar de novo em N dias" (padrão 3 nos
+  cursos de 10 dias ou mais; vazio = não avisar). O alerta some ao ser avaliado e volta sozinho na data
+  (coluna AvisarDeNovoEm da avaliação; vale a avaliação mais recente).

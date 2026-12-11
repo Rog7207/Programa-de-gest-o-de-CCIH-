@@ -546,3 +546,17 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   365 d); por episódio (mesma internação, de 3 d antes da entrada a 7 d após a alta, e até 30 d do
   período de menções; fora de internação 15 d; por semelhança 15 d); por evento (7 d). Editável em
   Configurações → "Notificação compulsória: quando renotificar" (config.xlsx, aba renotificacao).
+
+## Sepse pela conversa do WhatsApp (11/12/2026)
+
+- A planilha dos enfermeiros parou em 31/03/2026; desde então cada protocolo é postado no grupo
+  "Protocolo de sepse HNSC" numa mensagem-modelo. A aba Importar lê a conversa exportada (.zip ou .txt)
+  e grava no MESMO banco da sepse (Fonte = WhatsApp), com atendimento → prontuário pelo censo,
+  "Setor 19" → nome do setor, e só as iniciais do paciente. Protocolo que já está no banco (mesmo
+  atendimento ou prontuário, data ±1 dia) só ganha os campos vazios.
+- Campos novos: NEWS do técnico e do enfermeiro, sinais apresentados, laboratório avisado/chegada,
+  chamado do médico, chamado/chegada do TRR, valor do lactato, diurese, expansão volêmica.
+- Regra da CCIH: antibiótico "já em uso" (iniciado < 48 h antes e não modificado) conta como
+  antibiótico na 1ª hora. Sepse confirmada/descartada sai do texto do desfecho; o que não diz fica
+  sem conclusão para a CCIH completar.
+- A exportação da aba Sepse passou a levar só as iniciais (antes levava o nome).

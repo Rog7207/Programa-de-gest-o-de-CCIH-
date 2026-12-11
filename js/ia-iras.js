@@ -208,7 +208,7 @@ async function analisarSuspeitaPorFluxo(caso, progresso, opcoes) {
   const triagem = triagemTemporal(entrada.ficha, entrada.fatos);
   const ctx = fatosDoFluxo({ ...entrada.fatos, agravamento: !!triagem.agravamentoDe }, agente, d.culturas || [], linhaDoTempoPorDia(d),
     { ehHemocultura, ehContaminanteComum, ehUrina: m => /urin|urocult/i.test(String(m || '')) });
-  const janela = [textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento), entrada.contatoPosAlta].filter(Boolean).join('\n');
+  const janela = [textoDaJanela(entrada.cego.evolucoes, d.vitais, ctx.diaEvento, undefined, d.culturas), entrada.contatoPosAlta].filter(Boolean).join('\n');
   ctx.janelaTexto = janela;   /* filtro de palavras dos nós do fluxograma */
   const numCtx = Math.min(32768, Math.max(4096, Math.ceil((janela.length + 2500) / 2.8 / 4096 + 1) * 4096));
   let segundos = 0, n = 0;

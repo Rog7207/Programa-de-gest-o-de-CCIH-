@@ -431,3 +431,29 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .pn-motivos li { margin: 3px 0; }
 .pn-motivo-vermelho { color: var(--pn-vermelho); }
 .pn-motivo-ambar { color: var(--pn-ambar); }
+
+/* ---- Aba Setores (protótipo, 10/12/2026) ---- */
+.st-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 16px; font-size: 14px; }
+.st-barra select, .st-barra input { font: inherit; padding: 5px 8px; border: 1px solid var(--pn-linha); border-radius: 8px; background: #fff; }
+.st-sel { min-width: 260px; max-width: 100%; }
+.st-cab { background: #fff; border: 1px solid var(--pn-linha); border-left: 6px solid var(--pn-verde); border-radius: 12px; padding: 14px 18px; display: grid; gap: 8px; }
+.st-cab-vermelho { border-left-color: var(--pn-vermelho); } .st-cab-ambar { border-left-color: #e0a43c; }
+.st-cab h2 { margin: 0; font-size: 22px; } .st-cab h2 small { font-size: 14px; color: var(--pn-suave); font-weight: 500; }
+.st-cab p { margin: 0; } .st-calmo { color: var(--pn-verde); font-size: 14px; }
+.st-h { margin: 22px 0 10px; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--pn-suave); }
+.st-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.st-num { background: #fff; border: 1px solid var(--pn-linha); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.st-num b { font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.st-num span { font-size: 13px; font-weight: 600; } .st-num small { font-size: 11.5px; color: var(--pn-suave); }
+.st-num.st-vermelho { border-color: var(--pn-vermelho); background: var(--pn-vermelho-fundo); } .st-num.st-vermelho b { color: var(--pn-vermelho); }
+.st-num.st-ambar { border-color: #e0a43c; background: var(--pn-ambar-fundo); } .st-num.st-ambar b { color: var(--pn-ambar); }
+.st-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+.st-duas .cartao, .st .cartao { margin: 0 0 12px; } .st h4 { margin: 0 0 6px; }
+.st-lista { margin: 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 3px; }
+.st-leitos { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 4px 16px; background: #fff; border: 1px solid var(--pn-linha); border-radius: 12px; padding: 8px; }
+.st-leito { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 13.5px; flex-wrap: wrap; }
+.st-leito:hover { background: #f2f7fd; } .st-leito-vermelho { background: var(--pn-vermelho-fundo); }
+.st-pnome { flex: 1 1 140px; } .st-c-atb { background: #e9f5ee; color: var(--pn-verde); }
+.st-pontos { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 14.5px; max-width: 70ch; }
+.st-motivos { margin: 0; } .st-nota { margin-top: 8px; }
+.st .tabela { width: 100%; } .st .cartao:has(> table) { overflow-x: auto; }

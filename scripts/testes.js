@@ -8197,6 +8197,33 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       && r4.conclusao === 'nao_e_caso' && r5.conclusao === 'possivel', JSON.stringify([r1, r2, r3, r4, r5].map(r => r.conclusao)));
   })();
 
+  console.log('\n== 138. Página do setor: período, multirresistentes e pontos para conversar (10/12/2026) ==');
+  (() => {
+    const pn = require(path.join(__dirname, '..', 'js', 'painel.js'));
+    global.blocoDoSetor = pn.blocoDoSetor; global.zonaDoSetor = pn.zonaDoSetor; global.PAINEL_ZONAS = pn.PAINEL_ZONAS;
+    const st = require(path.join(__dirname, '..', 'js', 'setor.js'));
+    const ant = st.periodoAnteriorSetor('2026-11-11', '2026-12-10');
+    verificar('período anterior do mesmo tamanho, logo antes', ant.inicio === '2026-10-12' && ant.fim === '2026-11-10', JSON.stringify(ant));
+    const casos = [
+      { ID_IRAS: 'A', Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-12-01', Topografia: 'PAV', DispositivoAssociado: 'VM', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_IRAS: 'B', Prontuario: '2', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-11-20', Topografia: 'PAV', DispositivoAssociado: 'Nenhum', ID_CulturaAgente: 'C9' },
+      { ID_IRAS: 'C', Prontuario: '3', Setor: 'Unidade 07 - Coração', DataInfeccao: '2026-12-02', Topografia: 'ITU' },
+      { ID_IRAS: 'D', Prontuario: '4', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-10-20', Topografia: 'IPCS' }];
+    const cul = new Map([['C9', { Microrganismo: 'Klebsiella pneumoniae' }]]);
+    const p = st.irasDoSetorNoPeriodo(casos, 'CTI - Dr. Fulano', '2026-11-11', '2026-12-10', cul);
+    verificar('IRAS do setor no período: só o bloco e as datas, agente pela cultura, dispositivo "Nenhum" não conta',
+      p.total === 2 && p.porTopografia[0].valor === 'PAV' && p.porTopografia[0].n === 2 && p.porAgente[0].n === 2 && p.comDispositivo === 1, JSON.stringify(p.porAgente));
+    const m = st.multirresistentesDoSetor([
+      { Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataColeta: '2026-12-01', Microrganismo: 'K', Mecanismo: 'ERC' },
+      { Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataColeta: '2026-12-03', Microrganismo: 'K', Mecanismo: 'ERC' },
+      { Prontuario: '5', Setor: 'Unidade 07 - Coração', DataColeta: '2026-12-01', Microrganismo: 'K', Mecanismo: 'ERC' }], 'CTI - Dr. Fulano', '2026-11-11', '2026-12-10');
+    verificar('multirresistentes do setor: um por paciente e germe', m.length === 1 && m[0].DataColeta === '2026-12-03');
+    const ant2 = st.irasDoSetorNoPeriodo(casos, 'CTI - Dr. Fulano', ant.inicio, ant.fim, cul);
+    const pontos = st.pontosParaConversar({ periodo: p, anterior: ant2, mdrPeriodo: m, agora: { semIsolamento: 1, semCobertura: 0, alertasVencidos: 2, surtos: 0, semSwab: 0 } });
+    verificar('pontos para conversar: aumento, dispositivo, agente repetido, MDR, sem isolamento, alertas',
+      pontos.length === 6 && /aumento/.test(pontos[0]) && /pav/.test(pontos[0]) && /Klebsiella pneumoniae \(2\)/.test(pontos[2]) && /SEM isolamento/.test(pontos[4]), JSON.stringify(pontos));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

@@ -3,6 +3,7 @@
 const ABAS = [
   { id: 'inicio', rotulo: 'Início', ativa: true },
   { id: 'painel', rotulo: 'Painel de controle', ativa: true },
+  { id: 'setores', rotulo: 'Setores', ativa: true },
   { id: 'pacientes', rotulo: 'Pacientes', ativa: true },
   { id: 'pendencias', rotulo: 'Pendências', ativa: true },
   { id: 'culturas', rotulo: 'Culturas', ativa: true },
@@ -389,6 +390,7 @@ function renderizarAba(abaId) {
   if (abaId === 'inicio') aoTerminar(montarInicio(conteudo));
   else if (abaId === 'importar') aoTerminar(montarImportar(conteudo));
   else if (abaId === 'painel') aoTerminar(montarPainelNovo(conteudo));
+  else if (abaId === 'setores') aoTerminar(montarSetores(conteudo));
   else if (abaId === 'pacientes') aoTerminar(montarPacientes(conteudo));
   else if (abaId === 'culturas') aoTerminar(montarCulturas(conteudo));
   else if (abaId === 'antibioticos') aoTerminar(montarAntibioticosNovo(conteudo));

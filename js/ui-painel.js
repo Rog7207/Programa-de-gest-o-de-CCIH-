@@ -12,42 +12,8 @@ async function montarPainelNovo(conteudo) {
     nomes.forEach((n, i) => { B[n] = lidos[i] || {}; });
   } catch (e) { conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message)); return; }
 
-  const hoje = hojeISO();
-  const agora = Date.now();
-  const culturas = B.culturas.culturas || [];
-  const pacientes = B.pacientes.pacientes || [];
-  const idf = identidadePorNome(pacientes);
-  const nomePorPront = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), p.Nome]));
-  const nomeDe = pr => nomePorPront.get(normalizarProntuario(pr)) || pr;
-  const internados = internadosAgora({ pacientes: B.pacientes, denominadores: B.denominadores });
-  const mapaInt = mapaInternadosAgora({ pacientes: B.pacientes, denominadores: B.denominadores }, idf);
-
-  /* ---- 1. Surtos sem investigação aberta ---- */
-  const nomeNorm = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), normalizarTexto(p.Nome)]));
-  const investigacoes = B.surtos.investigacoes || [];
-  const todosSurtos = detectarSurtos(culturas, { sensibilidade: B.culturas.sensibilidade || [], cirurgias: [],
-    identidadeDe: pr => nomeNorm.get(pr) || pr, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia });
-  const surtosAbertos = todosSurtos.filter(s => !investigacoes.find(i => mesmaSuspeita(s, i)) && !ehSurtoAntigo(s, hoje));
-  const cSurto = resumoCartao(surtosAbertos.map(s => ({ inicio: s.Fim, setor: s.Setor, internado: true,
-    rotulo: `${s.Microrganismo}${s.Mecanismo ? ' ' + s.Mecanismo.toLowerCase() : ''} · ${s.Setor}` })), PAINEL_PRAZOS.surto.horas, agora);
-
-  /* ---- 2. Multirresistente sem decisão de isolamento ---- */
-  const culPorId = new Map(culturas.map(c => [c.ID_Cultura, c]));
-  const pendIso = marcarInternados(agruparPendenciasIsolamento(pendenciasIsolamento(culturas, B.culturas.sensibilidade || [],
-    B.isolamentos.precaucoes || [], B.isolamentos.decisoes || [], hoje, null, config.rotina.mdrMonitorados), idf), mapaInt, idf);
-  const cMdr = resumoCartao(pendIso.map(m => ({ inicio: (culPorId.get(m.ID_Cultura) || {}).CriadoEm || m.DataColeta,
-    setor: m.Internado ? m.SetorAgora : '', internado: m.Internado })), PAINEL_PRAZOS.mdr.horas, agora);
-
-  /* ---- 3. Alertas de antibiótico ainda não vistos ---- */
-  const avaliacoes = (B.antibioticos.avaliacoes || []);
-  const alertasAtb = alertasDeAntibioticos({ antibioticos: B.antibioticos, culturas: B.culturas }, hoje)
-    .map(a => ({ a, inicio: inicioDoAlertaATB(a, typeof DIAS_CURSO_PROLONGADO !== 'undefined' ? DIAS_CURSO_PROLONGADO : 10) }))
-    .filter(x => !alertaATBVisto(x.a, avaliacoes, x.inicio));
-  const cAtb = resumoCartao(alertasAtb.map(x => {
-    const ag = internadoAgoraDe(mapaInt, x.a.curso.Prontuario, (x.a.curso.ultima || {}).Atendimento, idf);
-    return { inicio: x.inicio, setor: ag ? ag.setor : '', internado: !!ag, tipo: x.a.tipo };
-  }), PAINEL_PRAZOS.atb.horas, agora);
-  const atbPorTipo = cAtb.itens.reduce((o, i) => (o[i.tipo] = (o[i.tipo] || 0) + 1, o), {});
+  const base = calcularBasePainel(B);
+  const { hoje, agora, culturas, pacientes, idf, nomePorPront, nomeDe, internados, mapaInt, nomeNorm, investigacoes, todosSurtos, surtosAbertos, cSurto, culPorId, pendIso, cMdr, avaliacoes, alertasAtb, cAtb, atbPorTipo } = base;
 
   /* ---- 4. Notificação imediata (internados, sem decisão, não notificado no SINAN) ----
      Só entra no cartão o que a análise da IA julgou provável (decisão de 09/12/2026: a busca por
@@ -125,45 +91,8 @@ async function montarPainelNovo(conteudo) {
       () => navegar('antibioticos')),
     cartaoNotificacao(calcularNotificacao([]), true));
 
-  /* ---- mapa ---- */
-  const isoladosPorPront = new Map((B.isolamentos.precaucoes || []).filter(p => !String(p.DataFim || '').trim())
-    .map(p => [normalizarProntuario(p.Prontuario), String(p.TipoPrecaucao || 'precaução').trim()]));
-  const mdrProntuarios = new Set(detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados)
-    .map(m => normalizarProntuario(m.Prontuario)));
-  const d30 = (() => { const d = new Date(); d.setDate(d.getDate() - PAINEL_JANELA_DIAS); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-  const casosIras = B.iras.casos || [];
-  const irasRecentes = (typeof casosQueValem === 'function' ? casosQueValem(casosIras) : casosIras.filter(k => /confirmado|digitado/.test(k.StatusInvestigacao)))
-    .filter(k => String(k.DataInfeccao || '') >= d30);
-  const suspeitas = casosIras.filter(k => normalizarTexto(k.StatusInvestigacao) === 'eminvestigacao');
-  /* ---- cores dos setores (decisão de 09/12/2026) ----
-     VERMELHO: surto sem investigação; bactéria sem antibiótico ou sem cobertura; multirresistente
-     sem isolamento. ÂMBAR: 2 ou mais IRAS em 30 dias; alerta de antibiótico fora do prazo. */
-  const internadoDe = (pr, atd) => internadoAgoraDe(mapaInt, pr, atd, idf);
-  const sensPorCultura = new Map();
-  for (const x of (B.culturas.sensibilidade || [])) { if (!sensPorCultura.has(x.ID_Cultura)) sensPorCultura.set(x.ID_Cultura, []); sensPorCultura.get(x.ID_Cultura).push(x); }
-  const prescricoes = B.antibioticos.prescricoes || [];
-  const ultimaPrescricao = prescricoes.map(p => String(p.CriadoEm || '').slice(0, 10)).filter(d => /^\d{4}-/.test(d)).sort().pop() || '';
-  const ontem = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-  /* sem a carga de antibióticos de hoje ou de ontem, "sem antibiótico" seria só falta de dado */
-  const prescricoesEmDia = ultimaPrescricao >= ontem;
-  const cursosAtivos = cursosDeAntibiotico(prescricoes, hoje).filter(c => String(c.fim) >= hoje && String(c.inicio) <= hoje);
-  const semCobertura = prescricoesEmDia ? bacteriaSemCobertura({ culturas, sensPorCultura, cursosAtivos, internadoDe, hoje, dias: 7 }) : [];
-  const precaucoesAtivas = new Set(isoladosPorPront.keys());
-  const mdrJanela = detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados);
-  const semIsolamento = multirresistenteSemIsolamento(mdrJanela, internadoDe, precaucoesAtivas);
-  const motivos = [];
-  surtosAbertos.forEach(s => motivos.push({ setor: s.Setor, nivel: 'vermelho', texto: `Suspeita de surto sem investigação: ${s.Microrganismo}${s.Mecanismo ? ' ' + s.Mecanismo.toLowerCase() : ''} (${s.Pacientes} pacientes)` }));
-  semCobertura.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
-    texto: `${x.motivo === 'sem antibiótico' ? 'Bactéria sem antibiótico' : 'Antibiótico sem cobertura'}: ${x.cultura.Microrganismo} (${x.cultura.Material || 'cultura'} de ${String(x.cultura.DataColeta).slice(0, 10)})${x.emUso.length ? ' · em uso: ' + x.emUso.join(', ') : ''} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
-  semIsolamento.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
-    texto: `Multirresistente sem isolamento: ${x.microrganismo} (${x.mecanismo}) de ${String(x.data).slice(0, 10)} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
-  const irasPorBloco = new Map();
-  irasRecentes.forEach(k => { const b = blocoDoSetor(k.Setor); if (b) irasPorBloco.set(b.chave, { setor: k.Setor, n: ((irasPorBloco.get(b.chave) || {}).n || 0) + 1 }); });
-  for (const { setor, n } of irasPorBloco.values()) if (n >= 2) motivos.push({ setor, nivel: 'ambar', texto: `${n} IRAS confirmadas nos últimos 30 dias` });
-  cAtb.itens.filter(i => i.estado === 'vencido' && i.setor).forEach(i => motivos.push({ setor: i.setor, nivel: 'ambar',
-    texto: `Alerta de antibiótico sem avaliação há mais de 48 h (${({ resistencia: 'germe resistente', duracao: 'curso de 10 dias ou mais', dose: 'dose acima do teto' })[i.tipo] || i.tipo})` }));
-  const zonas = mapaDoHospital({ internados, isoladosPorPront, mdrProntuarios, irasRecentes, suspeitas, motivos });
-  const apoio = controlesDeApoio(culturas, hoje, PAINEL_JANELA_DIAS);
+  const mapaCalc = calcularMapaPainel(B, base);
+  const { isoladosPorPront, mdrProntuarios, d30, casosIras, irasRecentes, suspeitas, internadoDe, sensPorCultura, prescricoes, ultimaPrescricao, ontem, prescricoesEmDia, cursosAtivos, semCobertura, precaucoesAtivas, mdrJanela, semIsolamento, motivos, irasPorBloco, zonas, apoio } = mapaCalc;
 
   const detalheBloco = el('div', {});
   const chips = b => [
@@ -179,7 +108,7 @@ async function montarPainelNovo(conteudo) {
     blocoAberto = b.chave;
     detalheBloco.replaceChildren(el('div', { class: 'pn-gaveta' },
       el('div', { class: 'pn-gaveta-cab' }, el('b', {}, `${b.nome}${b.sub ? ' · ' + b.sub : ''}`), ` — ${fmtInt(b.internados)} internado(s) agora`,
-        /\buti\b|cti/i.test([...b.setores].join(' ')) ? el('button', { class: 'botao-link', onclick: () => navegar('uti') }, 'abrir o leito a leito da UTI →') : null),
+        el('button', { class: 'botao-link', onclick: () => { try { localStorage.setItem('ccih.setor', b.chave); } catch (e) { /* sem armazenamento */ } navegar('setores'); } }, 'abrir a página do setor →')),
       b.motivos.length ? el('ul', { class: 'pn-motivos' }, b.motivos.map(m => el('li', { class: 'pn-motivo-' + m.nivel + (m.prontuario ? ' linha-clicavel' : ''),
         onclick: m.prontuario ? () => abrirPaciente(m.prontuario) : null }, m.texto + (m.n > 1 ? ` (×${m.n})` : '')))) : null,
       b.pacientes.length ? el('div', { class: 'pn-lista' }, b.pacientes.map(p => el('div', { class: 'pn-paciente linha-clicavel', onclick: () => abrirPaciente(p.prontuario) },
@@ -242,4 +171,91 @@ async function montarPainelNovo(conteudo) {
     !prescricoesEmDia ? el('p', { class: 'pn-rodape' }, `A regra "bactéria sem antibiótico ou sem cobertura" está pausada: a última carga de prescrições é de ${ultimaPrescricao ? ultimaPrescricao.split('-').reverse().join('/') : '—'}.`) : null,
     el('p', { class: 'pn-rodape' }, 'Vermelho: suspeita de surto sem investigação, bactéria sem antibiótico ou sem cobertura, multirresistente sem isolamento. Âmbar: 2 ou mais IRAS em 30 dias ou alerta de antibiótico fora do prazo. Isolamento não pinta o setor. Clique num setor para ver os motivos e quem está nele. Indicadores dos últimos 30 dias: "MR" = paciente com multirresistente; IRAS confirmadas; suspeitas contadas pelo setor onde o caso foi aberto.'),
     maisDetalhes));
+}
+
+
+/* Núcleo do Painel, compartilhado com a página do setor (10/12/2026): cálculos sobre os bancos
+   lidos (B), sem tela. calcularBasePainel → cartões; calcularMapaPainel → motivos e blocos do mapa. */
+function calcularBasePainel(B) {
+  const hoje = hojeISO();
+  const agora = Date.now();
+  const culturas = B.culturas.culturas || [];
+  const pacientes = B.pacientes.pacientes || [];
+  const idf = identidadePorNome(pacientes);
+  const nomePorPront = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), p.Nome]));
+  const nomeDe = pr => nomePorPront.get(normalizarProntuario(pr)) || pr;
+  const internados = internadosAgora({ pacientes: B.pacientes, denominadores: B.denominadores });
+  const mapaInt = mapaInternadosAgora({ pacientes: B.pacientes, denominadores: B.denominadores }, idf);
+
+  /* ---- 1. Surtos sem investigação aberta ---- */
+  const nomeNorm = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), normalizarTexto(p.Nome)]));
+  const investigacoes = B.surtos.investigacoes || [];
+  const todosSurtos = detectarSurtos(culturas, { sensibilidade: B.culturas.sensibilidade || [], cirurgias: [],
+    identidadeDe: pr => nomeNorm.get(pr) || pr, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia });
+  const surtosAbertos = todosSurtos.filter(s => !investigacoes.find(i => mesmaSuspeita(s, i)) && !ehSurtoAntigo(s, hoje));
+  const cSurto = resumoCartao(surtosAbertos.map(s => ({ inicio: s.Fim, setor: s.Setor, internado: true,
+    rotulo: `${s.Microrganismo}${s.Mecanismo ? ' ' + s.Mecanismo.toLowerCase() : ''} · ${s.Setor}` })), PAINEL_PRAZOS.surto.horas, agora);
+
+  /* ---- 2. Multirresistente sem decisão de isolamento ---- */
+  const culPorId = new Map(culturas.map(c => [c.ID_Cultura, c]));
+  const pendIso = marcarInternados(agruparPendenciasIsolamento(pendenciasIsolamento(culturas, B.culturas.sensibilidade || [],
+    B.isolamentos.precaucoes || [], B.isolamentos.decisoes || [], hoje, null, config.rotina.mdrMonitorados), idf), mapaInt, idf);
+  const cMdr = resumoCartao(pendIso.map(m => ({ inicio: (culPorId.get(m.ID_Cultura) || {}).CriadoEm || m.DataColeta,
+    setor: m.Internado ? m.SetorAgora : '', internado: m.Internado })), PAINEL_PRAZOS.mdr.horas, agora);
+
+  /* ---- 3. Alertas de antibiótico ainda não vistos ---- */
+  const avaliacoes = (B.antibioticos.avaliacoes || []);
+  const alertasAtb = alertasDeAntibioticos({ antibioticos: B.antibioticos, culturas: B.culturas }, hoje)
+    .map(a => ({ a, inicio: inicioDoAlertaATB(a, typeof DIAS_CURSO_PROLONGADO !== 'undefined' ? DIAS_CURSO_PROLONGADO : 10) }))
+    .filter(x => !alertaATBVisto(x.a, avaliacoes, x.inicio));
+  const cAtb = resumoCartao(alertasAtb.map(x => {
+    const ag = internadoAgoraDe(mapaInt, x.a.curso.Prontuario, (x.a.curso.ultima || {}).Atendimento, idf);
+    return { inicio: x.inicio, setor: ag ? ag.setor : '', internado: !!ag, tipo: x.a.tipo, prontuario: normalizarProntuario(x.a.curso.Prontuario), droga: x.a.curso.Antibiotico || '' };
+  }), PAINEL_PRAZOS.atb.horas, agora);
+  const atbPorTipo = cAtb.itens.reduce((o, i) => (o[i.tipo] = (o[i.tipo] || 0) + 1, o), {});
+  return { hoje, agora, culturas, pacientes, idf, nomePorPront, nomeDe, internados, mapaInt, nomeNorm, investigacoes, todosSurtos, surtosAbertos, cSurto, culPorId, pendIso, cMdr, avaliacoes, alertasAtb, cAtb, atbPorTipo };
+}
+
+function calcularMapaPainel(B, base) {
+  const { hoje, agora, culturas, pacientes, idf, nomePorPront, nomeDe, internados, mapaInt, nomeNorm, investigacoes, todosSurtos, surtosAbertos, cSurto, culPorId, pendIso, cMdr, avaliacoes, alertasAtb, cAtb, atbPorTipo } = base;
+  /* ---- mapa ---- */
+  const isoladosPorPront = new Map((B.isolamentos.precaucoes || []).filter(p => !String(p.DataFim || '').trim())
+    .map(p => [normalizarProntuario(p.Prontuario), String(p.TipoPrecaucao || 'precaução').trim()]));
+  const mdrProntuarios = new Set(detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados)
+    .map(m => normalizarProntuario(m.Prontuario)));
+  const d30 = (() => { const d = new Date(); d.setDate(d.getDate() - PAINEL_JANELA_DIAS); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const casosIras = B.iras.casos || [];
+  const irasRecentes = (typeof casosQueValem === 'function' ? casosQueValem(casosIras) : casosIras.filter(k => /confirmado|digitado/.test(k.StatusInvestigacao)))
+    .filter(k => String(k.DataInfeccao || '') >= d30);
+  const suspeitas = casosIras.filter(k => normalizarTexto(k.StatusInvestigacao) === 'eminvestigacao');
+  /* ---- cores dos setores (decisão de 09/12/2026) ----
+     VERMELHO: surto sem investigação; bactéria sem antibiótico ou sem cobertura; multirresistente
+     sem isolamento. ÂMBAR: 2 ou mais IRAS em 30 dias; alerta de antibiótico fora do prazo. */
+  const internadoDe = (pr, atd) => internadoAgoraDe(mapaInt, pr, atd, idf);
+  const sensPorCultura = new Map();
+  for (const x of (B.culturas.sensibilidade || [])) { if (!sensPorCultura.has(x.ID_Cultura)) sensPorCultura.set(x.ID_Cultura, []); sensPorCultura.get(x.ID_Cultura).push(x); }
+  const prescricoes = B.antibioticos.prescricoes || [];
+  const ultimaPrescricao = prescricoes.map(p => String(p.CriadoEm || '').slice(0, 10)).filter(d => /^\d{4}-/.test(d)).sort().pop() || '';
+  const ontem = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  /* sem a carga de antibióticos de hoje ou de ontem, "sem antibiótico" seria só falta de dado */
+  const prescricoesEmDia = ultimaPrescricao >= ontem;
+  const cursosAtivos = cursosDeAntibiotico(prescricoes, hoje).filter(c => String(c.fim) >= hoje && String(c.inicio) <= hoje);
+  const semCobertura = prescricoesEmDia ? bacteriaSemCobertura({ culturas, sensPorCultura, cursosAtivos, internadoDe, hoje, dias: 7 }) : [];
+  const precaucoesAtivas = new Set(isoladosPorPront.keys());
+  const mdrJanela = detectarMultirresistentes(culturas, B.culturas.sensibilidade || [], hoje, PAINEL_JANELA_DIAS, config.rotina.mdrMonitorados);
+  const semIsolamento = multirresistenteSemIsolamento(mdrJanela, internadoDe, precaucoesAtivas);
+  const motivos = [];
+  surtosAbertos.forEach(s => motivos.push({ setor: s.Setor, nivel: 'vermelho', texto: `Suspeita de surto sem investigação: ${s.Microrganismo}${s.Mecanismo ? ' ' + s.Mecanismo.toLowerCase() : ''} (${s.Pacientes} pacientes)` }));
+  semCobertura.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
+    texto: `${x.motivo === 'sem antibiótico' ? 'Bactéria sem antibiótico' : 'Antibiótico sem cobertura'}: ${x.cultura.Microrganismo} (${x.cultura.Material || 'cultura'} de ${String(x.cultura.DataColeta).slice(0, 10)})${x.emUso.length ? ' · em uso: ' + x.emUso.join(', ') : ''} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
+  semIsolamento.forEach(x => motivos.push({ setor: x.setor, nivel: 'vermelho', prontuario: x.prontuario,
+    texto: `Multirresistente sem isolamento: ${x.microrganismo} (${x.mecanismo}) de ${String(x.data).slice(0, 10)} — ${nomeDe(x.prontuario)}${x.leito ? ', leito ' + x.leito : ''}` }));
+  const irasPorBloco = new Map();
+  irasRecentes.forEach(k => { const b = blocoDoSetor(k.Setor); if (b) irasPorBloco.set(b.chave, { setor: k.Setor, n: ((irasPorBloco.get(b.chave) || {}).n || 0) + 1 }); });
+  for (const { setor, n } of irasPorBloco.values()) if (n >= 2) motivos.push({ setor, nivel: 'ambar', texto: `${n} IRAS confirmadas nos últimos 30 dias` });
+  cAtb.itens.filter(i => i.estado === 'vencido' && i.setor).forEach(i => motivos.push({ setor: i.setor, nivel: 'ambar',
+    texto: `Alerta de antibiótico sem avaliação há mais de 48 h (${({ resistencia: 'germe resistente', duracao: 'curso de 10 dias ou mais', dose: 'dose acima do teto' })[i.tipo] || i.tipo})` }));
+  const zonas = mapaDoHospital({ internados, isoladosPorPront, mdrProntuarios, irasRecentes, suspeitas, motivos });
+  const apoio = controlesDeApoio(culturas, hoje, PAINEL_JANELA_DIAS);
+  return { isoladosPorPront, mdrProntuarios, d30, casosIras, irasRecentes, suspeitas, internadoDe, sensPorCultura, prescricoes, ultimaPrescricao, ontem, prescricoesEmDia, cursosAtivos, semCobertura, precaucoesAtivas, mdrJanela, semIsolamento, motivos, irasPorBloco, zonas, apoio };
 }

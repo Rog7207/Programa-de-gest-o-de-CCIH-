@@ -5795,24 +5795,41 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('SINAN: data normalizada', sinan.linhas[0].DataNotificacao === '2026-10-05', sinan.linhas[0].DataNotificacao);
     delete global.normalizarData;
 
-    /* Cruzamento por EPISÓDIO: mesma internação; se ambulatorial, ±30 dias */
+    /* Cruzamento por agravo (regra de renotificação, 11/12/2026) */
     const hoje = '2026-10-31';
-    const tb0 = { agravo: 'Tuberculose', data: '2026-10-03' };
+    const men = (data, extra) => ({ agravo: 'Doença meningocócica e outras meningites', data, ...(extra || {}) });
+    const N = (agravo, data) => ({ Agravo: agravo, DataNotificacao: data });
+    const MEN = 'Doença meningocócica e outras meningites';
     verificar('episódio: notificação da MESMA internação suprime',
-      notif.episodioJaNotificado(tb0, [{ DataInternacao: '2026-10-01', DataAlta: '' }], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-10-05' }], hoje));
-    const tbB = { agravo: 'Tuberculose', data: '2026-10-20' };
+      notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '' }], [N(MEN, '2026-10-05')], hoje));
     const duasInt = [{ DataInternacao: '2026-05-01', DataAlta: '2026-05-10' }, { DataInternacao: '2026-10-15', DataAlta: '' }];
-    verificar('episódio: notificação de internação ANTERIOR não suprime (novo episódio reaparece)',
-      !notif.episodioJaNotificado(tbB, duasInt, [{ Agravo: 'Tuberculose', DataNotificacao: '2026-05-05' }], hoje));
-    verificar('episódio: notificação da internação atual suprime',
-      notif.episodioJaNotificado(tbB, duasInt, [{ Agravo: 'Tuberculose', DataNotificacao: '2026-10-18' }], hoje));
-    const amb = { agravo: 'Tuberculose', data: '2026-09-01' };
-    verificar('episódio ambulatorial: notificação em ≤30 dias suprime',
-      notif.episodioJaNotificado(amb, [], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-09-20' }], hoje));
-    verificar('episódio ambulatorial: notificação > 30 dias não suprime',
-      !notif.episodioJaNotificado(amb, [], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-07-01' }], hoje));
+    verificar('episódio: meningite de internação ANTERIOR não suprime (novo episódio reaparece)',
+      !notif.episodioJaNotificado(men('2026-10-20'), duasInt, [N(MEN, '2026-05-05')], hoje));
+    verificar('episódio: notificação até 7 dias depois da alta ainda é da internação',
+      notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '2026-10-08' }], [N(MEN, '2026-10-13')], hoje));
+    verificar('episódio: internação longa — notificação a mais de 30 dias do sinal não cobre meningite nova',
+      !notif.episodioJaNotificado(men('2026-10-28'), [{ DataInternacao: '2026-08-20', DataAlta: '' }], [N(MEN, '2026-08-22')], hoje));
+    verificar('meningite citada desde a internação: a distância conta da 1ª menção (não envelhece)',
+      notif.episodioJaNotificado(men('2026-10-28', { primeiraData: '2026-08-23' }), [{ DataInternacao: '2026-08-20', DataAlta: '' }], [N(MEN, '2026-08-22')], hoje));
+    const d2 = notif.detectarNotificaveis({ evolucoes: [{ Prontuario: '9', DataEvolucao: '2026-10-01 08:00', Texto: 'Meningite bacteriana em tratamento' }, { Prontuario: '9', DataEvolucao: '2026-10-20 08:00', Texto: 'Meningite bacteriana, D20 de ceftriaxona' }] });
+    verificar('detectarNotificaveis guarda a 1ª e a última menção', d2.length === 1 && String(d2[0].data).startsWith('2026-10-20') && d2[0].primeiraData === '2026-10-01', JSON.stringify(d2.map(x => [x.data, x.primeiraData])));
+    verificar('episódio fora de internação: até 15 dias suprime, mais que isso não',
+      notif.episodioJaNotificado(men('2026-09-01'), [], [N(MEN, '2026-09-12')], hoje) && !notif.episodioJaNotificado(men('2026-09-01'), [], [N(MEN, '2026-09-20')], hoje));
+    verificar('tuberculose: notificação há menos de 6 meses cobre (mesmo tratamento); há mais, é recidiva',
+      notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, duasInt, [N('Tuberculose', '2026-05-05')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, duasInt, [N('Tuberculose', '2026-03-01')], hoje));
+    verificar('HIV/AIDS e hepatite B: uma vez na vida; hepatite A citada no sinal é episódio',
+      notif.episodioJaNotificado({ agravo: 'HIV/AIDS', data: '2026-10-20' }, [], [N('HIV/AIDS', '2019-01-01')], hoje)
+      && notif.episodioJaNotificado({ agravo: 'Hepatites virais', data: '2026-10-20', detalhe: 'hepatite B' }, [], [N('Hepatites virais', '2020-01-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Hepatites virais', data: '2026-10-20', detalhe: 'hepatite A aguda' }, [], [N('Hepatites virais', '2020-01-01')], hoje));
+    verificar('sífilis em gestante: 12 meses; violência: cada evento (7 dias)',
+      notif.episodioJaNotificado({ agravo: 'Sífilis em gestante', data: '2026-10-20' }, [], [N('Sífilis em gestante', '2026-03-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Sífilis em gestante', data: '2026-10-20' }, [], [N('Sífilis em gestante', '2025-08-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Violência doméstica, sexual e/ou autoprovocada', data: '2026-10-20' }, [], [N('Violência doméstica, sexual e/ou autoprovocada', '2026-10-01')], hoje));
+    verificar('tabela da CCIH vence a semente (tuberculose 12 meses)',
+      notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, [], [N('Tuberculose', '2026-03-01')], hoje, [{ Agravo: 'Tuberculose', Grupo: 'tratamento', Dias: '365' }]));
     verificar('episódio: agravo diferente nunca suprime',
-      !notif.episodioJaNotificado(tb0, [{ DataInternacao: '2026-10-01', DataAlta: '' }], [{ Agravo: 'Sarampo', DataNotificacao: '2026-10-05' }], hoje));
+      !notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '' }], [N('Sarampo', '2026-10-05')], hoje));
 
     /* Decisões por suspeita (casos): chave e log de observação */
     verificar('chaveCasoNotif junta prontuário+agravo+episódio', notif.chaveCasoNotif('100', 'Tuberculose', '2026-10-01') === '100|tuberculose|2026-10-01');

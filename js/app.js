@@ -734,6 +734,7 @@ async function montarConfiguracoes(conteudo) {
         localStorage.setItem('ccih.usuario', app.usuario);
         document.querySelector('.menu-rodape').textContent = app.usuario;
       } }, 'Salvar'))));
+  if (typeof cartaoRenotificacao === 'function') conteudo.append(cartaoRenotificacao());
   /* ---- Equipe e funções ----
      Quem faz o quê, e de quanto em quanto tempo. Os nomes cadastrados viram os botões da
      tela de entrada (padroniza o log: acaba o "Rogerio"/"Rogério" como pessoas diferentes)

@@ -66,7 +66,7 @@ async function montarSetores(conteudo) {
       const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje));
       const caso = idx.get(chave); const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
       a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel', motivo: 'cultura' } : (iaNotif.get(chave) || null);
-      return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), i, indiceSinan, hoje);
+      return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), i, indiceSinan, hoje, config.renotificacao);
     });
   }));
 

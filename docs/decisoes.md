@@ -531,3 +531,18 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
 - **Página do setor** (aba Setores): por setor do mapa; agora, leito a leito, IRAS do período com
   comparação ao anterior, multirresistentes, DNC e pontos para conversar. Setores especiais (CC,
   CO, Emergência) depois. Perfis de acesso por profissão ficam para quando houver servidor.
+- **SINAN sem nome (10/12/2026)**: o NINDINET exportado vem com NM_PACIENT vazio. A importação guarda
+  sexo, inicial (SOUNDEX) e idade; a notificação sem prontuário cobre o sinal por semelhança (mesmo
+  agravo, sexo, inicial, janela curta; idade compatível quando há nascimento). SRAG não está no
+  SINAN-Net (é SIVEP-Gripe); sífilis adquirida, hepatites e HIV não tiveram notificação do hospital
+  em nov–dez/2026 — confirmar com a vigilância quem notifica esses agravos.
+- **Renotificação por agravo (11/12/2026)**: não há documento único do MS com prazos; a semente segue
+  as regras de duplicidade do SINAN (roteiro do Sinan Net/MS; tutorial de duplicidades da DIVE/SC;
+  manual de vigilância de aids de SP: gestante > 12 meses = outra gestação, HIV→aids > 6 meses = duas
+  notificações) e as decisões dele: tuberculose 6 meses (depois é recidiva), suspeita de sarampo/rubéola
+  pode repetir (episódio). Grupos: uma vez na vida (HIV/AIDS, hepatites B/C — A/E citadas no sinal
+  viram episódio —, hanseníase, Chagas, CJD); por gestação 12 meses; por criança/óbito; por
+  tratamento (TB 180 d, sífilis adquirida 60 d — citado pela SESAB —, malária 60 d, leishmanioses
+  365 d); por episódio (mesma internação, de 3 d antes da entrada a 7 d após a alta, e até 30 d do
+  período de menções; fora de internação 15 d; por semelhança 15 d); por evento (7 d). Editável em
+  Configurações → "Notificação compulsória: quando renotificar" (config.xlsx, aba renotificacao).

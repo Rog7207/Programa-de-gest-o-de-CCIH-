@@ -261,6 +261,9 @@ const ESQUEMAS = {
       germes_so_com_resistencia: ['Nome'],
       profissionais: ['Nome', 'Funcao', 'CadaDias'],
       grupos_setores: ['Grupo', 'Setor'],
+      /* Renotificação por agravo (11/12/2026): Grupo (vida, gestacao, unica, tratamento, episodio,
+         evento) e Dias. Vazia = semente RENOTIFICACAO_PADRAO (notificaveis.js). */
+      renotificacao: ['Agravo', 'Grupo', 'Dias'],
       meta: ['Chave', 'Valor']
     }
   }

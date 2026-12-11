@@ -47,6 +47,36 @@ function blocoIANotif(ia) {
         c.evidencia ? el('span', { class: 'texto-suave' }, ` — ${c.evidencia}`) : null)))));
 }
 
+/* ---- Configurações: renotificação por agravo (11/12/2026) ----
+   Tabela de grupo e prazo de cada agravo; só as linhas diferentes da semente são gravadas. */
+function cartaoRenotificacao() {
+  const area = el('div', {});
+  const atual = new Map((config.renotificacao || []).map(l => [normalizarTexto(l.Agravo), l]));
+  const linhas = RENOTIFICACAO_PADRAO.map(p => {
+    const sob = atual.get(normalizarTexto(p.Agravo));
+    const sel = el('select', {}, Object.entries(RENOTIFICACAO_GRUPOS).map(([k, r]) => el('option', { value: k, selected: (sob ? sob.Grupo : p.Grupo) === k ? '' : null }, r)));
+    const dias = el('input', { type: 'number', min: '1', style: 'width:6em', value: sob ? String(sob.Dias || '') : p.Dias });
+    const ajustar = () => { const semPrazo = sel.value === 'vida' || sel.value === 'unica'; dias.disabled = semPrazo; if (semPrazo) dias.value = ''; };
+    sel.addEventListener('change', ajustar); ajustar();
+    return { p, sel, dias, tr: el('tr', {}, el('td', {}, p.Agravo), el('td', {}, sel), el('td', {}, dias), el('td', { class: 'texto-suave' }, sob ? 'ajustado pela CCIH' : 'padrão')) };
+  });
+  const msg = el('span', { class: 'texto-suave' });
+  area.append(el('div', { class: 'cartao' },
+    el('h2', {}, 'Notificação compulsória: quando renotificar'),
+    el('p', { class: 'texto-suave' }, 'Uma notificação anterior do mesmo agravo cobre o sinal de agora conforme o grupo: uma vez na vida (HIV, hepatites B/C crônicas, hanseníase), por gestação, por criança/óbito, por tratamento (ex.: tuberculose 6 meses — depois é recidiva), por episódio (mesma internação e até N dias do sinal; fora de internação até 15) ou por evento (acidentes, violência). Semente baseada nas regras de duplicidade do SINAN (DIVE/SC, MS) — ajuste se a vigilância orientar diferente.'),
+    el('details', {}, el('summary', {}, 'Ver e editar a tabela (' + linhas.length + ' agravos)'),
+      el('div', { style: 'overflow-x:auto' }, el('table', { class: 'tabela' },
+        el('thead', {}, el('tr', {}, ['Agravo', 'Grupo', 'Dias', ''].map(t => el('th', {}, t)))),
+        el('tbody', {}, linhas.map(l => l.tr)))),
+      el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-primario', onclick: async () => {
+        config.renotificacao = linhas.filter(l => l.sel.value !== l.p.Grupo || String(l.dias.value || '') !== String(l.p.Dias || ''))
+          .map(l => ({ Agravo: l.p.Agravo, Grupo: l.sel.value, Dias: String(l.dias.value || '') }));
+        try { await config.salvar(); msg.textContent = `Salvo — ${config.renotificacao.length} agravo(s) diferente(s) do padrão.`; }
+        catch (e) { msg.textContent = 'Erro ao salvar: ' + e.message; }
+      } }, 'Salvar tabela'), ' ', msg))));
+  return area;
+}
+
 /* ---- Corpus de treinamento (evolucoes.xlsx / aba corpus) ----
    Toda decisão da CCIH sobre um sinal achado numa EVOLUÇÃO é guardada com o texto: suspeita de
    IRAS aberta / confirmada / descartada, agravo notificável notificado / descartado, "não é
@@ -158,7 +188,7 @@ async function montarNotificaveis(container) {
     a._epi = inicioDoEpisodio(a.data, a._int, hoje);
     a._key = chaveCasoNotif(a.prontuario, a.agravo, a._epi);
     a._caso = casosIdx.get(a._key) || null;
-    a._sinan = situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje);
+    a._sinan = situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje, config.renotificacao);
     a._notificadoSinan = !!a._sinan;
   }
   const iaNotif = await analisesIANotificaveis();

@@ -35,7 +35,7 @@ async function montarPainelNovo(conteudo) {
           a.ia = a.fonte === 'cultura' ? { conclusao: 'provavel' } : ((iaNotif && iaNotif.get(chave)) || null);
           const caso = idx.get(chave);
           const st = caso ? String(caso.Status || '').trim().toLowerCase() : '';
-          return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), ints, indiceSinan, hoje);
+          return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), ints, indiceSinan, hoje, config.renotificacao);
         });
       const analisados = achados.filter(a => a.ia && a.ia.conclusao === 'provavel');
       agravos = [...new Set(analisados.map(a => a.agravo))];

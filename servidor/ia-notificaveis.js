@@ -47,7 +47,8 @@ function perguntadorDe(janela) {
 
 (async () => {
   const banco = async b => { const r = await fetch(API + b); if (!r.ok) throw new Error(`API ${b}: ${r.status}`); return r.json(); };
-  const [ev, hist, sinan, pac, den] = await Promise.all(['evolucoes', 'evolucoes_historico', 'sinan', 'pacientes', 'denominadores'].map(banco));
+  const [ev, hist, sinan, pac, den, cfg] = await Promise.all(['evolucoes', 'evolucoes_historico', 'sinan', 'pacientes', 'denominadores', 'config'].map(banco));
+  const renotificacao = (cfg.renotificacao || []).filter(l => String(l.Agravo || '').trim());
   const hoje = hojeLocal();
   const desde = (() => { const d = new Date(); d.setDate(d.getDate() - DIAS); return d.toISOString().slice(0, 10); })();
   const vistas = new Set(), evolucoes = [];
@@ -67,7 +68,7 @@ function perguntadorDe(janela) {
   const fila = detectarNotificaveis({ culturas: [], evolucoes })
     .filter(a => /^evolucao/.test(a.fonte) && String(a.data).slice(0, 10) >= desde && internadoAgoraDe(mapaInt, a.prontuario, ''))
     .map(a => { const i = ints.get(a.prontuario) || []; const chave = chaveCasoNotif(a.prontuario, a.agravo, inicioDoEpisodio(a.data, i, hoje)); return { ...a, _int: i, chave }; })
-    .filter(a => { const c = idx.get(a.chave); const st = c ? String(c.Status || '').trim().toLowerCase() : ''; return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje); });
+    .filter(a => { const c = idx.get(a.chave); const st = c ? String(c.Status || '').trim().toLowerCase() : ''; return (!st || st === 'suspeita') && !situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje, renotificacao); });
   log(`${fila.length} sinal(is) das evoluções para analisar (internados, últimos ${DIAS} dias, não notificados)`);
   fs.mkdirSync(PASTA_IA, { recursive: true });
   let feitos = 0, pulados = 0;

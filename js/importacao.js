@@ -1358,18 +1358,28 @@ function topografiaCanonicaImas(especifica, grupo) {
 }
 function lerImasOcorrencias(matriz) {
   const linhas = (matriz || []);
-  let reconhecido = false, cab = -1, col = null;
-  for (let i = 0; i < linhas.length; i++) {
-    const cels = (linhas[i] || []).map(c => String(c == null ? '' : c));
+  let reconhecido = false, col = null;
+  const valor = (l, j) => j == null ? '' : String(l[j] == null ? '' : l[j]).trim();
+  const dataDe = v => { const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+  const saida = [], problemas = [];
+  let ignoradasDescartadas = 0;
+  /* O mesmo episódio vem numa linha POR PROCEDIMENTO da cirurgia (no 2485 de 11/12/2026, uma
+     ISC com 6 linhas): vira UMA ocorrência, com os procedimentos juntos. */
+  const porEpisodio = new Map();
+  for (const bruta of linhas) {
+    const l = (bruta || []);
+    const cels = l.map(c => String(c == null ? '' : c));
     const junto = normalizarTexto(cels.join(' '));
-    if (junto.includes('ficha') && junto.includes('ocorr') && junto.includes('classific')) reconhecido = true;
-    /* Cabeçalho: tem a célula combinada atend/setor e a data da infecção. */
+    if (!junto) continue;
+    if (junto.includes('ficha') && junto.includes('ocorr') && junto.includes('classific')) { reconhecido = true; continue; }
+    /* Cabeçalho: tem a célula combinada atend/setor e a data da infecção. Ele se repete a cada
+       PÁGINA e as colunas mudam de posição de uma página para outra (11/12/2026: a 2ª página
+       vinha uma coluna à direita e era lida em branco) — as posições valem até o próximo. */
     const norm = cels.map(c => normalizarTexto(c));
     const achar = (teste) => { const j = norm.findIndex(teste); return j < 0 ? null : j; };
     const iAtendSetor = achar(n => n.includes('atend') && n.includes('setor'));
     const iDataInf = achar(n => n.startsWith('dtinfec') || n.includes('dtinfeccao') || n.includes('datainfec'));
     if (iAtendSetor != null && iDataInf != null) {
-      cab = i;
       col = {
         atendSetor: iAtendSetor,
         dataInf: iDataInf,
@@ -1380,18 +1390,9 @@ function lerImasOcorrencias(matriz) {
         topoGrupo: achar(n => n === 'topografia'),
         procedimento: achar(n => n.includes('proced'))
       };
-      break;
+      continue;
     }
-  }
-  if (!reconhecido || cab < 0) return { reconhecido: false, linhas: [], problemas: [] };
-  const valor = (l, j) => j == null ? '' : String(l[j] == null ? '' : l[j]).trim();
-  const dataDe = v => { const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
-  const saida = [], problemas = [];
-  let ignoradasDescartadas = 0;
-  for (const bruta of linhas.slice(cab + 1)) {
-    const l = (bruta || []);
-    const junto = normalizarTexto(l.map(c => String(c == null ? '' : c)).join(' '));
-    if (!junto || junto.startsWith('impressoem') || junto.includes('pagina') || /^total/.test(junto)) continue;
+    if (!col || junto.startsWith('impressoem') || junto.includes('pagina') || /^total/.test(junto)) continue;
     const comb = valor(l, col.atendSetor);
     if (!comb) continue;
     const mComb = comb.match(/^\s*(\d+)\s*-\s*(.+?)\s*$/);
@@ -1401,25 +1402,41 @@ function lerImasOcorrencias(matriz) {
     const dataInf = dataDe(valor(l, col.dataInf));
     const especifica = valor(l, col.topoEspecifica);
     const grupo = valor(l, col.topoGrupo);
-    if (!especifica && !grupo) continue;                /* linha de continuação/ruído */
+    if (!especifica && !grupo) continue;                /* linha de grupo (setor)/continuação/ruído */
     const status = statusDaClassificacaoImas(valor(l, col.classif));
     if (status === null) { ignoradasDescartadas++; continue; }
     if (!prontuario && !atendimento) { problemas.push('ocorrência sem prontuário nem atendimento: ' + comb); continue; }
-    saida.push({
+    const topografia = topografiaCanonicaImas(especifica, grupo);
+    const procedimento = valor(l, col.procedimento);
+    const chave = [atendimento, prontuario, dataInf, normalizarTexto(topografia)].join('|');
+    const ja = porEpisodio.get(chave);
+    if (ja) {
+      if (procedimento && !ja.Procedimentos.some(x => normalizarTexto(x) === normalizarTexto(procedimento))) {
+        ja.Procedimentos.push(procedimento);
+        ja.Procedimento = ja.Procedimentos.join(' + ');
+      }
+      continue;
+    }
+    const ocorrencia = {
       Atendimento: atendimento,
       Prontuario: prontuario,
       NomePaciente: valor(l, col.paciente),
       DataInfeccao: dataInf,
       Setor: setor,
-      Topografia: topografiaCanonicaImas(especifica, grupo),
+      Topografia: topografia,
       TopografiaIMAS: especifica || grupo,
-      Procedimento: valor(l, col.procedimento),
+      Procedimento: procedimento,
+      Procedimentos: procedimento ? [procedimento] : [],
       Classificacao: valor(l, col.classif),
       StatusInvestigacao: status
-    });
+    };
+    porEpisodio.set(chave, ocorrencia);
+    saida.push(ocorrencia);
   }
+  if (!reconhecido || !col) return { reconhecido: false, linhas: [], problemas: [] };
   return { reconhecido: true, linhas: saida, problemas, ignoradasDescartadas };
 }
+
 
 /* ---- Registro de Infecção Hospitalar (relatório 1186 do Tasy, CCIH) -----------------
    "C.C.I.H - Registro de Infecção Hospitalar": é a lista do que a CCIH DIGITOU no Tasy (o 2485
@@ -3626,6 +3643,49 @@ function registrarCasoIras(casos, candidato, gerarID, identidadeDe) {
       `Topografia ajustada de "${antes}" para "${candidato.Topografia}" (mesmo episódio; fica a mais profunda/grave).`].filter(Boolean).join('\n');
   }
   return { caso: existente, novo: false };
+}
+
+/* Suspeita "sem par" aberta pelo 1186 (o Registro de Infecção Hospitalar não traz topografia):
+   o 2485 do IMAS traz o sítio da mesma ficha. Em vez de abrir OUTRO caso ao lado da suspeita em
+   branco, completa a suspeita — topografia, procedimento, setor e o prontuário (quando estava no
+   provisório "AT-"). O status não muda: a CCIH ainda confirma na aba Infecções. Suspeita que a
+   CCIH já DESCARTOU (digitação indevida) fica como está e a ocorrência não entra de novo.
+   Só age quando o episódio ainda não existe aqui com topografia (aí vale registrarCasoIras).
+   Par = mesmo paciente (prontuário, provisório do atendimento ou identidade) + data a até 3
+   dias; sem isso, a ÚNICA suspeita em branco do paciente a até 45 dias (a data do Tasy às vezes
+   é a do registro). Devolve { caso, descartada } ou null (11/12/2026). */
+function completarSuspeitaSemTopografia(casos, candidato, identidadeDe, atendimento, quem) {
+  if (!String(candidato.Topografia || '').trim()) return null;
+  if ((casos || []).some(k => mesmoCasoIras(k, candidato, undefined, identidadeDe))) return null;
+  const idDe = identidadeDe || (p => p);
+  const pc = normalizarProntuario(candidato.Prontuario);
+  const provisorio = String(atendimento || '').trim() ? normalizarProntuario('AT-' + String(atendimento).trim()) : '';
+  const dia = v => Date.parse(String(v || '').slice(0, 10) + 'T00:00:00Z');
+  const dc = dia(candidato.DataInfeccao);
+  if (!isFinite(dc)) return null;
+  const distancia = k => Math.abs(dia(k.DataInfeccao) - dc) / 86400000;
+  const emBranco = (casos || []).filter(k => {
+    if (String(k.Topografia || '').trim() || !String(k.ID_Tasy || '').trim()) return false;
+    if (!normalizarTexto(k.CriterioDiagnostico).startsWith('registradonotasy')) return false;
+    const pk = normalizarProntuario(k.Prontuario);
+    if (!(pk && (pk === pc || (provisorio && pk === provisorio) || (pc && idDe(pk) === idDe(pc))))) return false;
+    return isFinite(dia(k.DataInfeccao));
+  });
+  let alvo = emBranco.filter(k => distancia(k) <= 3).sort((a, b) => distancia(a) - distancia(b))[0];
+  if (!alvo) { const janela = emBranco.filter(k => distancia(k) <= 45); if (janela.length === 1) alvo = janela[0]; }
+  if (!alvo) return null;
+  if (normalizarTexto(alvo.StatusInvestigacao) === 'descartado') return { caso: alvo, descartada: true };
+  quem = quem || {};
+  alvo.Topografia = candidato.Topografia;
+  for (const campo of ['Procedimento', 'Setor', 'DispositivoAssociado']) {
+    if (!String(alvo[campo] || '').trim() && String(candidato[campo] || '').trim()) alvo[campo] = candidato[campo];
+  }
+  if (/^AT-/i.test(String(alvo.Prontuario || '')) && pc && !/^AT-/i.test(String(candidato.Prontuario || ''))) alvo.Prontuario = candidato.Prontuario;
+  const origem = String(candidato.TopografiaIMAS || candidato.Topografia).trim();
+  alvo.CriterioDiagnostico = String(alvo.CriterioDiagnostico || '').replace(/\s*—\s*topografia a preencher/i, '') + ` — topografia pelo IMAS (2485): ${origem}`;
+  alvo.Observacoes = [String(alvo.Observacoes || '').trim(),
+    `[${quem.hoje || ''}${quem.usuario ? ' ' + quem.usuario : ''}] Topografia preenchida pelo relatório 2485 do IMAS: ${candidato.Topografia}. Falta a CCIH confirmar.`].filter(Boolean).join('\n');
+  return { caso: alvo, descartada: false };
 }
 
 /* ---- Conciliação com o Tasy (decisão da CCIH do HNSC, 22/09/2026) ----
@@ -6004,7 +6064,7 @@ if (typeof module !== 'undefined' && module.exports) {
     diasDesde, telefoneWhatsApp, avisoTelefonesCirurgias, casaBuscaLivre, mensagemVigilancia, linkWhatsApp, JANELA_VIGILANCIA,
     lerChecklistsTasy, mesclarChecklists, tipoDeChecklist, DISPOSITIVO_DO_CHECKLIST,
     prescricaoAtiva, analisarDose, cursosDeAntibiotico, prescricoesComFimEfetivo, alertasDeAntibioticos, DIAS_CURSO_PROLONGADO, TETO_DOSE_DIARIA_MG,
-    grupoTopografia, gravidadeTopografia, mesmoCasoIras, casoIndeterminado, marcarIndeterminados, resolverIndeterminado, STATUS_INDETERMINADO, CLASSE_INDETERMINADA, registrarCasoIras, agruparCasosIrasDuplicados, identidadePorNome, conciliarComTasy, aplicarConciliacao, culturasDoEpisodio, SEM_CULTURA_VALIDA, cirurgiasDoEpisodio, tipoIscDaTopografia, vincularCirurgiaIsc, reclassificarCulturaComoAgente, ISC_JANELA_DIAS, ISC_JANELA_IMPLANTE_DIAS, ISC_CANDIDATAS_DIAS, fichaDeNotificacao, htmlDasFichas,
+    grupoTopografia, gravidadeTopografia, mesmoCasoIras, casoIndeterminado, marcarIndeterminados, resolverIndeterminado, STATUS_INDETERMINADO, CLASSE_INDETERMINADA, registrarCasoIras, completarSuspeitaSemTopografia, agruparCasosIrasDuplicados, identidadePorNome, conciliarComTasy, aplicarConciliacao, culturasDoEpisodio, SEM_CULTURA_VALIDA, cirurgiasDoEpisodio, tipoIscDaTopografia, vincularCirurgiaIsc, reclassificarCulturaComoAgente, ISC_JANELA_DIAS, ISC_JANELA_IMPLANTE_DIAS, ISC_CANDIDATAS_DIAS, fichaDeNotificacao, htmlDasFichas,
     fundirCasosIras, deduplicarCasosIras, IRAS_JANELA_DUPLICATA_DIAS
   };
 }

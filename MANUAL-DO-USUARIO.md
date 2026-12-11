@@ -209,7 +209,9 @@ semanal).
   nascimento**. Importe como tipo **"Internações (censo)"**; no mapeamento, "Unidade" → *Leito*.
 - **Registro de Infecção Hospitalar (Tasy 1186)** — concilia o que a CCIH digitou no Tasy: marca
   os casos como digitados e traz como suspeita o que foi digitado lá sem passar pelo app.
-  (O 2485 vem vazio e saiu da rotina.)
+  (O 2485 saiu da rotina, mas é ele que traz a topografia: importe-o quando o 1186 deixar
+  suspeitas "Registrado no Tasy … topografia a preencher" — ele completa o sítio nelas, sem
+  criar outro caso; a confirmação continua sendo sua.)
 - **Cirurgias + telefones (Tasy 2550)**, **Profilaxia cirúrgica (Tasy 1714)** e **Óbitos (Tasy 836)**.
 
 **Uma vez por mês, acrescente:**

@@ -842,7 +842,7 @@ const CATALOGO_CARGAS = [
   { id: 'consumo_2381', ordem: 2, frequencia: 'mensal', tasy: '2381', rotulo: 'Consumo de antimicrobianos da farmácia (DDD)', tipos: [] },
   { id: 'sinan_nindinet', ordem: 3, frequencia: 'mensal', tasy: '', rotulo: 'SINAN — export NINDINET (notificações)', tipos: [] },
   /* Sem cadência fixa — registrados para o histórico, fora da lista de conferência. */
-  { id: 'iras_2485', frequencia: null, tasy: '2485', rotulo: 'IRAS do IMAS (2485 — vem vazio; usar o 1186)', tipos: ['iras_tasy'] },
+  { id: 'iras_2485', frequencia: null, tasy: '2485', rotulo: 'IRAS do IMAS (2485 — traz a topografia; completa as suspeitas do 1186)', tipos: ['iras_tasy'] },
   { id: 'higiene_maos', frequencia: null, rotulo: 'Higiene das mãos', tipos: ['higiene_maos'] },
   { id: 'antimicrobianos', frequencia: null, rotulo: 'Catálogo da farmácia', tipos: ['antimicrobianos'] },
   { id: 'sepse', frequencia: null, rotulo: 'Protocolo de sepse', tipos: ['sepse'] },

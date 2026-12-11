@@ -1398,15 +1398,20 @@ function telaImasOcorrencias(arquivo, leitura) {
     const prontuarioDoAtendimento = new Map((internacoes || []).filter(i => String(i.Atendimento || '').trim() && String(i.Prontuario || '').trim())
       .map(i => [normalizarProntuario(i.Atendimento), normalizarProntuario(i.Prontuario)]));
     const gerar = proximoID(casos, 'ID_IRAS', 'IRA');
-    let novos = 0, vinculados = 0, digitados = 0;
+    let novos = 0, vinculados = 0, digitados = 0, completadas = 0, descartadasAqui = 0;
     for (const o of leitura.linhas) {
       const pront = normalizarProntuario(o.Prontuario) || prontuarioDoAtendimento.get(normalizarProntuario(o.Atendimento)) || (o.Atendimento ? 'AT-' + o.Atendimento : '');
       if (!pront) continue;
-      const r = registrarCasoIras(casos, {
+      const candidato = {
         Prontuario: pront, DataInfeccao: o.DataInfeccao, Topografia: o.Topografia, Setor: o.Setor,
         Procedimento: o.Procedimento || '', CriterioDiagnostico: campoCriterio.value + (o.TopografiaIMAS ? ' — ' + o.TopografiaIMAS : ''),
         StatusInvestigacao: o.StatusInvestigacao, NotificadoANVISA: '', CriadoPor: app.usuario, CriadoEm: agoraCurto()
-      }, gerar, identidadeDe);
+      };
+      /* Suspeita "sem par" do 1186 (ficha do Tasy sem topografia): o 2485 completa o sítio nela em
+         vez de abrir outro caso; a que a CCIH já descartou fica descartada (11/12/2026). */
+      const comp = completarSuspeitaSemTopografia(casos, { ...candidato, TopografiaIMAS: o.TopografiaIMAS }, identidadeDe, o.Atendimento, { usuario: app.usuario, hoje: hojeISO() });
+      if (comp) { if (comp.descartada) descartadasAqui++; else completadas++; continue; }
+      const r = registrarCasoIras(casos, candidato, gerar, identidadeDe);
       if (r.novo) novos++; else vinculados++;
       /* Conciliação: caso que já existe aqui e está CONFIRMADO (aguardando digitação) e aparece
          no IMAS → digitado, e sai da fila. Não mexe em descartado nem em quem já é digitado. */
@@ -1415,7 +1420,7 @@ function telaImasOcorrencias(arquivo, leitura) {
         digitados++;
       }
     }
-    return { novos, vinculados, digitados };
+    return { novos, vinculados, digitados, completadas, descartadasAqui };
   };
   const simular = async () => {
     try {
@@ -1424,6 +1429,8 @@ function telaImasOcorrencias(arquivo, leitura) {
       const r = candidatosDe(copia, bPac.pacientes || [], bPac.internacoes || []);
       previa.textContent = `Prévia: ${fmtInt(r.novos)} caso(s) novo(s) e ${fmtInt(r.vinculados)} que já existem aqui (não duplicam)`
         + (r.digitados ? `; ${fmtInt(r.digitados)} confirmado(s) marcado(s) como digitado(s)` : '')
+        + (r.completadas ? `; ${fmtInt(r.completadas)} suspeita(s) do Tasy sem topografia recebe(m) o sítio (continuam em investigação, para confirmar)` : '')
+        + (r.descartadasAqui ? `; ${fmtInt(r.descartadasAqui)} já descartada(s) aqui, mantida(s)` : '')
         + (leitura.ignoradasDescartadas ? `; ${fmtInt(leitura.ignoradasDescartadas)} descartada(s) no IMAS, ignorada(s)` : '') + '.';
     } catch (e) { previa.textContent = 'Erro ao ler o banco: ' + e.message; }
   };
@@ -1473,7 +1480,9 @@ function telaImasOcorrencias(arquivo, leitura) {
           imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
             el('h2', {}, 'Importado'),
             el('p', {}, `${fmtInt(resumo.novos)} caso(s) novo(s); ${fmtInt(resumo.vinculados)} já existiam (completados sem duplicar)`
-              + (resumo.digitados ? `; ${fmtInt(resumo.digitados)} confirmado(s) marcado(s) como digitado(s)` : '') + '.'),
+              + (resumo.digitados ? `; ${fmtInt(resumo.digitados)} confirmado(s) marcado(s) como digitado(s)` : '')
+              + (resumo.completadas ? `; ${fmtInt(resumo.completadas)} suspeita(s) "Registrado no Tasy" sem topografia recebeu(ram) o sítio — continuam em investigação, confirme na aba Infecções` : '')
+              + (resumo.descartadasAqui ? `; ${fmtInt(resumo.descartadasAqui)} já descartada(s) aqui, mantida(s)` : '') + '.'),
             resumo.duplicados ? el('p', { class: 'aviso-erro-texto' }, `⚠ ${fmtInt(resumo.duplicados)} episódio(s) seguem com casos duplicados no banco (mesmo paciente e mesmo sítio em até ${IRAS_JANELA_DUPLICATA_DIAS} dias) — use "Fundir duplicatas" na aba Infecções.`) : null,
             el('p', { class: 'texto-suave' }, 'Confira na aba Infecções. Casos confirmados no IMAS entram como confirmados; suspeitos vão para a fila de confirmação. '
               + 'Quando o IMAS traz o mesmo episódio com um nome mais profundo ou mais grave (ISC profunda em vez de superficial, pneumonia em vez de traqueobronquite), o caso daqui é atualizado para ele.')));

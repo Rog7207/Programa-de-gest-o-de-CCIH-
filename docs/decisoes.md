@@ -359,6 +359,20 @@ botão para marcar como digitado) e as mesmas infecções reapareciam a cada rei
 - Achado de 06/12: no 1186 havia 16 IRAS de jul–ago (fichas sequenciais 128923–128947, 6 do Centro
   Obstétrico) digitadas sem passar pelo app, e 5 marcadas "digitado" no app que não constam no Tasy.
 
+## 2485 completa a topografia das suspeitas "sem par" do 1186 (11/12/2026)
+
+Pergunta dele: as suspeitas "Registrado no Tasy pela CCIH (ficha …) sem par no aplicativo" apareciam
+sem sítio. O 1186 não exporta topografia; o 2485 (IMAS, ficha de ocorrência) exporta, e passou a
+trazer essas fichas (o de 11/12, filtrado em agosto, tinha 3 das 4 conferidas).
+- Importar o 2485 **completa a suspeita em branco** (topografia, procedimento, setor, prontuário no
+  lugar do provisório "AT-") em vez de abrir outro caso. O status não muda — a CCIH confirma na aba
+  Infecções. Suspeita já descartada fica descartada e a ocorrência não entra de novo.
+- Par: mesmo paciente + data a até 3 dias; ou a única suspeita em branco do paciente a até 45 dias.
+- Leitor do 2485 corrigido: o cabeçalho se repete por página com as colunas em outra posição (a 2ª
+  página em diante era lida em branco — no arquivo de 11/12, 16 de 47 linhas); e a ISC vem com uma
+  linha por procedimento, que agora vira uma ocorrência só (47 linhas = 37 infecções).
+- O 2485 segue fora da rotina semanal: usar quando o 1186 deixar suspeitas sem topografia.
+
 ## Internação = o que o IMAS conta; categoria de setor; outro estabelecimento fora (07/12/2026)
 
 Decisão dele, depois do ensaio com os relatórios de 06/12: dos 52.258 atendimentos do 2536 (out–dez),

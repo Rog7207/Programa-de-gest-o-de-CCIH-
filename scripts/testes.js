@@ -1285,6 +1285,59 @@ console.log('\n== 84b. Classificador ligado à importação, à dedup e ao vocab
     && imp.topografiaCanonicaImas('ISC- P- Infecção do Sítio Cirúrgico Profunda', '') === 'ISC incisional profunda');
   verificar('IMAS: statusDaClassificacaoImas (confirmada/descartada/suspeita)',
     imp.statusDaClassificacaoImas('Confirmada') === 'confirmado' && imp.statusDaClassificacaoImas('Descartada') === null && imp.statusDaClassificacaoImas('Suspeita') === 'em investigação');
+  /* 2485 de 11/12/2026: coluna "Médico", linhas de grupo por setor, cabeçalho repetido por página
+     com as colunas UMA POSIÇÃO À DIREITA na 2ª página, e uma linha por procedimento da cirurgia. */
+  const cabImas = ['Atend / Setor - Infecção', 'Dt. Infecção', 'Pront.', 'Paciente', '', 'Médico', 'Classif. Evento', '', 'Topografia', 'Classificação Topografia', '', 'Proced. Cirurgico'];
+  const linImas = (at, setor, data, pront, nome, topo, classe, proc) => [`${at} - ${setor}`, data, pront, nome, '', 'Dr. Fulano', 'Confirmada', '', topo, classe, '', proc];
+  const matrizImas2 = [
+    ['IMAS - Ficha de ocorrência por classificação'],
+    ['', ...cabImas],
+    ['', 'Centro Cirúrgico'],
+    ['', ...linImas('900001', 'Centro Cirúrgico', '17/08/2026 10:18:37', '5001', 'Paciente Um', 'Sítio Cirúrgico', 'ISC- P- Infecção do Sítio Cirúrgico Profunda', 'AMPUTAÇÃO DE DEDO')],
+    ['', ...linImas('900001', 'Centro Cirúrgico', '17/08/2026 10:18:37', '5001', 'Paciente Um', 'Sítio Cirúrgico', 'ISC- P- Infecção do Sítio Cirúrgico Profunda', 'EMBOLECTOMIA ARTERIAL')],
+    ['', 'Impresso em:  11/12/2026 16:06:47', '', '', '', 'Página   1', '', '', 'RS000000', '', '', 'CATE2485'],
+    ['IMAS - Ficha de ocorrência por classificação'],
+    ['', '', ...cabImas],
+    ['', 'Total - Centro Cirúrgico(2)'],
+    ['', '', 'Centro Obstétrico'],
+    ['', '', ...linImas('900002', 'Centro Obstétrico', '24/08/2026 15:18:46', '5002', 'Paciente Dois', 'Sítio Cirúrgico', 'ISC-S- Infecção do Sítio Cirúrgico Superficial', 'Cesariana')],
+    ['', 'Total - Centro Obstétrico(1)']
+  ];
+  const imas2 = imp.lerImasOcorrencias(matrizImas2);
+  verificar('IMAS: lê a 2ª página, com as colunas deslocadas', imas2.linhas.length === 2 && imas2.linhas[1].Atendimento === '900002'
+    && imas2.linhas[1].Prontuario === '5002' && imas2.linhas[1].Topografia === 'ISC incisional superficial' && imas2.linhas[1].Procedimento === 'Cesariana', imas2.linhas);
+  verificar('IMAS: uma linha por procedimento vira UMA ocorrência, com os procedimentos juntos',
+    imas2.linhas[0].Procedimento === 'AMPUTAÇÃO DE DEDO + EMBOLECTOMIA ARTERIAL' && imas2.linhas[0].Topografia === 'ISC incisional profunda', imas2.linhas[0]);
+  verificar('IMAS: coluna "Médico" e linhas de grupo/total não viram ocorrência nem deslocam a classificação',
+    imas2.linhas.every(o => o.StatusInvestigacao === 'confirmado' && /^Centro/.test(o.Setor)), imas2.linhas);
+
+  /* Suspeita "sem par" do 1186 (sem topografia) recebe o sítio do 2485 em vez de ganhar um caso ao lado. */
+  {
+    const suspeita = (extra) => ({ ID_IRAS: 'IRA-1', Prontuario: 'AT-900002', DataInfeccao: '2026-08-24', Topografia: '', Setor: 'Centro Obstétrico',
+      CriterioDiagnostico: 'Registrado no Tasy pela CCIH (ficha 128940) sem par no aplicativo — topografia a preencher', StatusInvestigacao: 'em investigação', ID_Tasy: '128940', ...extra });
+    const cand = (extra) => ({ Prontuario: '5002', DataInfeccao: '2026-08-24', Topografia: 'ISC incisional profunda', TopografiaIMAS: 'ISC- P- Infecção do Sítio Cirúrgico Profunda',
+      Procedimento: 'Cesariana', Setor: 'Centro Obstétrico', StatusInvestigacao: 'confirmado', CriterioDiagnostico: 'Notificação IMAS', ...extra });
+    const casos1 = [suspeita()];
+    const c1 = imp.completarSuspeitaSemTopografia(casos1, cand(), null, '900002', { usuario: 'teste', hoje: '2026-12-11' });
+    verificar('suspeita do 1186 sem topografia: o 2485 preenche sítio, procedimento e prontuário, sem mudar o status',
+      !!c1 && c1.descartada === false && casos1.length === 1 && casos1[0].Topografia === 'ISC incisional profunda' && casos1[0].Procedimento === 'Cesariana'
+      && casos1[0].Prontuario === '5002' && casos1[0].StatusInvestigacao === 'em investigação' && casos1[0].ID_Tasy === '128940'
+      && /ficha 128940/.test(casos1[0].CriterioDiagnostico) && !/a preencher/.test(casos1[0].CriterioDiagnostico) && /2485/.test(casos1[0].Observacoes), casos1[0]);
+    verificar('reimportar o 2485 depois de completar não cria outro caso (cai no episódio já existente)',
+      imp.completarSuspeitaSemTopografia(casos1, cand(), null, '900002') === null && imp.registrarCasoIras(casos1, cand(), () => 'X').novo === false && casos1.length === 1);
+    const casos2 = [suspeita({ StatusInvestigacao: 'descartado' })];
+    const c2 = imp.completarSuspeitaSemTopografia(casos2, cand(), null, '900002');
+    verificar('suspeita já descartada pela CCIH fica como está (não preenche nem recria)', !!c2 && c2.descartada === true && casos2[0].Topografia === '' && casos2[0].StatusInvestigacao === 'descartado', casos2[0]);
+    const casos3 = [suspeita({ Prontuario: '7777' })];
+    verificar('suspeita de OUTRO paciente não é tocada', imp.completarSuspeitaSemTopografia(casos3, cand(), null, '900002') === null && casos3[0].Topografia === '');
+    const casos4 = [suspeita({ DataInfeccao: '2026-08-10' }), suspeita({ ID_IRAS: 'IRA-2', ID_Tasy: '128941', DataInfeccao: '2026-09-05' })];
+    verificar('duas suspeitas em branco do paciente fora dos 3 dias: não arrisca', imp.completarSuspeitaSemTopografia(casos4, cand(), null, '900002') === null);
+    const casos5 = [suspeita({ DataInfeccao: '2026-08-10' })];
+    verificar('uma só suspeita em branco do paciente a até 45 dias: é ela', !!imp.completarSuspeitaSemTopografia(casos5, cand(), null, '900002') && casos5[0].Topografia === 'ISC incisional profunda');
+    const casos6 = [{ ID_IRAS: 'IRA-9', Prontuario: '5002', DataInfeccao: '2026-08-24', Topografia: '', CriterioDiagnostico: 'Revisão de culturas', StatusInvestigacao: 'em investigação', ID_Tasy: '' }];
+    verificar('caso sem topografia que NÃO veio do 1186 não é tocado', imp.completarSuspeitaSemTopografia(casos6, cand(), null, '900002') === null && casos6[0].Topografia === '');
+  }
+
   /* Não sequestra outros relatórios: sem o título, não reconhece. */
   const naoImas = imp.lerImasOcorrencias([['Censo diário de Invasividade - NISS'], ['', 'Referência', 'Pacientes']]);
   verificar('IMAS: sem o título próprio, não reconhece (não colide com NISS/foto)', naoImas.reconhecido === false);

@@ -25,7 +25,7 @@ function pareceNomeTruncado(nome) {
   if (/^\d/.test(t)) return true;                              /* começa pela dose: "2ML", "150MG/ML AMP 4ML" */
   return /^(fa|comp rev|sol inj\b.*|sodica\b.*|saude\))$/i.test(t);
 }
-const PALAVRAS_NAO_CIRURGIA = ['partonormal', 'partovaginal', 'cateterismo', 'colonoscopia',
+const PALAVRAS_NAO_CIRURGIA = ['partonormal', 'partovaginal', 'partoviavaginal', 'cateterismo', 'colonoscopia',
   'gastroduodenoscopia', 'broncoscopia', 'retossigmoidoscopia', 'curativo',
   /* Procedimentos de beira-leito/anestesia que o mapa NHSN chama de "implante de cateter"
      e por isso caíam no regex de prótese — sem ferida operatória, sem busca fonada. */

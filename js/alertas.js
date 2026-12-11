@@ -319,6 +319,52 @@ function classificadaComoInfeccao(c) {
 
 /* Suspeita "antiga não avaliada": terminou há mais de SURTO_ANTIGO_DIAS e ninguém registrou
    investigação. Sai do painel e ganha situação própria na aba Surtos (descarte em lote). */
+/* Curva semanal do germe do surto no setor (11/12/2026): pacientes distintos por semana (segunda a
+   domingo) nas últimas N semanas até hoje, com as mesmas exclusões da detecção (descartada, swab,
+   controles de água/leite/ambiente). n = mesmo germe E mesmo marcador de resistência do surto;
+   nGerme = o germe com qualquer perfil (contexto). Linha de base = média e média + 2 DP das semanas
+   ANTERIORES ao início do surto — deixa visível se o período do surto foge do habitual do setor.
+   Só para suspeita pelo eixo setor (a do procedimento espalha-se por vários setores). */
+function curvaSemanalDoSurto(culturas, surto, opcoes) {
+  const op = opcoes || {};
+  const semanas = op.semanas || 30;
+  const idDe = op.identidadeDe || (p => p);
+  const chaveMicro = m => normalizarTexto(m).replace(/spp?$/, '');
+  const setor = normalizarTexto(surto.Setor), micro = chaveMicro(surto.Microrganismo);
+  const mecSurto = normalizarTexto(surto.Mecanismo || '');
+  if (!setor || !micro || /^procedimento/.test(setor)) return null;
+  const sens = {};
+  for (const x of op.sensibilidade || []) (sens[x.ID_Cultura] = sens[x.ID_Cultura] || []).push(x);
+  const dia = iso => new Date(String(iso).slice(0, 10) + 'T12:00:00Z');
+  const segunda = d => { const x = new Date(d); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x; };
+  const ultima = segunda(dia(op.hoje || new Date().toISOString().slice(0, 10)));
+  const primeira = new Date(ultima); primeira.setUTCDate(primeira.getUTCDate() - 7 * (semanas - 1));
+  const lista = [];
+  for (let k = 0; k < semanas; k++) { const d = new Date(primeira); d.setUTCDate(d.getUTCDate() + 7 * k); lista.push({ inicio: d.toISOString().slice(0, 10), mesmo: new Set(), germe: new Set() }); }
+  const iniSurto = String(surto.Inicio || '').slice(0, 10), fimSurto = String(surto.Fim || '').slice(0, 10);
+  for (const c of culturas || []) {
+    if (!c.Microrganismo || !c.DataColeta || c.StatusRevisao === 'descartada') continue;
+    if (['Água', 'Leite', 'Controle ambiental/alimentar'].includes(c.AvaliacaoCCIH)) continue;
+    if (normalizarTexto(c.Material).includes('swab')) continue;
+    if (normalizarTexto(c.Setor) !== setor || chaveMicro(c.Microrganismo) !== micro) continue;
+    const k = Math.floor((segunda(dia(c.DataColeta)) - primeira) / (7 * 864e5));
+    if (k < 0 || k >= semanas) continue;
+    const quem = idDe(normalizarProntuario(c.Prontuario));
+    lista[k].germe.add(quem);
+    const mec = normalizarTexto(fenotipoResistencia(String(c.MecanismoResistencia || '').trim() || inferirMecanismo(c.Microrganismo, sens[c.ID_Cultura] || [])) || '');
+    if (!mecSurto || mec === mecSurto) lista[k].mesmo.add(quem);
+  }
+  const saida = lista.map(w => {
+    const fimSemana = new Date(dia(w.inicio)); fimSemana.setUTCDate(fimSemana.getUTCDate() + 6);
+    const fs = fimSemana.toISOString().slice(0, 10);
+    return { inicio: w.inicio, fim: fs, n: w.mesmo.size, nGerme: w.germe.size, noSurto: !!(iniSurto && w.inicio <= fimSurto && fs >= iniSurto) };
+  });
+  const antes = saida.filter(w => iniSurto && w.fim < iniSurto).map(w => w.n);
+  const media = antes.length ? antes.reduce((a, b) => a + b, 0) / antes.length : null;
+  const dp = antes.length > 1 ? Math.sqrt(antes.reduce((a, b) => a + (b - media) ** 2, 0) / (antes.length - 1)) : null;
+  return { semanas: saida, media, limiar: media === null ? null : media + 2 * (dp || 0), semanasBase: antes.length, comMecanismo: !!mecSurto };
+}
+
 function ehSurtoAntigo(surto, hoje, dias) {
   const limite = dias === undefined ? SURTO_ANTIGO_DIAS : dias;
   const d = diasEntre(surto.Fim, hoje);
@@ -848,7 +894,7 @@ function situacaoDasCargas(cargas, hoje) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
-    mesmaSuspeita, correlacionarSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
+    mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,
     GENEROS_GRAM_NEGATIVOS };

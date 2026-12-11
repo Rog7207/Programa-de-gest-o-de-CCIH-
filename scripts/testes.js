@@ -8275,6 +8275,23 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       notif.situacaoNoSinan(achado, pac, ints, notif.indexarNotificacoesSinan([{ ...n, DataNotificacao: '2026-10-01' }]), '2026-12-10') === '');
   })();
 
+  console.log('\n== 140. Curva semanal do surto no setor (11/12/2026) ==');
+  (() => {
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    const cul = (id, pr, data, extra) => ({ ID_Cultura: id, Prontuario: pr, DataColeta: data, Setor: 'CTI', Material: 'Hemocultura', Microrganismo: 'Klebsiella pneumoniae', ...(extra || {}) });
+    const culturas = [cul('a', '1', '2026-08-03'), cul('b', '2', '2026-09-14'), cul('c', '3', '2026-11-10'), cul('d', '4', '2026-11-11'), cul('e', '5', '2026-11-12'),
+      cul('f', '3', '2026-11-12'), cul('g', '6', '2026-11-11', { Setor: 'Unidade 07' }), cul('h', '7', '2026-11-11', { Material: 'Swab retal' }), cul('i', '8', '2026-11-10', { Microrganismo: 'Klebsiella spp' })];
+    const c = al.curvaSemanalDoSurto(culturas, { Setor: 'CTI', Microrganismo: 'Klebsiella pneumoniae', Inicio: '2026-11-10', Fim: '2026-11-12' }, { hoje: '2026-12-10' });
+    const sem = c.semanas.find(w => w.inicio === '2026-11-09');
+    verificar('curva: 30 semanas terminando na semana de hoje', c.semanas.length === 30 && c.semanas[29].inicio === '2026-12-07', c.semanas[29].inicio);
+    verificar('curva: semana do surto conta pacientes distintos do setor (sem swab, sem outro setor, sem outra espécie — como a detecção)',
+      sem.n === 3 && sem.noSurto, JSON.stringify(sem));
+    verificar('curva: linha de base = semanas antes do surto (média baixa, semana do surto acima do limiar)',
+      c.semanasBase > 0 && c.media < 0.2 && sem.n > c.limiar, JSON.stringify([c.media, c.limiar, c.semanasBase]));
+    verificar('curva: suspeita pelo eixo procedimento não tem curva de setor',
+      al.curvaSemanalDoSurto(culturas, { Setor: 'Procedimento: Colecistectomia', Microrganismo: 'Klebsiella pneumoniae' }, { hoje: '2026-12-10' }) === null);
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

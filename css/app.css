@@ -461,3 +461,13 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .ia-notif { border-left: 4px solid #c3ccd6; padding: 4px 10px; margin: 6px 0; background: #f7f9fb; border-radius: 6px; }
 .ia-notif p { margin: 2px 0; } .ia-notif-provavel { border-left-color: #b3261e; background: #fdeceb; }
 .ia-notif-possivel { border-left-color: #e0a43c; background: #fff3dc; } .ia-notif-nao_e_caso { border-left-color: #7cc39a; }
+
+/* ---- Curva semanal do surto (11/12/2026) ---- */
+.sv-bloco { margin: 6px 0 14px; } .sv-curva { width: 100%; min-width: 560px; height: auto; display: block; }
+.sv-grade { stroke: #e6eaef; stroke-width: 1; } .sv-eixo { font-size: 11px; fill: #5d6b7a; font-variant-numeric: tabular-nums; }
+.sv-faixa { fill: #fdeceb; } .sv-barra { fill: #0d3f7a; } .sv-barra-surto { fill: #b3261e; } .sv-outro { fill: #c9d6e6; }
+.sv-media { stroke: #1b6b45; stroke-width: 1.5; stroke-dasharray: 5 4; } .sv-limiar { stroke: #a15c00; stroke-width: 1.5; stroke-dasharray: 2 3; }
+.sv-legenda { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: #5d6b7a; margin: 4px 0; }
+.sv-legenda i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
+.sv-l-barra { background: #b3261e; } .sv-l-outro { background: #c9d6e6; } .sv-l-faixa { background: #fdeceb; border: 1px solid #f3c7c3; }
+.sv-l-media { border-top: 2px dashed #1b6b45; height: 0 !important; } .sv-l-limiar { border-top: 2px dotted #a15c00; height: 0 !important; }

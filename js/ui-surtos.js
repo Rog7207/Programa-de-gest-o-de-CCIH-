@@ -53,6 +53,53 @@ async function anexarDocumento(idSurto, arquivo, descricao) {
   return nome;
 }
 
+/* Curva das últimas 30 semanas do germe no setor (11/12/2026): barras = pacientes por semana com o
+   germe (o mesmo perfil de resistência do surto em destaque, os demais perfis em tom claro); faixa
+   colorida = semanas do surto; linhas = média e média + 2 DP das semanas anteriores ao surto. */
+function graficoCurvaSurto(curva, suspeita) {
+  const titulo = el('h3', {}, 'Ocorrência no setor — últimas 30 semanas');
+  if (!curva) return el('div', {}, titulo, el('p', { class: 'texto-suave' }, 'Suspeita pelo eixo do procedimento: os pacientes estão em vários setores, então não há curva de um setor só.'));
+  const W = 760, H = 210, m = { e: 34, d: 10, t: 14, b: 38 };
+  const sem = curva.semanas, n = sem.length;
+  const maxY = Math.max(3, ...sem.map(w => w.nGerme), Math.ceil(curva.limiar || 0));
+  const bw = (W - m.e - m.d) / n, y = v => m.t + (H - m.t - m.b) * (1 - v / maxY), x = i => m.e + i * bw;
+  const NS = 'http://www.w3.org/2000/svg';
+  const sv = (tag, a, txt) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt !== undefined) e.textContent = txt; return e; };
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'sv-curva', role: 'img', 'aria-label': 'Pacientes por semana com o germe no setor' });
+  const passo = maxY <= 6 ? 1 : Math.ceil(maxY / 5);
+  for (let v = 0; v <= maxY; v += passo) {
+    svg.append(sv('line', { x1: m.e, x2: W - m.d, y1: y(v), y2: y(v), class: 'sv-grade' }), sv('text', { x: m.e - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'sv-eixo' }, String(v)));
+  }
+  sem.forEach((w, i) => {
+    if (w.noSurto) svg.append(sv('rect', { x: x(i), y: m.t, width: bw, height: H - m.t - m.b, class: 'sv-faixa' }));
+    if (w.nGerme > w.n) svg.append(sv('rect', { x: x(i) + 2, y: y(w.nGerme), width: bw - 4, height: y(w.n) - y(w.nGerme), class: 'sv-outro' }));
+    if (w.n) svg.append(sv('rect', { x: x(i) + 2, y: y(w.n), width: bw - 4, height: y(0) - y(w.n), class: w.noSurto ? 'sv-barra sv-barra-surto' : 'sv-barra' }));
+    const t = sv('title', {}, `Semana de ${w.inicio.split('-').reverse().join('/')}: ${w.n} paciente(s)` + (w.nGerme > w.n ? ` (+${w.nGerme - w.n} com outro perfil)` : ''));
+    const alvo = sv('rect', { x: x(i), y: m.t, width: bw, height: H - m.t - m.b, fill: 'transparent' }); alvo.append(t); svg.append(alvo);
+    if (i % 4 === 0 || i === n - 1) svg.append(sv('text', { x: x(i) + bw / 2, y: H - m.b + 14, 'text-anchor': 'middle', class: 'sv-eixo' }, w.inicio.slice(8, 10) + '/' + w.inicio.slice(5, 7)));
+  });
+  if (curva.media !== null) {
+    svg.append(sv('line', { x1: m.e, x2: W - m.d, y1: y(curva.media), y2: y(curva.media), class: 'sv-media' }));
+    svg.append(sv('line', { x1: m.e, x2: W - m.d, y1: y(curva.limiar), y2: y(curva.limiar), class: 'sv-limiar' }));
+  }
+  svg.append(sv('text', { x: m.e, y: H - 6, class: 'sv-eixo' }, 'semana (início na segunda-feira)'));
+  const fmt = v => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const noSurto = sem.filter(w => w.noSurto), acima = noSurto.filter(w => curva.limiar !== null && w.n > curva.limiar).length;
+  const leitura = curva.media === null || !curva.semanasBase
+    ? 'Sem semanas antes do surto dentro da janela para comparar.'
+    : `Antes do surto: média de ${fmt(curva.media)} paciente(s)/semana (limiar média + 2 DP = ${fmt(curva.limiar)}). `
+      + (noSurto.length ? `${acima} de ${noSurto.length} semana(s) do surto acima do limiar — ${acima ? 'excesso em relação ao habitual do setor.' : 'dentro do habitual do setor (pode ser endêmico, não surto).'}` : '');
+  return el('div', { class: 'sv-bloco' }, titulo,
+    el('div', { style: 'overflow-x:auto' }, svg),
+    el('p', { class: 'sv-legenda' },
+      el('span', {}, el('i', { class: 'sv-l-barra' }), `${suspeita.Microrganismo}${curva.comMecanismo ? ' ' + String(suspeita.Mecanismo || '').toLowerCase() : ''}`),
+      curva.comMecanismo ? el('span', {}, el('i', { class: 'sv-l-outro' }), 'mesmo germe, outro perfil') : null,
+      el('span', {}, el('i', { class: 'sv-l-faixa' }), 'período do surto'),
+      el('span', {}, el('i', { class: 'sv-l-media' }), 'média antes do surto'),
+      el('span', {}, el('i', { class: 'sv-l-limiar' }), 'média + 2 DP')),
+    el('p', { class: 'texto-suave' }, leitura));
+}
+
 async function montarSurtos(conteudo) {
   conteudo.append(el('h1', {}, 'Investigação de surtos'));
   let culturas, bancoSurtos, pacientes, cirurgias, dispositivos;
@@ -95,8 +142,9 @@ async function montarSurtos(conteudo) {
   const situacaoDe = item => item.historica ? (item.investigacao.Situacao || 'em investigação')
     : situacaoDaSuspeita(item.suspeita, item.investigacao, hoje);
   const antigos = itens.filter(i => situacaoDe(i) === 'antigo não avaliado');
+  /* Abre em "sem registro" (11/12/2026): o que ainda ninguém investigou vem primeiro. */
   const selSituacao = el('select', {}, el('option', { value: '' }, 'todas as situações'),
-    ['sem registro', 'antigo não avaliado'].concat(SITUACOES_SURTO).map(s => el('option', { value: s }, s)));
+    ['sem registro', 'antigo não avaliado'].concat(SITUACOES_SURTO).map(s => el('option', { value: s, selected: s === 'sem registro' ? '' : null }, s)));
   const area = el('div', {});
   const msgLote = el('p', { class: 'aviso-erro-texto' });
   const botaoLote = el('button', { class: 'botao-secundario', disabled: antigos.length ? null : '',
@@ -192,6 +240,8 @@ async function montarSurtos(conteudo) {
       el('p', { class: 'texto-suave' },
         `${fmtInt(suspeita.Pacientes)} pacientes entre ${suspeita.Inicio} e ${suspeita.Fim}`
         + (inv.ID_Surto ? ` · investigação ${inv.ID_Surto}` : ' · ainda sem investigação registrada')),
+
+      graficoCurvaSurto(curvaSemanalDoSurto(culturas.culturas, suspeita, { sensibilidade: culturas.sensibilidade, hoje, identidadeDe }), suspeita),
 
       el('h3', {}, 'Cruzamento automático dos dados dos pacientes'),
       el('p', { class: 'texto-suave' }, 'O que estes pacientes têm em comum no banco. São coincidências a verificar, não conclusões — '

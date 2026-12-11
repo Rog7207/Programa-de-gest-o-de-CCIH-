@@ -8314,6 +8314,36 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       v('versao_vocabulario') === '6' && v('ia_lote_url') === 'https://script.google.com/x/exec' && v('ia_lote_segredo') === 's' && v('email_ccih') === 'ccih@x', JSON.stringify(r));
   })();
 
+  console.log('\n== 143. Sepse pela conversa do WhatsApp (11/12/2026) ==');
+  (() => {
+    global.situacaoAntibiotico = imp.situacaoAntibiotico; global.minutosEntre = imp.minutosEntre; global.enriquecerSepse = imp.enriquecerSepse; global.focoDeSepse = imp.focoDeSepse;
+    const wa = require(path.join(__dirname, '..', 'js', 'sepse-whatsapp.js'));
+    const conversa = [
+      '13/10/2025 09:14 - Fulana criou o grupo "Protocolo de sepse HNSC"',
+      '07/03/2026 05:36 - Enf A: *Protocolo de Sepse (07/03/2026):*', '', '*Setor 19*', '', '*News  06 médio*',
+      '* *Atendimento:* 1234567', '* *⁠Paciente*: Maria da Silva', '* *Apresentou:* taquicardia, febre',
+      '* ⁠*News téc. enf.:* 06 médio', '* ⁠*Hora NEWS téc. enf.:* 01:38', '* ⁠*News enf.:* 05 médio', '* ⁠*Hora NEWS Enf:* 01:55',
+      '* ⁠*Hora  prescrição Enfermeiro:* 01:59', '* ⁠*Chegada do Médico:* 02:07', '* ⁠*Chegada do TRR*: 02:03',
+      '* ⁠*Infusão de antibiótico:* já em uso de cefepima D1', '* ⁠*Resultado do Lactato:* 03:18 - 11,2mg/dL',
+      '* *⁠Diurese primeira hora:* 100ml', '* ⁠*Expansão volêmica:* 500ml de ringer', '* ⁠*Desfecho:* sepse de foco pulmonar, transferido para a UTI',
+      '08/03/2026 23:10 - Enf B: *Setor 08*', '*News 08 alto*', '• *Atendimento:* 7654321', '• *Paciente:* JPS',
+      '* ⁠*Hora NEWS Enf:* 22:40', '* ⁠*Infusão de antibiótico:* 23:58h, iniciado meropenem', '* ⁠*Desfecho:* sepse descartada',
+      '08/03/2026 23:30 - Enf B: *Setor 08*', '*News 08 alto*', '• *Atendimento:* 7654321', '• *Paciente:* JPS',
+      '* ⁠*Hora NEWS Enf:* 22:40', '* ⁠*Infusão de antibiótico:* 23:20h, iniciado meropenem', '* ⁠*Desfecho:* sepse descartada'].join('\n');
+    const r = wa.lerConversaSepseWhatsApp(conversa);
+    const a = r.casos.find(c => c.Atendimento === '1234567'), b = r.casos.find(c => c.Atendimento === '7654321');
+    verificar('WhatsApp: protocolo vira caso com setor, data do cabeçalho, horários e só as iniciais', r.casos.length === 2 && a.Setor === 'Setor 19' && a.DataProtocolo === '2026-03-07'
+      && a.HoraNEWS === '01:38' && a.HoraNEWSEnf === '01:55' && a.MinutosChegadaMedico === 29 && a.Iniciais === 'MS' && !JSON.stringify(a).includes('Maria'), JSON.stringify(a));
+    verificar('WhatsApp: antibiótico "já em uso" conta como na 1ª hora; lactato, diurese e expansão; sepse de foco confirmada, desfecho UTI',
+      a.SituacaoAntibiotico === 'Mantido o mesmo antibiótico' && a.AntibioticoAte1h === 'S' && a.LactatoValor === '11.2' && a.DebitoUrinario1h === 'S' && a.SoroFisiologico1h === 'S'
+      && a.SepseConfirmada === 'S' && a.Desfecho === 'UTI', JSON.stringify(a));
+    verificar('WhatsApp: repostagem do mesmo atendimento fica a última; horário "23:20h" lido; 40 min = na 1ª hora; descartada',
+      b.HoraAntibiotico === '23:20' && b.MinutosAntibiotico === 40 && b.AntibioticoAte1h === 'S' && b.SepseConfirmada === 'N' && b.DataProtocolo === '2026-03-08', JSON.stringify(b));
+    const exist = [{ ID_Caso: 'SEP-1', Prontuario: '55', DataProtocolo: '2026-03-07' }];
+    verificar('WhatsApp: protocolo já na planilha é reconhecido pelo prontuário (data ±1 dia)', wa.casoSepseExistente(exist, { ...a, Prontuario: '55', DataProtocolo: '2026-03-08' }) === exist[0]
+      && wa.casoSepseExistente(exist, { ...a, Prontuario: '55', DataProtocolo: '2026-03-10' }) === null);
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

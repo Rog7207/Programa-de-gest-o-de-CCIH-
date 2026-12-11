@@ -396,6 +396,21 @@ async function processarArquivo(arquivo, codificacao, opcoesAba) {
       renderDetalhesArquivo();
       return;
     }
+    /* conversa do WhatsApp do grupo do protocolo de sepse (.txt ou o .zip exportado) — 11/12/2026 */
+    if (/\.(txt|zip)$/i.test(arquivo.name) && typeof lerConversaSepseWhatsApp === 'function') {
+      let textoWA = '';
+      if (/\.zip$/i.test(arquivo.name)) {
+        try {
+          const cfb = XLSX.CFB.read(imp.buffer, { type: 'array' });
+          const ent = cfb.FileIndex.find(f => /\.txt$/i.test(f.name) && f.content);
+          if (ent) textoWA = new TextDecoder('utf-8').decode(ent.content instanceof Uint8Array ? ent.content : new Uint8Array(ent.content));
+        } catch (e) { /* não é zip legível */ }
+      } else textoWA = decodificarTexto(imp.buffer, 'auto').texto;
+      if (textoWA && /protocolo de sepse/i.test(textoWA)) {
+        const leituraWA = lerConversaSepseWhatsApp(textoWA);
+        if (leituraWA.casos.length) { await telaSepseWhatsApp(arquivo, leituraWA); return; }
+      }
+    }
     /* decisões da segunda análise no celular (validacao-iras-*.ccih.json, cifrado) — 11/12/2026 */
     if (/\.(json|txt)$/i.test(arquivo.name) && typeof pareceEnvelopeValidacao === 'function') {
       const texto = decodificarTexto(imp.buffer, 'auto').texto;
@@ -1036,6 +1051,60 @@ async function telaMovimentacaoPacientes(arquivo, leitura) {
 /* SINAN — export NINDINET (.dbf): notificações JÁ FEITAS pela CCIH/NHE, para cruzar com os
    internados. Minimização LGPD: resolvemos o Prontuario pela identidade (nome + nascimento) e
    gravamos SÓ o prontuário + agravo/datas — nome, mãe, endereço e CNS não entram no banco. */
+/* Protocolos de sepse da conversa do WhatsApp (11/12/2026): continuam a série da planilha dos
+   enfermeiros no mesmo banco. O atendimento acha o prontuário pelo censo; "Setor 19" vira o nome do
+   setor já usado no banco; protocolo que já existe (mesmo atendimento ou prontuário, data ±1 dia)
+   só ganha os campos vazios — a planilha dos enfermeiros não é sobrescrita. */
+async function telaSepseWhatsApp(arquivo, leitura) {
+  const meses = {};
+  leitura.casos.forEach(c => { const m = c.DataProtocolo.slice(0, 7); meses[m] = (meses[m] || 0) + 1; });
+  const conf = leitura.casos.filter(c => c.SepseConfirmada === 'S').length, desc = leitura.casos.filter(c => c.SepseConfirmada === 'N').length;
+  const inicio = el('input', { type: 'date', value: leitura.casos[0].DataProtocolo });
+  imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
+    el('h2', {}, 'Protocolo de sepse — conversa do WhatsApp'),
+    el('p', {}, `Reconheci ${arquivo.name}: ${fmtInt(leitura.casos.length)} protocolo(s) de ${leitura.casos[0].DataProtocolo.split('-').reverse().join('/')} a ${leitura.casos[leitura.casos.length - 1].DataProtocolo.split('-').reverse().join('/')} `
+      + `(${conf} com sepse confirmada, ${desc} descartada, ${leitura.casos.length - conf - desc} sem conclusão no texto).`),
+    el('p', { class: 'texto-suave' }, Object.entries(meses).map(([m, n]) => `${m.slice(5)}/${m.slice(0, 4)}: ${n}`).join(' · ')),
+    el('p', { class: 'texto-suave' }, 'Vai para o banco da sepse com Fonte = WhatsApp: atendimento, iniciais (nunca o nome), setor, NEWS, horários, antibiótico, lactato, diurese, expansão volêmica e o desfecho escrito. '
+      + 'O prontuário sai do censo. Protocolo que já está no banco (pela planilha ou por uma importação anterior) só ganha o que estiver vazio. Antibiótico "já em uso" conta como na 1ª hora (regra da CCIH).'),
+    el('div', { class: 'linha-campos' }, el('label', {}, 'Importar a partir de ', inicio)),
+    el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-primario', onclick: async () => {
+      imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('p', {}, 'Gravando…')));
+      try {
+        const r = await comTrava(['sepse'], async () => {
+          const [bs, bp] = await Promise.all([lerBanco('sepse').catch(() => ({ casos: [] })), lerBanco('pacientes').catch(() => ({ internacoes: [] }))]);
+          bs.casos = bs.casos || [];
+          const prontPorAtd = new Map((bp.internacoes || []).map(i => [normalizarProntuario(i.Atendimento), normalizarProntuario(i.Prontuario)]));
+          const setoresConhecidos = [...new Set(bs.casos.map(c => String(c.Setor || '').trim()).filter(Boolean).concat((config.vocabulario && config.vocabulario.setores) || []))];
+          const setorDe = s => { const n = /^setor (\d+)$/i.exec(s || ''); if (!n) return s; const num = n[1].padStart(2, '0');
+            return setoresConhecidos.find(x => new RegExp('^unidade 0?' + Number(num) + '\\b', 'i').test(x)) || s; };
+          const gerar = proximoID(bs.casos, 'ID_Caso', 'SEP');
+          let novos = 0, completados = 0, semProntuario = 0;
+          for (const c0 of leitura.casos.filter(c => c.DataProtocolo >= inicio.value)) {
+            const c = { ...c0, Setor: setorDe(c0.Setor), Prontuario: prontPorAtd.get(normalizarProntuario(c0.Atendimento)) || '' };
+            if (!c.Prontuario) semProntuario++;
+            const ja = casoSepseExistente(bs.casos, c);
+            if (ja) {
+              let mudou = false;
+              for (const [k, v] of Object.entries(c)) if (v !== '' && v !== null && v !== undefined && !String(ja[k] ?? '').trim()) { ja[k] = v; mudou = true; }
+              if (mudou) { ja.EditadoPor = app.usuario; ja.EditadoEm = agoraCurto(); completados++; }
+              continue;
+            }
+            bs.casos.push({ ID_Caso: gerar(), ...c, ExcluidoIndicadores: 'N', CriadoPor: app.usuario, CriadoEm: agoraCurto() });
+            novos++;
+          }
+          if (novos || completados) await gravarBanco('sepse', bs);
+          return { novos, completados, semProntuario };
+        });
+        await arquivarOriginal(arquivo, 'sepse_whatsapp', 'sepse', r.novos);
+        imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('h2', {}, 'Importado'),
+          el('p', {}, `${fmtInt(r.novos)} protocolo(s) novo(s); ${fmtInt(r.completados)} já existente(s) completado(s).`
+            + (r.semProntuario ? ` ${fmtInt(r.semProntuario)} sem prontuário (atendimento fora do censo importado) — entram pelo atendimento.` : '')),
+          el('button', { class: 'botao-secundario', onclick: () => navegar('sepse') }, 'Abrir a aba Sepse')));
+      } catch (e) { imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message)); }
+    } }, 'Importar os protocolos'))));
+}
+
 /* Arquivo de decisões do miniapp de segunda análise (11/12/2026): pede a senha da lista e aplica,
    como no cartão "Segunda análise no celular" da aba Infecções. */
 function telaImportarValidacao(texto, arquivo) {

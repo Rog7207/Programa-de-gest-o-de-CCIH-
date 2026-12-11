@@ -56,7 +56,12 @@ const ESQUEMAS = {
         'SituacaoAntibiotico', 'AntibioticoAte1h', 'HemoculturaAntesATB', 'SoroFisiologico1h', 'Lactato1h', 'DebitoUrinario1h',
         'O2ConformeProtocolo', 'ConformeProtocolo', 'BundleCompleto', 'Reavaliado1h', 'Reavaliado3h',
         'EvoluidoConfirmado', 'Medico', 'MotivoNaoConformidade', 'Observacoes',
-        'ExcluidoIndicadores', 'MotivoExclusao', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao']
+        'ExcluidoIndicadores', 'MotivoExclusao', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao',
+        /* Protocolos vindos da conversa do WhatsApp (11/12/2026, sepse-whatsapp.js): de onde veio o caso,
+           o atendimento e as iniciais (nunca o nome), e os campos que só a mensagem-modelo traz. */
+        'Fonte', 'Atendimento', 'Iniciais', 'SinaisApresentados', 'NEWSTecnico', 'NEWSEnf',
+        'HoraLabAvisado', 'HoraChegadaLab', 'HoraChamadoMedico', 'HoraChamadoTRR', 'HoraChegadaTRR',
+        'LactatoValor', 'Diurese1h', 'ExpansaoVolemica']
     }
   },
   antibioticos: {

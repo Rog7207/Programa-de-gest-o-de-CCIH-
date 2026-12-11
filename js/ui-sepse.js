@@ -455,11 +455,18 @@ async function montarSepse(conteudo) {
         linhasPerfil.sort((a, b) => b.Total - a.Total)), 'perfil_microbiologico');
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(f.map(c => ({
-      Data: c.DataProtocolo, Setor: c.Setor, Prontuario: c.Prontuario,
-      Paciente: nomes.get(normalizarProntuario(c.Prontuario)) || '', NEWS: c.ClassificacaoNEWS,
+      /* arquivo que sai do aplicativo: prontuário e INICIAIS, nunca o nome (11/12/2026) */
+      Data: c.DataProtocolo, Fonte: c.Fonte || 'Planilha', Setor: c.Setor, Prontuario: c.Prontuario, Atendimento: c.Atendimento || '',
+      Iniciais: c.Iniciais || iniciaisDe(nomes.get(normalizarProntuario(c.Prontuario)) || ''), NEWS: c.ClassificacaoNEWS,
+      NEWSTecnico: c.NEWSTecnico || '', NEWSEnf: c.NEWSEnf || '', SinaisApresentados: c.SinaisApresentados || '',
+      HoraNEWS: c.HoraNEWS, HoraNEWSEnf: c.HoraNEWSEnf, HoraPrescricaoEnf: c.HoraPrescricaoEnf,
+      HoraLabAvisado: c.HoraLabAvisado || '', HoraChegadaLab: c.HoraChegadaLab || '', HoraChamadoMedico: c.HoraChamadoMedico || '', HoraChegadaMedico: c.HoraChegadaMedico,
+      HoraChamadoTRR: c.HoraChamadoTRR || '', HoraChegadaTRR: c.HoraChegadaTRR || '', HoraAntibiotico: c.HoraAntibiotico,
+      MinutosReavaliacaoNEWS: c.MinutosReavaliacaoNEWS, MinutosPrescricao: c.MinutosPrescricao, MinutosChegadaMedico: c.MinutosChegadaMedico, MinutosAntibiotico: c.MinutosAntibiotico,
+      SituacaoAntibiotico: c.SituacaoAntibiotico, AntibioticoAte1h: c.AntibioticoAte1h, LactatoValor: c.LactatoValor || '', Lactato1h: c.Lactato1h,
+      Diurese1h: c.Diurese1h || '', DebitoUrinario1h: c.DebitoUrinario1h, ExpansaoVolemica: c.ExpansaoVolemica || '', SoroFisiologico1h: c.SoroFisiologico1h,
       Foco: c.FocoInfeccioso, SepseConfirmada: c.SepseConfirmada, BundleCompleto: c.BundleCompleto,
-      AntibioticoAte1h: c.AntibioticoAte1h, MinutosAntibiotico: c.MinutosAntibiotico,
-      Desfecho: c.Desfecho, NaoConformidade: c.MotivoNaoConformidade
+      Desfecho: c.Desfecho, NaoConformidade: c.MotivoNaoConformidade, Observacoes: c.Observacoes || ''
     }))), 'casos');
     XLSX.writeFile(wb, 'indicadores-sepse-' + hojeISO() + '.xlsx');
   }

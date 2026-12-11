@@ -101,7 +101,7 @@ function fatosDoLote(fatos) {
 
 /* Um caso do pacote. `janela` já desidentificada. */
 function casoDoLote(codigo, tipo, faixaClinica, fatos, janela, extras) {
-  if (!['iras', 'atb'].includes(tipo)) throw new Error('tipo do caso: iras ou atb');
+  if (!['iras', 'atb', 'notif'].includes(tipo)) throw new Error('tipo do caso: iras, atb ou notif');
   return { codigo, tipo, faixa: faixaClinica, fatos: fatosParaOLote(fatos), janela: String(janela || ''), ...(extras || {}) };
 }
 /* ---- Culturas pendentes para o lote (pedido de 07/12/2026) ----

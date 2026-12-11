@@ -8302,6 +8302,18 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('tipo desconhecido continua recusado', /iras, atb ou notif/.test(erro));
   })();
 
+  console.log('\n== 142. Migração do config não apaga a configuração da instalação (11/12/2026) ==');
+  (() => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'excel.js'), 'utf-8');
+    const ini = src.indexOf('function fundirMetaNaMigracao'); const fim = src.indexOf('\n}\n', ini) + 3;
+    const fundir = new Function(src.slice(ini, fim) + '\nreturn fundirMetaNaMigracao;')();
+    const r = fundir([{ Chave: 'versao_vocabulario', Valor: '5' }, { Chave: 'ia_lote_url', Valor: 'https://script.google.com/x/exec' }, { Chave: 'ia_lote_segredo', Valor: 's' }, { Chave: 'email_ccih', Valor: 'ccih@x' }],
+      [{ Chave: 'versao_vocabulario', Valor: '6' }]);
+    const v = k => (r.find(l => l.Chave === k) || {}).Valor;
+    verificar('migração: versão do vocabulário atualizada e URL/segredo/e-mail preservados',
+      v('versao_vocabulario') === '6' && v('ia_lote_url') === 'https://script.google.com/x/exec' && v('ia_lote_segredo') === 's' && v('email_ccih') === 'ccih@x', JSON.stringify(r));
+  })();
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

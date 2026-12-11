@@ -582,6 +582,14 @@ async function garantirEstrutura() {
 /* Migração de esquema: quando o app evolui (aba ou coluna nova), atualiza o arquivo
    existente preservando os dados. No config, os vocabulários novos de fábrica são
    fundidos aos existentes sem apagar termos acrescentados ou editados pelo usuário. */
+/* Meta da migração: as linhas existentes ficam; da inicial entram as chaves que faltam e a versão. */
+function fundirMetaNaMigracao(existentes, iniciais) {
+  const porChave = new Map();
+  for (const l of existentes || []) if (String(l.Chave || '').trim()) porChave.set(l.Chave, l);
+  for (const l of iniciais || []) if (l.Chave === 'versao_vocabulario' || !porChave.has(l.Chave)) porChave.set(l.Chave, l);
+  return [...porChave.values()];
+}
+
 async function migrarSeNecessario(nomeEsquema) {
   const esquema = ESQUEMAS[nomeEsquema];
   const dados = await pasta.lerArquivo(esquema.arquivo);
@@ -616,7 +624,11 @@ async function migrarSeNecessario(nomeEsquema) {
   const iniciais = abasIniciais(nomeEsquema);
   const abas = {};
   for (const nomeAba of Object.keys(esquema.abas)) {
-    if (nomeAba === 'meta') { abas.meta = iniciais.meta; continue; }
+    /* meta: MANTÉM o que a instalação gravou (URL e segredo da análise noturna e da planilha, e-mail da
+       CCIH, datas de envio, conciliação…) e só atualiza a versão do vocabulário. Antes a migração
+       trocava a aba inteira pela inicial e apagava tudo isso a cada pacote que acrescentava uma aba
+       ao config (11/12/2026). */
+    if (nomeAba === 'meta') { abas.meta = fundirMetaNaMigracao(planilhaParaObjetos(wbCompleto, 'meta'), iniciais.meta); continue; }
     const existentes = planilhaParaObjetos(wbCompleto, nomeAba);
     if (nomeEsquema === 'config' && iniciais[nomeAba]) {
       const conhecidos = new Set(existentes.map(l => normalizarTexto(l.Nome)));

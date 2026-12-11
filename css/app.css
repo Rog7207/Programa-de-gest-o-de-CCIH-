@@ -471,3 +471,6 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .sv-legenda i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 .sv-l-barra { background: #b3261e; } .sv-l-outro { background: #c9d6e6; } .sv-l-faixa { background: #fdeceb; border: 1px solid #f3c7c3; }
 .sv-l-media { border-top: 2px dashed #1b6b45; height: 0 !important; } .sv-l-limiar { border-top: 2px dotted #a15c00; height: 0 !important; }
+.st-selo-teste { display: inline-block; vertical-align: middle; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  color: #a15c00; background: #fff3dc; border: 1px solid #e0a43c; border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
+.st-aviso-teste { margin: -4px 0 12px; font-size: 13px; color: #a15c00; }

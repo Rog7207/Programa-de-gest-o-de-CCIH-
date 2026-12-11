@@ -196,7 +196,8 @@ async function montarSetores(conteudo) {
   selSetor.addEventListener('change', desenhar);
   inIni.addEventListener('change', desenhar); inFim.addEventListener('change', desenhar);
   conteudo.append(el('div', { class: 'pn st' },
-    el('div', { class: 'pn-topo' }, el('h1', {}, 'Setores')),
+    el('div', { class: 'pn-topo' }, el('h1', {}, 'Setores ', el('span', { class: 'st-selo-teste' }, 'Em teste'))),
+    el('p', { class: 'st-aviso-teste' }, 'Página em teste: confira os números com as outras abas antes de usar na visita e conte à CCIH o que faltar ou estiver estranho.'),
     el('div', { class: 'st-barra' }, el('label', {}, 'Setor ', selSetor), el('label', {}, 'Período ', inIni, ' a ', inFim), ...atalhos),
     corpo));
   desenhar();

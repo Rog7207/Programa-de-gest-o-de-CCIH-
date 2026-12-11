@@ -511,3 +511,38 @@ UTI), a senha por outro canal, e se bloqueia depois de 7 dias; no aparelho ficam
 decisões voltam por e-mail num arquivo TAMBÉM cifrado com a mesma senha (pedido dele) e são importadas
 na mesma aba, com as regras da segunda análise; o nome digitado no miniapp é a segunda assinatura.
 Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
+
+## IA das doenças de notificação compulsória e página do setor (10/12/2026, ramo de teste)
+
+- **DNC só pela IA**: a busca por termos nas evoluções dá muito falso positivo (tela de testes
+  rápidos, sorologia do pré-natal, "Comorbidades: COVID"). Cada sinal de EVOLUÇÃO de internado,
+  dos últimos 30 dias (foto do dia + histórico), ainda não notificado nem decidido, passa por
+  `js/fluxo-notificaveis.js`: contexto do termo (atual / antecedente / vacina / negada / contato /
+  rastreio / outro), exame confirmatório, exames conflitantes, tratamento ESPECÍFICO do agravo
+  (lista por agravo na pergunta) e descarte. Conclusão: provável → Painel e página do setor;
+  possível → aba Notificáveis para a CCIH conferir; não é caso → recolhido na aba. Travas: texto
+  com "caso suspeito", "suspeita de", "isolamento", "SCIH" perto do agravo nunca é descartado pelo
+  contexto; sífilis com sinais de gestação sugere "sífilis em gestante". Sinal de CULTURA conta direto.
+- Roda no consultório: `node servidor/ia-notificaveis.js` (lê a API local, grava `ia/notif-*.json`).
+  Teste de 10/12: 82 sinais → 4 prováveis, 14 possíveis, 1 contato, 63 não é caso; os dois "caso
+  suspeito SRAG" que a 1ª versão descartava agora ficam possíveis. Falta levar para o lote do hospital.
+- **Notificações antigas do SINAN** (importadas antes de 04/12) estão sem data e com "CID A169":
+  reimportar os NINDINET de out e nov (Importados/2026-10 e 2026-11) completa sem duplicar.
+- **Página do setor** (aba Setores): por setor do mapa; agora, leito a leito, IRAS do período com
+  comparação ao anterior, multirresistentes, DNC e pontos para conversar. Setores especiais (CC,
+  CO, Emergência) depois. Perfis de acesso por profissão ficam para quando houver servidor.
+- **SINAN sem nome (10/12/2026)**: o NINDINET exportado vem com NM_PACIENT vazio. A importação guarda
+  sexo, inicial (SOUNDEX) e idade; a notificação sem prontuário cobre o sinal por semelhança (mesmo
+  agravo, sexo, inicial, janela curta; idade compatível quando há nascimento). SRAG não está no
+  SINAN-Net (é SIVEP-Gripe); sífilis adquirida, hepatites e HIV não tiveram notificação do hospital
+  em nov–dez/2026 — confirmar com a vigilância quem notifica esses agravos.
+- **Renotificação por agravo (11/12/2026)**: não há documento único do MS com prazos; a semente segue
+  as regras de duplicidade do SINAN (roteiro do Sinan Net/MS; tutorial de duplicidades da DIVE/SC;
+  manual de vigilância de aids de SP: gestante > 12 meses = outra gestação, HIV→aids > 6 meses = duas
+  notificações) e as decisões dele: tuberculose 6 meses (depois é recidiva), suspeita de sarampo/rubéola
+  pode repetir (episódio). Grupos: uma vez na vida (HIV/AIDS, hepatites B/C — A/E citadas no sinal
+  viram episódio —, hanseníase, Chagas, CJD); por gestação 12 meses; por criança/óbito; por
+  tratamento (TB 180 d, sífilis adquirida 60 d — citado pela SESAB —, malária 60 d, leishmanioses
+  365 d); por episódio (mesma internação, de 3 d antes da entrada a 7 d após a alta, e até 30 d do
+  período de menções; fora de internação 15 d; por semelhança 15 d); por evento (7 d). Editável em
+  Configurações → "Notificação compulsória: quando renotificar" (config.xlsx, aba renotificacao).

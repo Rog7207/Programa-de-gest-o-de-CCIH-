@@ -214,9 +214,12 @@ function detectarNotificaveis(bancos) {
     const ante = porChave.get(chave);
     const novo = { prontuario: pront, agravo: agravoNome, cid: info ? info.cid : '', prazo: info ? info.prazo : '',
       precaucao: PRECAUCAO_POR_AGRAVO[agravoNome] || '', fonte, data: data || '', detalhe: detalhe || '', textoCompleto: textoCompleto || '' };
+    /* primeiraData: a 1ª menção do agravo (o cruzamento com o SINAN mede a distância ao período
+       entre a 1ª e a última — a doença citada todo dia numa internação longa não "envelhece") */
+    const datas = [data, ante && ante.primeiraData, ante && ante.data].map(d => String(d || '').slice(0, 10)).filter(d => /^\d{4}-/.test(d)).sort();
     if (!ante || forcaDe(fonte) > forcaDe(ante.fonte) || (forcaDe(fonte) === forcaDe(ante.fonte) && String(data || '') > String(ante.data || ''))) {
-      porChave.set(chave, novo);
-    }
+      porChave.set(chave, { ...novo, primeiraData: datas[0] || '' });
+    } else ante.primeiraData = datas[0] || ante.primeiraData || '';
   };
   for (const c of culturas) {
     const info = agravoDaCultura(c);
@@ -273,7 +276,7 @@ function lerNotificacoesSinan(matriz) {
         municipio: achar(n => n === 'idmunicip' || n === 'nmmunicip'),
         unidade: achar(n => n === 'idunidade' || n === 'nmunidade'),
         classif: achar(n => n === 'classifin'), evolucao: achar(n => n === 'evolucao'),
-        encerra: achar(n => n === 'dtencerra')
+        encerra: achar(n => n === 'dtencerra'), soundex: achar(n => n === 'soundex'), idade: achar(n => n === 'nuidaden')
       };
       break;
     }
@@ -318,7 +321,10 @@ function lerNotificacoesSinan(matriz) {
       Municipio: valor(l, col.municipio),
       Unidade: valor(l, col.unidade),
       Classificacao: valor(l, col.classif),
-      Evolucao: valor(l, col.evolucao)
+      Evolucao: valor(l, col.evolucao),
+      Inicial: valor(l, col.soundex).charAt(0).toUpperCase(),
+      /* NU_IDADE_N: 1º dígito é a unidade (4 = anos, 3 = meses, 2 = dias), o resto o valor */
+      IdadeAnos: (m => !m ? '' : m[1] === '4' ? String(Number(m[2])) : '0')(/^([1-4])(\d{3})$/.exec(valor(l, col.idade)))
     });
   }
   return { reconhecido: true, linhas: saida, problemas };
@@ -350,18 +356,134 @@ function janelaDoEpisodio(dataSinal, internacoesDoPaciente, hoje) {
   return null;
 }
 
-/* Um achado já foi notificado? Mesmo agravo + notificação dentro da janela do episódio. */
-function episodioJaNotificado(achado, internacoesDoPaciente, notificacoesDoPaciente, hoje) {
-  const janela = janelaDoEpisodio(achado.data, internacoesDoPaciente, hoje);
+/* ---- Renotificação por agravo (11/12/2026) ----
+   Quando uma notificação ANTERIOR do mesmo agravo cobre o sinal de agora. Não há documento único
+   do MS com prazos por agravo; a semente segue as regras de duplicidade do SINAN (roteiro do Sinan
+   Net; tutorial de duplicidades da DIVE/SC; manual de vigilância de aids de SP) e as decisões da
+   CCIH de 11/12/2026 (tuberculose 6 meses; suspeita de sarampo/rubéola repete). Editável na aba
+   Configurações (config.xlsx, aba renotificacao: Agravo, Grupo, Dias) — a tabela gravada vence. */
+const RENOTIFICACAO_GRUPOS = {
+  vida: 'Uma vez na vida', gestacao: 'Uma vez por gestação', unica: 'Uma vez por criança/óbito',
+  tratamento: 'Por tratamento', episodio: 'Por episódio (suspeita)', evento: 'Por evento'
+};
+const RENOTIFICACAO_DIAS_PADRAO = { vida: '', unica: '', gestacao: 365, tratamento: 180, episodio: 30, evento: 7 };
+const _GRUPO_AGRAVO = [
+  [/^hivaids$|^hanseniase|doencadechagas|creutzfeldt/, 'vida'],
+  [/^hepatitesvirais/, 'vida'],   /* B, C, D crônicas; A e E (agudas) viram episódio pelo texto do sinal */
+  [/emgestante|gestacional|^hivemgestante/, 'gestacao'],
+  [/congenita|neonatal|^obito/, 'unica'],
+  [/^tuberculose|^sifilisadquirida|leishmaniose|^malaria/, 'tratamento'],
+  [/^acidente|intoxicacao|^violencia|^surto/, 'evento']
+];
+const _DIAS_AGRAVO = { sifilisadquirida: 60, malaria: 60, leishmaniosetegumentaramericana: 365, leishmaniosevisceral: 365 };
+const RENOTIFICACAO_PADRAO = LISTA_NOTIFICACAO_COMPULSORIA.map(a => {
+  const n = normalizarTexto(a.nome);
+  const g = (_GRUPO_AGRAVO.find(([re]) => re.test(n)) || [null, 'episodio'])[1];
+  const dias = _DIAS_AGRAVO[n] !== undefined ? _DIAS_AGRAVO[n] : RENOTIFICACAO_DIAS_PADRAO[g];
+  return { Agravo: a.nome, Grupo: g, Dias: dias === '' ? '' : String(dias) };
+});
+
+/* Regra de um agravo: a tabela da CCIH (sobrescritas) vence a semente. Hepatite A/E aguda citada
+   no sinal é episódio, não "uma vez na vida". */
+function regraRenotificacao(agravo, sobrescritas, sinal) {
+  const n = normalizarTexto(agravo);
+  const da = l => normalizarTexto(l.Agravo) === n;
+  const linha = (sobrescritas || []).find(da) || RENOTIFICACAO_PADRAO.find(da) || { Grupo: 'episodio', Dias: '30' };
+  let grupo = RENOTIFICACAO_GRUPOS[linha.Grupo] ? linha.Grupo : 'episodio';
+  let dias = String(linha.Dias || '').trim() === '' ? null : Number(linha.Dias);
+  if (/^hepatitesvirais/.test(n) && sinal && /hepatite\s*(a|e)\b|\bhav\b|\bhev\b/i.test(String(sinal.detalhe || ''))) { grupo = 'episodio'; dias = 30; }
+  if ((grupo === 'vida' || grupo === 'unica')) dias = null;
+  else if (!Number.isFinite(dias)) dias = RENOTIFICACAO_DIAS_PADRAO[grupo];
+  return { grupo, dias };
+}
+
+/* A notificação (data dn) cobre o sinal? semelhanca = ligada só por inicial+sexo: janelas mais curtas. */
+function _notificacaoCobre(dn, regra, sinal, janelaEp, semelhanca, primeira) {
+  const ds = String(sinal || '').slice(0, 10);
+  if (!dn || !ds) return !semelhanca;                         /* sem data: conservador, só pelo prontuário */
+  /* distância ao período das menções [1ª, última]: > 0 = notificação depois, < 0 = antes, 0 = dentro */
+  const d1 = /^\d{4}-/.test(String(primeira || '')) && String(primeira).slice(0, 10) < ds ? String(primeira).slice(0, 10) : ds;
+  const dif = dn > ds ? (Date.parse(dn) - Date.parse(ds)) / 864e5 : dn < d1 ? (Date.parse(dn) - Date.parse(d1)) / 864e5 : 0;
+  switch (regra.grupo) {
+    case 'vida': case 'unica': return semelhanca ? Math.abs(dif) <= 365 : true;
+    case 'evento': return Math.abs(dif) <= (regra.dias || 7);
+    case 'gestacao': case 'tratamento': return dif >= -(regra.dias || 180) && dif <= (semelhanca ? 15 : 30);
+    default: {   /* episódio */
+      const lim = semelhanca ? 15 : (regra.dias || 30);
+      if (janelaEp && janelaEp.internacao) {
+        if (dn < _addDiasISO(janelaEp.inicio, -3) || dn > _addDiasISO(janelaEp.fim, 7)) return false;
+        return Math.abs(dif) <= lim;
+      }
+      return Math.abs(dif) <= Math.min(lim, 15);
+    }
+  }
+}
+
+/* Um achado já foi notificado? Mesmo agravo + notificação que cobre o sinal pela regra do agravo
+   (sobrescritas = tabela de renotificação da CCIH). */
+function episodioJaNotificado(achado, internacoesDoPaciente, notificacoesDoPaciente, hoje, sobrescritas) {
   const agr = normalizarTexto(achado.agravo);
+  const regra = regraRenotificacao(achado.agravo, sobrescritas, achado);
+  const jan = janelaDoEpisodio(achado.data, internacoesDoPaciente, hoje);
+  const janelaEp = jan ? { ...jan, internacao: (internacoesDoPaciente || []).some(i => String(i.DataInternacao || '').slice(0, 10) === jan.inicio) } : null;
   for (const n of (notificacoesDoPaciente || [])) {
     if (normalizarTexto(n.Agravo) !== agr) continue;
-    if (!janela) return true;                                  /* sinal sem data: qualquer notificação do agravo suprime */
-    const dn = String(n.DataNotificacao || '').slice(0, 10);
-    if (!dn) return true;                                      /* notificação sem data: conservador, suprime */
-    if (dn >= janela.inicio && dn <= janela.fim) return true;
+    if (!String(achado.data || '').trim()) return true;       /* sinal sem data: qualquer notificação do agravo suprime */
+    if (_notificacaoCobre(String(n.DataNotificacao || '').slice(0, 10), regra, achado.data, janelaEp, false, achado.primeiraData)) return true;
   }
   return false;
+}
+
+/* Índice das notificações do SINAN: por prontuário e a lista das SEM prontuário. Notificação antiga
+   gravada como "CID A169" (antes do mapa de 04/12/2026) ganha o nome do agravo pelo CID. */
+function indexarNotificacoesSinan(notificacoes) {
+  const porPront = new Map(), semProntuario = [];
+  for (const n0 of notificacoes || []) {
+    const porCid = /^CID /.test(String(n0.Agravo || '')) ? agravoPorCID(n0.CID || String(n0.Agravo).slice(4)) : null;
+    const n = porCid ? { ...n0, Agravo: porCid.nome } : n0;
+    const p = normalizarProntuario(n.Prontuario);
+    if (!p) { semProntuario.push(n); continue; }
+    if (!porPront.has(p)) porPront.set(p, []);
+    porPront.get(p).push(n);
+  }
+  return { porPront, semProntuario };
+}
+
+
+/* Notificação SEM prontuário que é, quase certamente, do mesmo paciente (10/12/2026). O NINDINET
+   exportado vem com NM_PACIENT vazio e o cadastro quase não tem nascimento, então a ligação por nome
+   falha (0 dos 82 sinais de dez/2026 cruzavam). Aqui o cruzamento é do lado do SINAL: mesmo agravo,
+   notificação dentro da janela do episódio, mesmo sexo e mesma inicial do nome — e, quando os dois
+   lados têm, idade compatível (±1 ano). Exige sexo E inicial preenchidos. Devolve a notificação ou null. */
+function notificacaoSemNomeCompativel(achado, paciente, internacoesDoPaciente, notificacoesSemProntuario, hoje, sobrescritas) {
+  const p = paciente || {};
+  const sexo = String(p.Sexo || '').trim().toUpperCase().charAt(0);
+  const inicial = normalizarTexto(String(p.Nome || '').trim().split(/\s+/)[0]).charAt(0).toUpperCase();
+  if (!sexo || !inicial) return null;
+  const jan = janelaDoEpisodio(achado.data, internacoesDoPaciente, hoje);
+  if (!jan) return null;
+  const janelaEp = { ...jan, internacao: (internacoesDoPaciente || []).some(i => String(i.DataInternacao || '').slice(0, 10) === jan.inicio) };
+  const regra = regraRenotificacao(achado.agravo, sobrescritas, achado);
+  const agr = normalizarTexto(achado.agravo);
+  const nasc = String(p.DataNascimento || '').slice(0, 10);
+  for (const n of notificacoesSemProntuario || []) {
+    if (normalizarTexto(n.Agravo) !== agr) continue;
+    if (String(n.Sexo || '').trim().toUpperCase().charAt(0) !== sexo || String(n.Inicial || '').toUpperCase() !== inicial) continue;
+    const dn = String(n.DataNotificacao || n.DataSintomas || '').slice(0, 10);
+    if (!_notificacaoCobre(dn, regra, achado.data, janelaEp, true, achado.primeiraData)) continue;
+    if (nasc && String(n.IdadeAnos || '') !== '') {
+      const idade = Math.floor((Date.parse(dn) - Date.parse(nasc)) / (365.25 * 864e5));
+      if (Math.abs(idade - Number(n.IdadeAnos)) > 1) continue;
+    }
+    return n;
+  }
+  return null;
+}
+
+/* Já notificado? Pelo prontuário (episodioJaNotificado) ou, sem prontuário, por semelhança. */
+function situacaoNoSinan(achado, paciente, internacoesDoPaciente, indice, hoje, sobrescritas) {
+  if (episodioJaNotificado(achado, internacoesDoPaciente, indice.porPront.get(normalizarProntuario(achado.prontuario)) || [], hoje, sobrescritas)) return 'notificado';
+  return notificacaoSemNomeCompativel(achado, paciente, internacoesDoPaciente, indice.semProntuario, hoje, sobrescritas) ? 'semelhante' : '';
 }
 
 /* ---- Decisões da CCIH por suspeita (aba sinan.casos) ----
@@ -392,7 +514,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     LISTA_NOTIFICACAO_COMPULSORIA, PRECAUCAO_POR_AGRAVO, PRECAUCAO_ROTULO,
     AGRAVOS_POR_MICRORGANISMO, agravoNaLista, agravoDaCultura, notificaveisNaEvolucao, detectarNotificaveis,
-    agravoPorCID, lerNotificacoesSinan, janelaDoEpisodio, episodioJaNotificado, JANELA_AMBULATORIAL_DIAS,
+    agravoPorCID, lerNotificacoesSinan, janelaDoEpisodio, episodioJaNotificado, notificacaoSemNomeCompativel, indexarNotificacoesSinan, situacaoNoSinan, RENOTIFICACAO_GRUPOS, RENOTIFICACAO_PADRAO, regraRenotificacao, JANELA_AMBULATORIAL_DIAS,
     inicioDoEpisodio, chaveCasoNotif, indexarCasosNotif, anexarObservacao
   };
 }

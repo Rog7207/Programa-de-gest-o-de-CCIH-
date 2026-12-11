@@ -2,6 +2,7 @@
 
 const ABAS = [
   { id: 'painel', rotulo: 'Painel de controle', ativa: true },
+  { id: 'setores', rotulo: 'Setores', ativa: true },
   { id: 'pacientes', rotulo: 'Pacientes', ativa: true },
   { id: 'pendencias', rotulo: 'Pendências', ativa: true },
   { id: 'culturas', rotulo: 'Culturas', ativa: true },
@@ -378,6 +379,7 @@ function renderizarAba(abaId) {
   const aoTerminar = promessa => Promise.resolve(promessa).catch(() => {}).finally(() => aguarde.remove());
   if (abaId === 'importar') aoTerminar(montarImportar(conteudo));
   else if (abaId === 'painel') aoTerminar(montarPainelNovo(conteudo));
+  else if (abaId === 'setores') aoTerminar(montarSetores(conteudo));
   else if (abaId === 'pacientes') aoTerminar(montarPacientes(conteudo));
   else if (abaId === 'culturas') aoTerminar(montarCulturas(conteudo));
   else if (abaId === 'antibioticos') aoTerminar(montarAntibioticosNovo(conteudo));
@@ -721,6 +723,7 @@ async function montarConfiguracoes(conteudo) {
         localStorage.setItem('ccih.usuario', app.usuario);
         document.querySelector('.menu-rodape').textContent = app.usuario;
       } }, 'Salvar'))));
+  if (typeof cartaoRenotificacao === 'function') conteudo.append(cartaoRenotificacao());
   /* ---- Equipe e funções ----
      Quem faz o quê, e de quanto em quanto tempo. Os nomes cadastrados viram os botões da
      tela de entrada (padroniza o log: acaba o "Rogerio"/"Rogério" como pessoas diferentes)

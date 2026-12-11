@@ -5795,24 +5795,41 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('SINAN: data normalizada', sinan.linhas[0].DataNotificacao === '2026-10-05', sinan.linhas[0].DataNotificacao);
     delete global.normalizarData;
 
-    /* Cruzamento por EPISÓDIO: mesma internação; se ambulatorial, ±30 dias */
+    /* Cruzamento por agravo (regra de renotificação, 11/12/2026) */
     const hoje = '2026-10-31';
-    const tb0 = { agravo: 'Tuberculose', data: '2026-10-03' };
+    const men = (data, extra) => ({ agravo: 'Doença meningocócica e outras meningites', data, ...(extra || {}) });
+    const N = (agravo, data) => ({ Agravo: agravo, DataNotificacao: data });
+    const MEN = 'Doença meningocócica e outras meningites';
     verificar('episódio: notificação da MESMA internação suprime',
-      notif.episodioJaNotificado(tb0, [{ DataInternacao: '2026-10-01', DataAlta: '' }], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-10-05' }], hoje));
-    const tbB = { agravo: 'Tuberculose', data: '2026-10-20' };
+      notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '' }], [N(MEN, '2026-10-05')], hoje));
     const duasInt = [{ DataInternacao: '2026-05-01', DataAlta: '2026-05-10' }, { DataInternacao: '2026-10-15', DataAlta: '' }];
-    verificar('episódio: notificação de internação ANTERIOR não suprime (novo episódio reaparece)',
-      !notif.episodioJaNotificado(tbB, duasInt, [{ Agravo: 'Tuberculose', DataNotificacao: '2026-05-05' }], hoje));
-    verificar('episódio: notificação da internação atual suprime',
-      notif.episodioJaNotificado(tbB, duasInt, [{ Agravo: 'Tuberculose', DataNotificacao: '2026-10-18' }], hoje));
-    const amb = { agravo: 'Tuberculose', data: '2026-09-01' };
-    verificar('episódio ambulatorial: notificação em ≤30 dias suprime',
-      notif.episodioJaNotificado(amb, [], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-09-20' }], hoje));
-    verificar('episódio ambulatorial: notificação > 30 dias não suprime',
-      !notif.episodioJaNotificado(amb, [], [{ Agravo: 'Tuberculose', DataNotificacao: '2026-07-01' }], hoje));
+    verificar('episódio: meningite de internação ANTERIOR não suprime (novo episódio reaparece)',
+      !notif.episodioJaNotificado(men('2026-10-20'), duasInt, [N(MEN, '2026-05-05')], hoje));
+    verificar('episódio: notificação até 7 dias depois da alta ainda é da internação',
+      notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '2026-10-08' }], [N(MEN, '2026-10-13')], hoje));
+    verificar('episódio: internação longa — notificação a mais de 30 dias do sinal não cobre meningite nova',
+      !notif.episodioJaNotificado(men('2026-10-28'), [{ DataInternacao: '2026-08-20', DataAlta: '' }], [N(MEN, '2026-08-22')], hoje));
+    verificar('meningite citada desde a internação: a distância conta da 1ª menção (não envelhece)',
+      notif.episodioJaNotificado(men('2026-10-28', { primeiraData: '2026-08-23' }), [{ DataInternacao: '2026-08-20', DataAlta: '' }], [N(MEN, '2026-08-22')], hoje));
+    const d2 = notif.detectarNotificaveis({ evolucoes: [{ Prontuario: '9', DataEvolucao: '2026-10-01 08:00', Texto: 'Meningite bacteriana em tratamento' }, { Prontuario: '9', DataEvolucao: '2026-10-20 08:00', Texto: 'Meningite bacteriana, D20 de ceftriaxona' }] });
+    verificar('detectarNotificaveis guarda a 1ª e a última menção', d2.length === 1 && String(d2[0].data).startsWith('2026-10-20') && d2[0].primeiraData === '2026-10-01', JSON.stringify(d2.map(x => [x.data, x.primeiraData])));
+    verificar('episódio fora de internação: até 15 dias suprime, mais que isso não',
+      notif.episodioJaNotificado(men('2026-09-01'), [], [N(MEN, '2026-09-12')], hoje) && !notif.episodioJaNotificado(men('2026-09-01'), [], [N(MEN, '2026-09-20')], hoje));
+    verificar('tuberculose: notificação há menos de 6 meses cobre (mesmo tratamento); há mais, é recidiva',
+      notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, duasInt, [N('Tuberculose', '2026-05-05')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, duasInt, [N('Tuberculose', '2026-03-01')], hoje));
+    verificar('HIV/AIDS e hepatite B: uma vez na vida; hepatite A citada no sinal é episódio',
+      notif.episodioJaNotificado({ agravo: 'HIV/AIDS', data: '2026-10-20' }, [], [N('HIV/AIDS', '2019-01-01')], hoje)
+      && notif.episodioJaNotificado({ agravo: 'Hepatites virais', data: '2026-10-20', detalhe: 'hepatite B' }, [], [N('Hepatites virais', '2020-01-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Hepatites virais', data: '2026-10-20', detalhe: 'hepatite A aguda' }, [], [N('Hepatites virais', '2020-01-01')], hoje));
+    verificar('sífilis em gestante: 12 meses; violência: cada evento (7 dias)',
+      notif.episodioJaNotificado({ agravo: 'Sífilis em gestante', data: '2026-10-20' }, [], [N('Sífilis em gestante', '2026-03-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Sífilis em gestante', data: '2026-10-20' }, [], [N('Sífilis em gestante', '2025-08-01')], hoje)
+      && !notif.episodioJaNotificado({ agravo: 'Violência doméstica, sexual e/ou autoprovocada', data: '2026-10-20' }, [], [N('Violência doméstica, sexual e/ou autoprovocada', '2026-10-01')], hoje));
+    verificar('tabela da CCIH vence a semente (tuberculose 12 meses)',
+      notif.episodioJaNotificado({ agravo: 'Tuberculose', data: '2026-10-20' }, [], [N('Tuberculose', '2026-03-01')], hoje, [{ Agravo: 'Tuberculose', Grupo: 'tratamento', Dias: '365' }]));
     verificar('episódio: agravo diferente nunca suprime',
-      !notif.episodioJaNotificado(tb0, [{ DataInternacao: '2026-10-01', DataAlta: '' }], [{ Agravo: 'Sarampo', DataNotificacao: '2026-10-05' }], hoje));
+      !notif.episodioJaNotificado(men('2026-10-03'), [{ DataInternacao: '2026-10-01', DataAlta: '' }], [N('Sarampo', '2026-10-05')], hoje));
 
     /* Decisões por suspeita (casos): chave e log de observação */
     verificar('chaveCasoNotif junta prontuário+agravo+episódio', notif.chaveCasoNotif('100', 'Tuberculose', '2026-10-01') === '100|tuberculose|2026-10-01');
@@ -5852,7 +5869,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     };
     const chaves = ['el', 'fmtInt', 'lerBanco', 'gravarBanco', 'comTrava', 'navegar', 'abrirPaciente', 'normalizarProntuario', 'normalizarTexto',
       'hojeISO', 'agoraCurto', 'proximoID', 'app', 'detectarNotificaveis', 'PRECAUCAO_ROTULO', 'textoEvolucaoNormalizado',
-      'episodioJaNotificado', 'indexarCasosNotif', 'inicioDoEpisodio', 'chaveCasoNotif', 'anexarObservacao'];
+      'episodioJaNotificado', 'indexarCasosNotif', 'inicioDoEpisodio', 'chaveCasoNotif', 'anexarObservacao', 'indexarNotificacoesSinan', 'situacaoNoSinan'];
     const antes = {}; chaves.forEach(k => { antes[k] = global[k]; });
     let gravado = null;
     Object.assign(global, {
@@ -5865,7 +5882,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       hojeISO: () => '2026-10-11', agoraCurto: () => '2026-10-11 10:00',
       detectarNotificaveis: notif.detectarNotificaveis, PRECAUCAO_ROTULO: notif.PRECAUCAO_ROTULO,
       episodioJaNotificado: notif.episodioJaNotificado, indexarCasosNotif: notif.indexarCasosNotif,
-      inicioDoEpisodio: notif.inicioDoEpisodio, chaveCasoNotif: notif.chaveCasoNotif, anexarObservacao: notif.anexarObservacao
+      inicioDoEpisodio: notif.inicioDoEpisodio, chaveCasoNotif: notif.chaveCasoNotif, anexarObservacao: notif.anexarObservacao,
+      indexarNotificacoesSinan: notif.indexarNotificacoesSinan, situacaoNoSinan: notif.situacaoNoSinan
     });
     try {
       const prefixo = 'var el=global.el,fmtInt=global.fmtInt,lerBanco=global.lerBanco,gravarBanco=global.gravarBanco,'
@@ -5874,7 +5892,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
         + 'hojeISO=global.hojeISO,agoraCurto=global.agoraCurto,proximoID=global.proximoID,app=global.app,'
         + 'detectarNotificaveis=global.detectarNotificaveis,PRECAUCAO_ROTULO=global.PRECAUCAO_ROTULO,'
         + 'episodioJaNotificado=global.episodioJaNotificado,indexarCasosNotif=global.indexarCasosNotif,'
-        + 'inicioDoEpisodio=global.inicioDoEpisodio,chaveCasoNotif=global.chaveCasoNotif,anexarObservacao=global.anexarObservacao;\n';
+        + 'inicioDoEpisodio=global.inicioDoEpisodio,chaveCasoNotif=global.chaveCasoNotif,anexarObservacao=global.anexarObservacao,'
+        + 'indexarNotificacoesSinan=global.indexarNotificacoesSinan,situacaoNoSinan=global.situacaoNoSinan;\n';
       eval(prefixo + fs.readFileSync(path.join(__dirname, '..', 'js', 'ui-notificaveis.js'), 'utf-8') + '\nglobal.__montarNotif = montarNotificaveis;');
       const raiz = mkNode('div');
       await global.__montarNotif(raiz);
@@ -8139,6 +8158,87 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('página do miniapp: lista cifrada embutida, e-mail da CCIH, sem envio direto e sem nome em claro',
       html.includes('var CIFRADO = ') && html.includes("const EMAIL_DESTINO = 'ccih@hospital'") && !html.includes('https://x') && !html.includes('Fulana'));
     delete global.MINIAPPS_MODELOS;
+  })();
+
+  console.log('\n== 137. DNC: fluxo da IA sobre o sinal da evolução (10/12/2026) ==');
+  await (async () => {
+    const fn = require(path.join(__dirname, '..', 'js', 'fluxo-notificaveis.js'));
+    const achado = { prontuario: '10', agravo: 'Tuberculose', detalhe: 'tuberculose', data: '2026-12-05 10:00', textoCompleto: 'Suspeita de tuberculose pulmonar' };
+    const ev = [{ Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-04 08:00', Texto: 'tosse há 3 semanas' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-05 10:00', Texto: 'Suspeita de tuberculose pulmonar' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-05 10:00', Texto: 'Suspeita de tuberculose pulmonar' },
+      { Prontuario: '10', Categoria: 'E', DataEvolucao: '2026-12-12 08:00', Texto: 'fora da janela' }];
+    const j = fn.janelaDoSinal(achado, ev);
+    verificar('janela do sinal: ±2 dias, marcada por dia, sem repetir a mesma evolução',
+      /^D-1 \(médica\): tosse/.test(j) && (j.match(/tuberculose/g) || []).length === 1 && !/fora da janela/.test(j), j);
+    const roteiro = respostas => { let i = 0; return async () => ({ resposta: respostas[i++], evidencia: 'trecho', votos: [1] }); };
+    const semSuspeita = { ...achado, textoCompleto: 'tuberculose pulmonar' };
+    const r1 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['vacina']));
+    const r2 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['contato']));
+    const r3 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'nao', 'sim', 'nao']));
+    const r4 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'sim', 'nao', 'sim', 'sim']));
+    const r5 = await fn.executarFluxoNotificavel(semSuspeita, roteiro(['atual', 'nao', 'nao', 'nao']));
+    verificar('conclusões: vacina não é caso; contato à parte; atual com tratamento é provável; descartada não é caso; sem prova é possível',
+      r1.conclusao === 'nao_e_caso' && r1.caminho.length === 1 && r2.conclusao === 'contato' && r3.conclusao === 'provavel'
+      && r4.conclusao === 'nao_e_caso' && r5.conclusao === 'possivel', JSON.stringify([r1, r2, r3, r4, r5].map(r => r.conclusao)));
+    /* ajustes de 10/12/2026 */
+    const srag = { agravo: 'Síndrome respiratória aguda grave (SRAG) por coronavírus / COVID-19', detalhe: 'srag', data: '2026-12-05', textoCompleto: 'Pelo SCIH: Caso suspeito SRAG conforme normas e rotinas do SCIH' };
+    const r6 = await fn.executarFluxoNotificavel(srag, roteiro(['outro']), '');
+    const r7 = await fn.executarFluxoNotificavel({ ...srag, textoCompleto: 'Comorbidades : COVID Funcionalidade' }, roteiro(['outro']), '');
+    const r8 = await fn.executarFluxoNotificavel({ agravo: 'Hepatites virais', detalhe: 'hepatite b', data: '2026-12-05', textoCompleto: 'TR Hepatite B reagente HBSAg: não reagente' }, roteiro(['atual', 'sim', 'sim', 'nao', 'nao']), '');
+    const r9 = await fn.executarFluxoNotificavel({ agravo: 'Sífilis adquirida', detalhe: 'sifilis', data: '2026-12-05', textoCompleto: 'Comorbidades: DMG, CIUR, Sífilis. VDRL reagente' }, roteiro(['atual', 'sim', 'nao', 'nao', 'nao']), '');
+    verificar('trava: "caso suspeito SRAG" não é descartado; comorbidade é; exames conflitantes ficam possíveis; sífilis em gestante sugerida',
+      r6.conclusao === 'possivel' && r7.conclusao === 'nao_e_caso' && r8.conclusao === 'possivel' && /conflitantes/.test(r8.motivo)
+      && r9.conclusao === 'provavel' && r9.agravoSugerido === 'Sífilis em gestante' && /penicilina benzatina/.test(fn.tratamentoEspecifico('Sífilis adquirida')),
+      JSON.stringify([r6, r7, r8, r9].map(r => [r.conclusao, r.motivo, r.agravoSugerido])));
+  })();
+
+  console.log('\n== 138. Página do setor: período, multirresistentes e pontos para conversar (10/12/2026) ==');
+  (() => {
+    const pn = require(path.join(__dirname, '..', 'js', 'painel.js'));
+    global.blocoDoSetor = pn.blocoDoSetor; global.zonaDoSetor = pn.zonaDoSetor; global.PAINEL_ZONAS = pn.PAINEL_ZONAS;
+    const st = require(path.join(__dirname, '..', 'js', 'setor.js'));
+    const ant = st.periodoAnteriorSetor('2026-11-11', '2026-12-10');
+    verificar('período anterior do mesmo tamanho, logo antes', ant.inicio === '2026-10-12' && ant.fim === '2026-11-10', JSON.stringify(ant));
+    const casos = [
+      { ID_IRAS: 'A', Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-12-01', Topografia: 'PAV', DispositivoAssociado: 'VM', Microrganismo: 'Klebsiella pneumoniae' },
+      { ID_IRAS: 'B', Prontuario: '2', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-11-20', Topografia: 'PAV', DispositivoAssociado: 'Nenhum', ID_CulturaAgente: 'C9' },
+      { ID_IRAS: 'C', Prontuario: '3', Setor: 'Unidade 07 - Coração', DataInfeccao: '2026-12-02', Topografia: 'ITU' },
+      { ID_IRAS: 'D', Prontuario: '4', Setor: 'CTI - Dr. Fulano', DataInfeccao: '2026-10-20', Topografia: 'IPCS' }];
+    const cul = new Map([['C9', { Microrganismo: 'Klebsiella pneumoniae' }]]);
+    const p = st.irasDoSetorNoPeriodo(casos, 'CTI - Dr. Fulano', '2026-11-11', '2026-12-10', cul);
+    verificar('IRAS do setor no período: só o bloco e as datas, agente pela cultura, dispositivo "Nenhum" não conta',
+      p.total === 2 && p.porTopografia[0].valor === 'PAV' && p.porTopografia[0].n === 2 && p.porAgente[0].n === 2 && p.comDispositivo === 1, JSON.stringify(p.porAgente));
+    const m = st.multirresistentesDoSetor([
+      { Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataColeta: '2026-12-01', Microrganismo: 'K', Mecanismo: 'ERC' },
+      { Prontuario: '1', Setor: 'CTI - Dr. Fulano', DataColeta: '2026-12-03', Microrganismo: 'K', Mecanismo: 'ERC' },
+      { Prontuario: '5', Setor: 'Unidade 07 - Coração', DataColeta: '2026-12-01', Microrganismo: 'K', Mecanismo: 'ERC' }], 'CTI - Dr. Fulano', '2026-11-11', '2026-12-10');
+    verificar('multirresistentes do setor: um por paciente e germe', m.length === 1 && m[0].DataColeta === '2026-12-03');
+    const ant2 = st.irasDoSetorNoPeriodo(casos, 'CTI - Dr. Fulano', ant.inicio, ant.fim, cul);
+    const pontos = st.pontosParaConversar({ periodo: p, anterior: ant2, mdrPeriodo: m, agora: { semIsolamento: 1, semCobertura: 0, alertasVencidos: 2, surtos: 0, semSwab: 0 } });
+    verificar('pontos para conversar: aumento, dispositivo, agente repetido, MDR, sem isolamento, alertas',
+      pontos.length === 6 && /aumento/.test(pontos[0]) && /pav/.test(pontos[0]) && /Klebsiella pneumoniae \(2\)/.test(pontos[2]) && /SEM isolamento/.test(pontos[4]), JSON.stringify(pontos));
+  })();
+
+  console.log('\n== 139. SINAN sem nome: inicial, sexo e idade ligam a notificação ao caso (10/12/2026) ==');
+  (() => {
+    const notif = require(path.join(__dirname, '..', 'js', 'notificaveis.js'));
+    const cab = ['NU_NOTIFIC', 'ID_AGRAVO', 'DT_NOTIFIC', 'NM_PACIENT', 'DT_NASC', 'CS_SEXO', 'SOUNDEX', 'NU_IDADE_N'];
+    const r = notif.lerNotificacoesSinan([cab, ['1', 'G039', '2026-11-25', '', '', 'M', 'A42135000', '4061'], ['2', 'A169', '2026-11-20', '', '', 'F', 'M1200', '3008']]);
+    verificar('NINDINET sem nome: guarda sexo, inicial do SOUNDEX e idade em anos', r.linhas[0].Inicial === 'A' && r.linhas[0].Sexo === 'M' && r.linhas[0].IdadeAnos === '61' && r.linhas[1].IdadeAnos === '0', JSON.stringify(r.linhas));
+    const ints = [{ Prontuario: '10', DataInternacao: '2026-11-23', DataAlta: '' }];
+    const achado = { prontuario: '10', agravo: 'Doença meningocócica e outras meningites', data: '2026-12-08' };
+    const n = { Agravo: 'CID G039', CID: 'G039', DataNotificacao: '2026-11-25', Sexo: 'M', Inicial: 'A', IdadeAnos: '61', Prontuario: '' };
+    const idx = notif.indexarNotificacoesSinan([n]);
+    const pac = { Prontuario: '10', Nome: 'Antonio Exemplo', Sexo: 'M', DataNascimento: '' };
+    verificar('mesmo agravo (mesmo gravado como "CID G039"), sexo, inicial e data na internação → semelhante',
+      notif.situacaoNoSinan(achado, pac, ints, idx, '2026-12-10') === 'semelhante');
+    verificar('outra inicial, outro sexo ou idade incompatível → não liga',
+      notif.situacaoNoSinan(achado, { ...pac, Nome: 'Bruno' }, ints, idx, '2026-12-10') === ''
+      && notif.situacaoNoSinan(achado, { ...pac, Sexo: 'F' }, ints, idx, '2026-12-10') === ''
+      && notif.situacaoNoSinan(achado, { ...pac, DataNascimento: '1990-01-01' }, ints, idx, '2026-12-10') === '');
+    verificar('notificação antes da internação (outro episódio) não liga',
+      notif.situacaoNoSinan(achado, pac, ints, notif.indexarNotificacoesSinan([{ ...n, DataNotificacao: '2026-10-01' }]), '2026-12-10') === '');
   })();
 
   console.log('\n== 140. Curva semanal do surto no setor (11/12/2026) ==');

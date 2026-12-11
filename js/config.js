@@ -21,6 +21,8 @@ const config = {
   /* Grupos de setores para os relatórios padrão: [{Grupo, Setor}] — uma linha por membro
      (ex.: "UTIs" reúne o CTI e a UTI Neonatal). */
   gruposSetores: [],
+  /* Renotificação por agravo (11/12/2026): só as linhas que a CCIH mudou valem por cima da semente. */
+  renotificacao: [],
   /* Conciliação com o Tasy (decisão da CCIH do HNSC, 22/09/2026): a partir desta data só o
      caso DIGITADO no Tasy conta nos relatórios; antes dela, o confirmado vale. Guardada na aba
      meta do config.xlsx (chave conciliacao_desde). */
@@ -37,6 +39,7 @@ const config = {
     this.antimicrobianos = dados.antimicrobianos || [];
     this.profissionais = dados.profissionais || [];
     this.gruposSetores = dados.grupos_setores || [];
+    this.renotificacao = (dados.renotificacao || []).filter(l => String(l.Agravo || '').trim());
     this.dddAntibioticos = (dados.ddd_antibioticos || []).filter(l => String(l.Antibiotico || '').trim());
     if (!this.dddAntibioticos.length && typeof TABELA_DDD_PADRAO !== 'undefined') this.dddAntibioticos = TABELA_DDD_PADRAO.map(l => ({ ...l }));
     this.rotina = {
@@ -126,6 +129,7 @@ const config = {
          linha apagada). Vale a regra de quem salvou por último. */
       profissionais: this.profissionais,
       grupos_setores: this.gruposSetores,
+      renotificacao: this.renotificacao,
       ddd_antibioticos: this.dddAntibioticos };
     for (const v of Object.keys(this.vocabulario)) {
       if (v === 'procedimentos_nhsn') continue;

@@ -4,6 +4,79 @@
    uma observação (log de ações). Ao importar o SINAN, a dedup marca os digitados e eles saem da
    lista. Tudo reversível. */
 
+/* ---- Análise da IA (10/12/2026, servidor de teste) ----
+   servidor/ia-notificaveis.js grava ia/notif-<caso>.json; aqui viram um Map chave do caso → análise.
+   Cache de 1 minuto (o Painel, a aba e a página do setor pedem a mesma lista). */
+let _iaNotif = null, _iaNotifEm = 0;
+async function analisesIANotificaveis() {
+  if (_iaNotif && Date.now() - _iaNotifEm < 60000) return _iaNotif;
+  const mapa = new Map();
+  try {
+    const dir = await pasta.handle.getDirectoryHandle('ia');
+    const arquivos = [];
+    for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /^notif-.*\.json$/.test(n)) arquivos.push(h);
+    await Promise.all(arquivos.map(async h => { try { const j = JSON.parse(await (await h.getFile()).text()); if (j && j.chave) mapa.set(j.chave, j); } catch (e) { /* arquivo ruim */ } }));
+  } catch (e) { /* sem pasta ia */ }
+  _iaNotif = mapa; _iaNotifEm = Date.now();
+  return mapa;
+}
+/* Evoluções para o radar (10/12/2026): a foto do dia (2394) MAIS o histórico acumulado dos últimos
+   30 dias — doença citada há uma semana num paciente ainda internado continua valendo. É o mesmo
+   recorte que servidor/ia-notificaveis.js analisa. */
+const NOTIF_DIAS_HISTORICO = 30;
+async function evolucoesParaNotificacao() {
+  const [ev, hist] = await Promise.all([lerBanco('evolucoes').catch(() => ({})), lerBanco('evolucoes_historico').catch(() => ({}))]);
+  const d = new Date(); d.setDate(d.getDate() - NOTIF_DIAS_HISTORICO);
+  const desde = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const vistas = new Set(), saida = [];
+  for (const e of [...(ev.evolucoes || []), ...(hist.evolucoes || []).filter(x => String(x.DataEvolucao || '').slice(0, 10) >= desde)]) {
+    const k = normalizarProntuario(e.Prontuario) + '|' + String(e.DataEvolucao).slice(0, 16) + '|' + String(e.Texto || '').slice(0, 120);
+    if (vistas.has(k)) continue; vistas.add(k); saida.push(e);
+  }
+  return { evolucoes: saida };
+}
+const IA_NOTIF_ROTULO = { provavel: 'IA: provável', possivel: 'IA: possível', contato: 'IA: contato', nao_e_caso: 'IA: não é caso' };
+const IA_NOTIF_ORDEM = { provavel: 0, possivel: 1, '': 2, contato: 3, nao_e_caso: 4 };
+function blocoIANotif(ia) {
+  if (!ia) return el('p', { class: 'texto-suave' }, '🤖 Ainda sem análise da IA.');
+  return el('div', { class: 'ia-notif ia-notif-' + ia.conclusao },
+    el('p', {}, el('strong', {}, '🤖 ' + (IA_NOTIF_ROTULO[ia.conclusao] || ia.conclusao)), ' — ', ia.motivo,
+      ia.agravoSugerido ? el('span', { class: 'selo-mdr', style: 'margin-left:.5em' }, 'sugere: ' + ia.agravoSugerido) : null),
+    el('details', {}, el('summary', {}, `Como a IA chegou nisso (${(ia.caminho || []).length} pergunta(s) · ${ia.em || ''})`),
+      el('ul', {}, (ia.caminho || []).map(c => el('li', {}, `${c.pergunta} → `, el('strong', {}, String(c.resposta)),
+        c.evidencia ? el('span', { class: 'texto-suave' }, ` — ${c.evidencia}`) : null)))));
+}
+
+/* ---- Configurações: renotificação por agravo (11/12/2026) ----
+   Tabela de grupo e prazo de cada agravo; só as linhas diferentes da semente são gravadas. */
+function cartaoRenotificacao() {
+  const area = el('div', {});
+  const atual = new Map((config.renotificacao || []).map(l => [normalizarTexto(l.Agravo), l]));
+  const linhas = RENOTIFICACAO_PADRAO.map(p => {
+    const sob = atual.get(normalizarTexto(p.Agravo));
+    const sel = el('select', {}, Object.entries(RENOTIFICACAO_GRUPOS).map(([k, r]) => el('option', { value: k, selected: (sob ? sob.Grupo : p.Grupo) === k ? '' : null }, r)));
+    const dias = el('input', { type: 'number', min: '1', style: 'width:6em', value: sob ? String(sob.Dias || '') : p.Dias });
+    const ajustar = () => { const semPrazo = sel.value === 'vida' || sel.value === 'unica'; dias.disabled = semPrazo; if (semPrazo) dias.value = ''; };
+    sel.addEventListener('change', ajustar); ajustar();
+    return { p, sel, dias, tr: el('tr', {}, el('td', {}, p.Agravo), el('td', {}, sel), el('td', {}, dias), el('td', { class: 'texto-suave' }, sob ? 'ajustado pela CCIH' : 'padrão')) };
+  });
+  const msg = el('span', { class: 'texto-suave' });
+  area.append(el('div', { class: 'cartao' },
+    el('h2', {}, 'Notificação compulsória: quando renotificar'),
+    el('p', { class: 'texto-suave' }, 'Uma notificação anterior do mesmo agravo cobre o sinal de agora conforme o grupo: uma vez na vida (HIV, hepatites B/C crônicas, hanseníase), por gestação, por criança/óbito, por tratamento (ex.: tuberculose 6 meses — depois é recidiva), por episódio (mesma internação e até N dias do sinal; fora de internação até 15) ou por evento (acidentes, violência). Semente baseada nas regras de duplicidade do SINAN (DIVE/SC, MS) — ajuste se a vigilância orientar diferente.'),
+    el('details', {}, el('summary', {}, 'Ver e editar a tabela (' + linhas.length + ' agravos)'),
+      el('div', { style: 'overflow-x:auto' }, el('table', { class: 'tabela' },
+        el('thead', {}, el('tr', {}, ['Agravo', 'Grupo', 'Dias', ''].map(t => el('th', {}, t)))),
+        el('tbody', {}, linhas.map(l => l.tr)))),
+      el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-primario', onclick: async () => {
+        config.renotificacao = linhas.filter(l => l.sel.value !== l.p.Grupo || String(l.dias.value || '') !== String(l.p.Dias || ''))
+          .map(l => ({ Agravo: l.p.Agravo, Grupo: l.sel.value, Dias: String(l.dias.value || '') }));
+        try { await config.salvar(); msg.textContent = `Salvo — ${config.renotificacao.length} agravo(s) diferente(s) do padrão.`; }
+        catch (e) { msg.textContent = 'Erro ao salvar: ' + e.message; }
+      } }, 'Salvar tabela'), ' ', msg))));
+  return area;
+}
+
 /* ---- Corpus de treinamento (evolucoes.xlsx / aba corpus) ----
    Toda decisão da CCIH sobre um sinal achado numa EVOLUÇÃO é guardada com o texto: suspeita de
    IRAS aberta / confirmada / descartada, agravo notificável notificado / descartado, "não é
@@ -46,7 +119,7 @@ function _precaucaoAtivaDe(precaucoes) {
 async function montarNotificaveis(container) {
   const [culturasB, evolucoesB, pacientesB, isolamentosB, sinanB, denominadoresB] = await Promise.all([
     lerBanco('culturas').catch(() => ({ culturas: [] })),
-    lerBanco('evolucoes').catch(() => ({ evolucoes: [] })),
+    evolucoesParaNotificacao().catch(() => ({ evolucoes: [] })),
     lerBanco('pacientes').catch(() => ({ pacientes: [], internacoes: [] })),
     lerBanco('isolamentos').catch(() => ({ precaucoes: [] })),
     lerBanco('sinan').catch(() => ({ notificacoes: [], casos: [] })),
@@ -84,6 +157,9 @@ async function montarNotificaveis(container) {
     if (!notifPorPront.has(p)) notifPorPront.set(p, []);
     notifPorPront.get(p).push(n);
   }
+  /* o NINDINET vem sem nome: o índice também traz as notificações sem prontuário (semelhança) */
+  const indiceSinan = indexarNotificacoesSinan(sinanB.notificacoes || []);
+  const pacPorPront = new Map((pacientesB.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
   const casos = sinanB.casos || [];
   /* Status são tokens exatos (a_digitar, descartado, digitado, excluido, suspeita). NÃO usar
      normalizarTexto (ela remove o "_" e "a_digitar" viraria "adigitar"). */
@@ -112,8 +188,11 @@ async function montarNotificaveis(container) {
     a._epi = inicioDoEpisodio(a.data, a._int, hoje);
     a._key = chaveCasoNotif(a.prontuario, a.agravo, a._epi);
     a._caso = casosIdx.get(a._key) || null;
-    a._notificadoSinan = episodioJaNotificado(a, a._int, notifPorPront.get(a.prontuario) || [], hoje);
+    a._sinan = situacaoNoSinan(a, pacPorPront.get(a.prontuario), a._int, indiceSinan, hoje, config.renotificacao);
+    a._notificadoSinan = !!a._sinan;
   }
+  const iaNotif = await analisesIANotificaveis();
+  for (const a of achados) a._ia = iaNotif.get(a._key) || null;
   const st = a => a._caso ? statusDe(a._caso) : '';
 
   const aNotificar = achados.filter(a => !a._notificadoSinan && (st(a) === '' || st(a) === 'suspeita'));
@@ -124,7 +203,8 @@ async function montarNotificaveis(container) {
 
   const ordemPrazo = a => (a.prazo === 'imediata' ? 0 : 1);
   const ordemAgora = a => (agoraInternado.has(a.prontuario) ? 0 : 1);
-  aNotificar.sort((x, y) => ordemAgora(x) - ordemAgora(y) || ordemPrazo(x) - ordemPrazo(y) || String(y.data).localeCompare(String(x.data)));
+  const ordemIA = a => IA_NOTIF_ORDEM[(a._ia && a._ia.conclusao) || ''];
+  aNotificar.sort((x, y) => ordemAgora(x) - ordemAgora(y) || ordemIA(x) - ordemIA(y) || ordemPrazo(x) - ordemPrazo(y) || String(y.data).localeCompare(String(x.data)));
 
   const temSinan = (sinanB.notificacoes || []).length > 0;
   const fonteRotulo = a => a.fonte === 'cultura' ? 'cultura' : (a.fonte === 'evolucao_forte' ? 'evolução (nomeada)' : 'evolução (sugestiva)');
@@ -212,6 +292,7 @@ td.obs{white-space:pre-wrap;font-size:11px}@media print{@page{size:landscape;mar
         a.cid ? el('span', { class: 'texto-suave' }, '  ' + a.cid) : null),
       el('p', { class: 'texto-suave' }, rotuloPaciente(a.prontuario)),
       el('p', { class: 'texto-suave' }, `Sinal: ${fonteRotulo(a)}${a.data ? ' · ' + a.data : ''}${a.detalhe ? ' · ' + a.detalhe : ''}`),
+      blocoIANotif(a._ia),
       a.textoCompleto ? el('details', {}, el('summary', {}, 'Ver evolução completa'),
         el('p', { class: 'texto-suave', style: 'white-space:pre-wrap' }, a.textoCompleto)) : null,
       a.precaucao ? el('p', {}, '🛡 ', el('strong', {}, PRECAUCAO_ROTULO[a.precaucao] || a.precaucao), ' indicada') : null,
@@ -267,8 +348,16 @@ td.obs{white-space:pre-wrap;font-size:11px}@media print{@page{size:landscape;mar
 
     el('h2', {}, `A avaliar (${fmtInt(aNotificar.length)})`),
     el('p', { class: 'texto-suave' }, 'Para cada suspeita: Notificar (vai para a digitação), Incluir observação (registra ação) ou "Não é de notificação".'),
-    aNotificar.length ? el('div', {}, aNotificar.map(cartaoSuspeita))
-      : el('p', { class: 'texto-suave' }, 'Nenhum internado com sinal de agravo notificável a avaliar.'),
+    (() => {
+      /* a IA descartou (vacina, rastreio, antecedente, negado): recolhido, mas à vista para conferir */
+      const naoCaso = aNotificar.filter(a => a._ia && a._ia.conclusao === 'nao_e_caso'), resto = aNotificar.filter(a => !naoCaso.includes(a));
+      const contaIA = k => aNotificar.filter(a => a._ia && a._ia.conclusao === k).length;
+      return el('div', {},
+        aNotificar.some(a => a._ia) ? el('p', {}, `🤖 Análise da IA: ${contaIA('provavel')} provável(is), ${contaIA('possivel')} possível(is), ${contaIA('contato')} contato(s), ${naoCaso.length} não é caso, ${aNotificar.filter(a => !a._ia).length} sem análise.`) : null,
+        resto.length ? el('div', {}, resto.map(cartaoSuspeita)) : el('p', { class: 'texto-suave' }, 'Nenhum internado com sinal de agravo notificável a avaliar.'),
+        naoCaso.length ? el('details', {}, el('summary', {}, `${naoCaso.length} sinal(is) que a IA julgou "não é caso" — conferir e marcar "Não é de notificação"`),
+          el('div', {}, naoCaso.map(cartaoSuspeita))) : null);
+    })(),
 
     el('h2', {}, `Para digitação no SINAN (${fmtInt(paraDigitar.length)})`),
     el('p', { class: 'texto-suave' }, 'Lista separada das IH. Ao importar o NINDINET, os que já foram notificados saem daqui sozinhos.'),

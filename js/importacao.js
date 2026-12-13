@@ -4157,6 +4157,14 @@ function situacaoAntibiotico(texto) {
   return 'Outro registro';
 }
 
+/* Regra da CCIH (11/12/2026): antibiótico "já em uso" / mantido (iniciado < 48 h antes e não
+   modificado) conta como antibiótico na 1ª hora — vale também para os casos antigos da planilha,
+   que os enfermeiros marcaram como NÃO. Aplicada na leitura, sem reescrever o banco. */
+function regraAtbJaEmUso(caso) {
+  return caso && caso.SituacaoAntibiotico === 'Mantido o mesmo antibiótico' && caso.AntibioticoAte1h !== 'S'
+    ? { ...caso, AntibioticoAte1h: 'S' } : caso;
+}
+
 /* Preenche o que dá para calcular a partir dos horários e junta as justificativas
    espalhadas pelas colunas do bundle numa só. */
 function enriquecerSepse(linha, justificativas) {
@@ -5985,7 +5993,7 @@ if (typeof module !== 'undefined' && module.exports) {
     analisarInvasivos, categoriaDispositivo, aplicarAltas, atualizarInternacoesExistentes, NAO_CIRURGIA, NAO_CULTURA, pareceNaoCirurgia, repararCirurgiasSemIdentificacao, resolverProntuarioPorAtendimento, resolverProntuarioPorNome, resolverProntuarioPorNomeEData, NAO_ANTIMICROBIANO, pareceNomeTruncado,
     enriquecerCirurgia, classificarProcedimentoNHSN, NHSN_CATEGORIAS, categoriasDeProcedimento, categoriaDoProcedimento, CATEGORIA_SEM_CLASSIFICACAO, contaminacaoPresumida, normalizarDispositivo, extrairAntibiogramaTexto, sugerirEquivalente,
     textoAntibiograma, classificacaoCanonica, mecanismoCanonico, condutaDoInfectologista, avaliacaoDaPrescricao, competenciaDoNome, ehLinhaDeTotais, analisarPDFCirurgias, cirurgiaDoPDF, agruparLinhasProximas, partirNasBordas, analisarPDFInternacoes, internacaoDoPDF, analisarPDFTransferencias, passagemDoPDF, bordasDoCabecalho, fatiarPorBordas, lerDispositivosDia, lerCensoNISS, lerImasOcorrencias, topografiaCanonicaImas, statusDaClassificacaoImas, lerMovimentacaoPacientes, ehAcomodacaoInternacao, lerEvolucoesTasy, filtrarEvolucoesRetidas, mesclarEvolucoes, sinaisDeInfeccaoNaEvolucao, extrairTemplateEvolucao, topografiaSugeridaPorSinais, EVOLUCAO_SILENCIO_DIAS, sinaisVitaisNaEvolucao, EVOLUCAO_UTI_HORAS, LIMITES_VITAIS, lerSinaisVitaisTasy, alteracoesDaMedida, mesclarSinaisVitais, SINAIS_VITAIS_RETENCAO_DIAS, SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS, temperaturaCritica, internadosAgora, lerFotoInternados, aplicarFotoInternados, reconciliarPassagens, internacaoNaColeta, buscarPacientes, setorPadraoISC, dispositivoCanonico, estratoCanonico, mesDoNome, diaDaLinha, caminhosDasColunas, montarLinhaImportada, separarMecanismoDoNome, melhorGrafia,
-    respostaSimNao, horaDeFracao, minutosEntre, setorDeSepse, desfechoDeSepse, focoDeSepse, enriquecerSepse,
+    respostaSimNao, regraAtbJaEmUso, horaDeFracao, minutosEntre, setorDeSepse, desfechoDeSepse, focoDeSepse, enriquecerSepse,
     internacoesNaData, resolverPorNomeEData, indicePorNome, indiceDeIdentificacao, identificarPaciente,
     situacaoAntibiotico,
     preClassificarCultura, culturaDoPainel, aplicarRegraAdmissao, avaliarRegraAdmissao, REGRA_ADMISSAO_ATE_DIA, REGRA_ADMISSAO_READMISSAO_DIAS, REGRA_ADMISSAO_CIRURGIA_DIAS, germeDaCultura, agruparCulturasRepetidas, indiceSepse, culturaDeProtocoloSepse, JANELA_CULTURA_SEPSE,

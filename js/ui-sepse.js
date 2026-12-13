@@ -90,7 +90,7 @@ async function montarSepse(conteudo) {
     conteudo.append(el('div', { class: 'cartao aviso-erro' }, 'Erro ao ler o banco: ' + e.message));
     return;
   }
-  const casos = banco.casos || [];
+  const casos = (banco.casos || []).map(regraAtbJaEmUso);
   if (!casos.length) {
     conteudo.append(el('div', { class: 'cartao' },
       el('p', { class: 'texto-suave' }, 'Nenhum caso importado ainda. Na aba Importar, escolha a planilha '

@@ -516,7 +516,7 @@ function relatorioIsolamentos(bancos, setoresEscopo, inicio, fim) {
 
 /* ---- 6. Sepse ---- */
 function relatorioSepse(bancos, setoresEscopo, inicio, fim) {
-  const todos = ((bancos.sepse || {}).casos || [])
+  const todos = ((bancos.sepse || {}).casos || []).map(c => typeof regraAtbJaEmUso === 'function' ? regraAtbJaEmUso(c) : c)
     .filter(s => relPeriodo(s.DataProtocolo, inicio, fim) && relEscopo(s.Setor, setoresEscopo));
   /* Indicadores só com os casos válidos; os excluídos aparecem na contagem, não nas taxas. */
   const casos = todos.filter(s => s.ExcluidoIndicadores !== 'S');

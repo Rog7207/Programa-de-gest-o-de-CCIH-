@@ -563,3 +563,4 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
 - **Antibiótico prolongado (11/12/2026)**: a avaliação ganha "avisar de novo em N dias" (padrão 3 nos
   cursos de 10 dias ou mais; vazio = não avisar). O alerta some ao ser avaliado e volta sozinho na data
   (coluna AvisarDeNovoEm da avaliação; vale a avaliação mais recente).
+- **Sepse, casos antigos (13/12/2026)**: a regra do "já em uso" vale também para a planilha dos enfermeiros — "Mantido o mesmo antibiótico" marcado NÃO conta como antibiótico na 1ª hora (regraAtbJaEmUso, aplicada na leitura dos indicadores, sem reescrever o banco).

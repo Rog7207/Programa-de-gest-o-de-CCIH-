@@ -8333,6 +8333,11 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       pn.alertaATBVisto(alerta, [av('2026-12-05', '2026-12-08'), av('2026-12-08', '2026-12-11')], '2026-12-04', '2026-12-09'));
   })();
 
+  console.log('\n== 146. Sepse: "mantido o mesmo antibiótico" conta como na 1ª hora (11/12/2026) ==');
+  verificar('regra do já em uso: mantido com N vira S; os outros não mudam',
+    imp.regraAtbJaEmUso({ SituacaoAntibiotico: 'Mantido o mesmo antibiótico', AntibioticoAte1h: 'N' }).AntibioticoAte1h === 'S'
+    && imp.regraAtbJaEmUso({ SituacaoAntibiotico: 'Escalonado', AntibioticoAte1h: 'N' }).AntibioticoAte1h === 'N');
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

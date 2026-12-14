@@ -367,7 +367,21 @@ trazer essas fichas (o de 11/12, filtrado em agosto, tinha 3 das 4 conferidas).
 - Importar o 2485 **completa a suspeita em branco** (topografia, procedimento, setor, prontuário no
   lugar do provisório "AT-") em vez de abrir outro caso. O status não muda — a CCIH confirma na aba
   Infecções. Suspeita já descartada fica descartada e a ocorrência não entra de novo.
-- Par: mesmo paciente + data a até 3 dias; ou a única suspeita em branco do paciente a até 45 dias.
+- Par: mesmo paciente + data a **até 3 dias** — completa sozinho. **Mais de 3 dias: só quando alguém
+  aponta** (decisão dele, 12/12/2026): a tela de importação lista "possível par" (única suspeita em
+  branco do paciente a até 45 dias) com o botão "É a mesma infecção"; sem o clique, nada é gravado e
+  não se abre caso ao lado. A data da ficha do Tasy às vezes é a da cirurgia (ISC de pós-alta feita
+  fora do app, jul–ago) ou a do registro, e juntar só por ela arriscaria o episódio errado.
+- Paciente: o **"Pront." do 2485 muitas vezes é outro número da mesma pessoa** (identidade
+  fragmentada) — o atendimento → prontuário do censo vem primeiro e o "Pront." vale como segundo
+  identificador (também para não duplicar caso já importado com ele e para o nome no cadastro).
+- Campos (conferidos 12/12 nos 47 exports): 1186 = atendimento, nome, nº da ficha, data do registro,
+  data de origem, setor, caso, sepse — sem topografia (é o livro de registro); 2485 = atendimento/setor,
+  data, "Pront.", paciente, [médico], classificação do evento (quase só "Confirmada"), topografia,
+  classificação da topografia, procedimento — sem nº da ficha nem germe. Jul–set: 61 de 89 fichas do
+  Tasy estão no 2485; as 28 restantes parecem fichas sem ocorrência classificada no IMAS (a conferir
+  no Tasy). Os dois relatórios se completam: 1186 = número da ficha e lista completa; 2485 = sítio.
+  O 2485 precisa ser tirado com o mês inteiro (os exports diários de out–nov saíram vazios).
 - Leitor do 2485 corrigido: o cabeçalho se repete por página com as colunas em outra posição (a 2ª
   página em diante era lida em branco — no arquivo de 11/12, 16 de 47 linhas); e a ISC vem com uma
   linha por procedimento, que agora vira uma ocorrência só (47 linhas = 37 infecções).

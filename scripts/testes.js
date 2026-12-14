@@ -1333,7 +1333,18 @@ console.log('\n== 84b. Classificador ligado à importação, à dedup e ao vocab
     const casos4 = [suspeita({ DataInfeccao: '2026-08-10' }), suspeita({ ID_IRAS: 'IRA-2', ID_Tasy: '128941', DataInfeccao: '2026-09-05' })];
     verificar('duas suspeitas em branco do paciente fora dos 3 dias: não arrisca', imp.completarSuspeitaSemTopografia(casos4, cand(), null, '900002') === null);
     const casos5 = [suspeita({ DataInfeccao: '2026-08-10' })];
-    verificar('uma só suspeita em branco do paciente a até 45 dias: é ela', !!imp.completarSuspeitaSemTopografia(casos5, cand(), null, '900002') && casos5[0].Topografia === 'ISC incisional profunda');
+    const c5 = imp.completarSuspeitaSemTopografia(casos5, cand(), null, '900002');
+    verificar('a mais de 3 dias (14): NÃO completa sozinho — fica pendente para alguém apontar (12/12/2026)',
+      !!c5 && c5.pendente === true && c5.dias === 14 && c5.caso === casos5[0] && casos5[0].Topografia === '' && /a preencher/.test(casos5[0].CriterioDiagnostico), c5);
+    imp.aplicarTopografiaImas(casos5[0], cand(), { usuario: 'rogerio', hoje: '2026-12-12', apontadoPor: 'rogerio' });
+    verificar('apontado na tela: grava o sítio, mantém em investigação e registra quem apontou',
+      casos5[0].Topografia === 'ISC incisional profunda' && casos5[0].StatusInvestigacao === 'em investigação' && /apontada por rogerio/.test(casos5[0].Observacoes), casos5[0]);
+    const casos5b = [suspeita({ DataInfeccao: '2026-06-20' })];
+    verificar('a mais de 45 dias: nem sugere', imp.completarSuspeitaSemTopografia(casos5b, cand(), null, '900002') === null && casos5b[0].Topografia === '');
+    const casos7 = [suspeita({ Prontuario: '8888' })];
+    const c7 = imp.completarSuspeitaSemTopografia(casos7, cand({ Prontuario: '5002' }), null, '999999', {}, { outrosProntuarios: ['8888'] });
+    verificar('"Pront." do 2485 como segundo identificador da mesma pessoa: completa a suspeita do outro número',
+      !!c7 && !c7.pendente && casos7[0].Topografia === 'ISC incisional profunda' && casos7[0].Prontuario === '8888', casos7[0]);
     const casos6 = [{ ID_IRAS: 'IRA-9', Prontuario: '5002', DataInfeccao: '2026-08-24', Topografia: '', CriterioDiagnostico: 'Revisão de culturas', StatusInvestigacao: 'em investigação', ID_Tasy: '' }];
     verificar('caso sem topografia que NÃO veio do 1186 não é tocado', imp.completarSuspeitaSemTopografia(casos6, cand(), null, '900002') === null && casos6[0].Topografia === '');
   }

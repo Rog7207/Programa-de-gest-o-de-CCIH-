@@ -1399,9 +1399,19 @@ function telaImasOcorrencias(arquivo, leitura) {
       .map(i => [normalizarProntuario(i.Atendimento), normalizarProntuario(i.Prontuario)]));
     const gerar = proximoID(casos, 'ID_IRAS', 'IRA');
     let novos = 0, vinculados = 0, digitados = 0, completadas = 0, descartadasAqui = 0;
+    const pendentes = [];
     for (const o of leitura.linhas) {
-      const pront = normalizarProntuario(o.Prontuario) || prontuarioDoAtendimento.get(normalizarProntuario(o.Atendimento)) || (o.Atendimento ? 'AT-' + o.Atendimento : '');
+      /* O "Pront." do 2485 muitas vezes é OUTRO número da mesma pessoa (identidade fragmentada);
+         o atendimento leva ao prontuário do censo — ele vem primeiro, e o "Pront." fica como
+         segundo identificador (12/12/2026). */
+      const doCenso = prontuarioDoAtendimento.get(normalizarProntuario(o.Atendimento)) || '';
+      const doImas = normalizarProntuario(o.Prontuario);
+      let pront = doCenso || doImas || (o.Atendimento ? 'AT-' + o.Atendimento : '');
       if (!pront) continue;
+      const outros = [doCenso, doImas].filter(x => x && x !== pront);
+      /* Caso já importado antes com o outro número: segue nele, para não duplicar. */
+      const existeCom = p => casos.some(k => mesmoCasoIras(k, { Prontuario: p, DataInfeccao: o.DataInfeccao, Topografia: o.Topografia }, undefined, identidadeDe));
+      if (!existeCom(pront)) { const alt = outros.find(existeCom); if (alt) pront = alt; }
       const candidato = {
         Prontuario: pront, DataInfeccao: o.DataInfeccao, Topografia: o.Topografia, Setor: o.Setor,
         Procedimento: o.Procedimento || '', CriterioDiagnostico: campoCriterio.value + (o.TopografiaIMAS ? ' — ' + o.TopografiaIMAS : ''),
@@ -1409,8 +1419,11 @@ function telaImasOcorrencias(arquivo, leitura) {
       };
       /* Suspeita "sem par" do 1186 (ficha do Tasy sem topografia): o 2485 completa o sítio nela em
          vez de abrir outro caso; a que a CCIH já descartou fica descartada (11/12/2026). */
-      const comp = completarSuspeitaSemTopografia(casos, { ...candidato, TopografiaIMAS: o.TopografiaIMAS }, identidadeDe, o.Atendimento, { usuario: app.usuario, hoje: hojeISO() });
-      if (comp) { if (comp.descartada) descartadasAqui++; else completadas++; continue; }
+      const candImas = { ...candidato, TopografiaIMAS: o.TopografiaIMAS };
+      const comp = completarSuspeitaSemTopografia(casos, candImas, identidadeDe, o.Atendimento, { usuario: app.usuario, hoje: hojeISO() },
+        { outrosProntuarios: [doCenso, doImas].filter(x => x && x !== pront) });
+      /* Par a mais de 3 dias: não completa nem abre caso ao lado — fica para alguém apontar. */
+      if (comp) { if (comp.descartada) descartadasAqui++; else if (comp.pendente) pendentes.push({ ID_IRAS: comp.caso.ID_IRAS, dias: comp.dias, candidato: candImas, nome: o.NomePaciente, dataSuspeita: comp.caso.DataInfeccao }); else completadas++; continue; }
       const r = registrarCasoIras(casos, candidato, gerar, identidadeDe);
       if (r.novo) novos++; else vinculados++;
       /* Conciliação: caso que já existe aqui e está CONFIRMADO (aguardando digitação) e aparece
@@ -1420,7 +1433,7 @@ function telaImasOcorrencias(arquivo, leitura) {
         digitados++;
       }
     }
-    return { novos, vinculados, digitados, completadas, descartadasAqui };
+    return { novos, vinculados, digitados, completadas, descartadasAqui, pendentes };
   };
   const simular = async () => {
     try {
@@ -1431,6 +1444,7 @@ function telaImasOcorrencias(arquivo, leitura) {
         + (r.digitados ? `; ${fmtInt(r.digitados)} confirmado(s) marcado(s) como digitado(s)` : '')
         + (r.completadas ? `; ${fmtInt(r.completadas)} suspeita(s) do Tasy sem topografia recebe(m) o sítio (continuam em investigação, para confirmar)` : '')
         + (r.descartadasAqui ? `; ${fmtInt(r.descartadasAqui)} já descartada(s) aqui, mantida(s)` : '')
+        + (r.pendentes.length ? `; ${fmtInt(r.pendentes.length)} possível(is) par(es) a mais de ${IMAS_PAR_AUTOMATICO_DIAS} dias de uma suspeita sem topografia — ficam para você apontar depois de importar` : '')
         + (leitura.ignoradasDescartadas ? `; ${fmtInt(leitura.ignoradasDescartadas)} descartada(s) no IMAS, ignorada(s)` : '') + '.';
     } catch (e) { previa.textContent = 'Erro ao ler o banco: ' + e.message; }
   };
@@ -1461,8 +1475,10 @@ function telaImasOcorrencias(arquivo, leitura) {
             /* Nome do paciente vive no cadastro, não no caso: upsert por prontuário. */
             const porPront = new Map((bPac.pacientes || []).map(p => [normalizarProntuario(p.Prontuario), p]));
             let mudouPac = false;
+            const doAtend = new Map((bPac.internacoes || []).filter(i => String(i.Atendimento || '').trim() && String(i.Prontuario || '').trim())
+              .map(i => [normalizarProntuario(i.Atendimento), normalizarProntuario(i.Prontuario)]));
             for (const o of leitura.linhas) {
-              const pront = normalizarProntuario(o.Prontuario);
+              const pront = doAtend.get(normalizarProntuario(o.Atendimento)) || normalizarProntuario(o.Prontuario);
               if (!pront || !String(o.NomePaciente || '').trim()) continue;
               const ex = porPront.get(pront);
               if (!ex) { const novo = { Prontuario: pront, Nome: o.NomePaciente, CriadoPor: app.usuario, CriadoEm: agoraCurto() }; bPac.pacientes.push(novo); porPront.set(pront, novo); mudouPac = true; }
@@ -1483,6 +1499,7 @@ function telaImasOcorrencias(arquivo, leitura) {
               + (resumo.digitados ? `; ${fmtInt(resumo.digitados)} confirmado(s) marcado(s) como digitado(s)` : '')
               + (resumo.completadas ? `; ${fmtInt(resumo.completadas)} suspeita(s) "Registrado no Tasy" sem topografia recebeu(ram) o sítio — continuam em investigação, confirme na aba Infecções` : '')
               + (resumo.descartadasAqui ? `; ${fmtInt(resumo.descartadasAqui)} já descartada(s) aqui, mantida(s)` : '') + '.'),
+            resumo.pendentes.length ? cartaoParesImas(resumo.pendentes) : null,
             resumo.duplicados ? el('p', { class: 'aviso-erro-texto' }, `⚠ ${fmtInt(resumo.duplicados)} episódio(s) seguem com casos duplicados no banco (mesmo paciente e mesmo sítio em até ${IRAS_JANELA_DUPLICATA_DIAS} dias) — use "Fundir duplicatas" na aba Infecções.`) : null,
             el('p', { class: 'texto-suave' }, 'Confira na aba Infecções. Casos confirmados no IMAS entram como confirmados; suspeitos vão para a fila de confirmação. '
               + 'Quando o IMAS traz o mesmo episódio com um nome mais profundo ou mais grave (ISC profunda em vez de superficial, pneumonia em vez de traqueobronquite), o caso daqui é atualizado para ele.')));
@@ -1493,6 +1510,38 @@ function telaImasOcorrencias(arquivo, leitura) {
       ' ',
       el('button', { onclick: () => { imp.forcarPlanilhaComum = true; processarArquivo(arquivo, 'auto'); } },
         'Não é isso — ler como planilha comum'))));
+}
+
+/* Pares 2485 × suspeita "Registrado no Tasy" sem topografia a MAIS de 3 dias: o app não junta
+   sozinho (decisão de 12/12/2026); quem conhece o caso aponta "É a mesma infecção" e só então
+   o sítio entra, com o nome de quem apontou na observação. */
+function cartaoParesImas(pendentes) {
+  const fmt = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  return el('div', { class: 'cartao' },
+    el('h3', {}, `${fmtInt(pendentes.length)} possível(is) par(es) para você apontar`),
+    el('p', { class: 'texto-suave' }, `A ocorrência do IMAS e a suspeita do Tasy sem topografia são do mesmo paciente, mas a mais de ${IMAS_PAR_AUTOMATICO_DIAS} dias de distância. `
+      + 'Se for a mesma infecção, aponte: a suspeita recebe o sítio e continua em investigação. Se não for, deixe como está.'),
+    el('ul', {}, pendentes.map(p => {
+      const linha = el('li', {}, `${p.ID_IRAS} — ${p.nome || 'paciente'}: suspeita de ${fmt(p.dataSuspeita)} × IMAS de ${fmt(p.candidato.DataInfeccao)} `
+        + `(${p.dias} dias) — ${p.candidato.TopografiaIMAS || p.candidato.Topografia}${p.candidato.Procedimento ? ' — ' + p.candidato.Procedimento : ''} `);
+      const botao = el('button', { onclick: async () => {
+        botao.disabled = true;
+        try {
+          const ok = await comTrava(['iras'], async () => {
+            const b = await lerBanco('iras');
+            const alvo = (b.casos || []).find(k => k.ID_IRAS === p.ID_IRAS);
+            if (!alvo || String(alvo.Topografia || '').trim()) return false;
+            aplicarTopografiaImas(alvo, p.candidato, { usuario: app.usuario, hoje: hojeISO(), apontadoPor: app.usuario });
+            alvo.EditadoPor = app.usuario; alvo.EditadoEm = agoraCurto();
+            await gravarBanco('iras', b);
+            return true;
+          });
+          botao.replaceWith(el('span', { class: 'texto-suave' }, ok ? '✔ apontada — sítio gravado' : 'já tinha topografia (nada mudou)'));
+        } catch (e) { botao.disabled = false; alert('Erro ao gravar: ' + e.message); }
+      } }, 'É a mesma infecção');
+      linha.append(botao);
+      return linha;
+    })));
 }
 
 /* Um PDF pode ser três relatórios diferentes; cada um tem seu leitor. A ordem importa:

@@ -1440,7 +1440,7 @@ function lerImasOcorrencias(matriz) {
 
 /* ---- Registro de Infecção Hospitalar (relatório 1186 do Tasy, CCIH) -----------------
    "C.C.I.H - Registro de Infecção Hospitalar": é a lista do que a CCIH DIGITOU no Tasy (o 2485
-   do IMAS vem vazio). Texto tabulado paginado em que o cabeçalho se repete antes de CADA linha:
+   do IMAS traz só as ocorrências classificadas, com topografia, e sem o número da ficha). Texto tabulado paginado em que o cabeçalho se repete antes de CADA linha:
    Atendimento, Nome, Ficha, Dt infeccao (data do REGISTRO), Dt origem infeccao (data clínica,
    quando preenchida), Setor origem, Caso infeccao, Sepse. Não traz topografia. A Ficha é a chave
    da linha no Tasy (vai para ID_Tasy). Linhas de "Paciente Teste" (registro de teste da TI)
@@ -3651,31 +3651,50 @@ function registrarCasoIras(casos, candidato, gerarID, identidadeDe) {
    provisório "AT-"). O status não muda: a CCIH ainda confirma na aba Infecções. Suspeita que a
    CCIH já DESCARTOU (digitação indevida) fica como está e a ocorrência não entra de novo.
    Só age quando o episódio ainda não existe aqui com topografia (aí vale registrarCasoIras).
-   Par = mesmo paciente (prontuário, provisório do atendimento ou identidade) + data a até 3
-   dias; sem isso, a ÚNICA suspeita em branco do paciente a até 45 dias (a data do Tasy às vezes
-   é a do registro). Devolve { caso, descartada } ou null (11/12/2026). */
-function completarSuspeitaSemTopografia(casos, candidato, identidadeDe, atendimento, quem) {
+   Paciente = prontuário do candidato, os outros prontuários dele (o "Pront." do 2485 às vezes é
+   outro número da mesma pessoa — opcoes.outrosProntuarios), o provisório do atendimento ou a
+   identidade. Data: até 3 dias completa sozinho. Acima disso (até 45 dias, e só se for a ÚNICA
+   suspeita em branco do paciente) NÃO completa: devolve { pendente: true, dias } para alguém
+   apontar na tela — decisão da CCIH de 12/12/2026 (a data da ficha do Tasy às vezes é a da
+   cirurgia ou a do registro, e juntar por ela sozinho arrisca o episódio errado).
+   Devolve { caso, descartada, pendente, dias } ou null (11–12/12/2026). */
+const IMAS_PAR_AUTOMATICO_DIAS = 3, IMAS_PAR_SUGESTAO_DIAS = 45;
+function completarSuspeitaSemTopografia(casos, candidato, identidadeDe, atendimento, quem, opcoes) {
   if (!String(candidato.Topografia || '').trim()) return null;
   if ((casos || []).some(k => mesmoCasoIras(k, candidato, undefined, identidadeDe))) return null;
   const idDe = identidadeDe || (p => p);
   const pc = normalizarProntuario(candidato.Prontuario);
   const provisorio = String(atendimento || '').trim() ? normalizarProntuario('AT-' + String(atendimento).trim()) : '';
+  const meus = new Set([pc, provisorio, ...((opcoes && opcoes.outrosProntuarios) || []).map(normalizarProntuario)].filter(Boolean));
+  const minhasIdentidades = new Set([...meus].map(x => idDe(x)));
   const dia = v => Date.parse(String(v || '').slice(0, 10) + 'T00:00:00Z');
   const dc = dia(candidato.DataInfeccao);
   if (!isFinite(dc)) return null;
-  const distancia = k => Math.abs(dia(k.DataInfeccao) - dc) / 86400000;
+  const distancia = k => Math.round(Math.abs(dia(k.DataInfeccao) - dc) / 86400000);
   const emBranco = (casos || []).filter(k => {
     if (String(k.Topografia || '').trim() || !String(k.ID_Tasy || '').trim()) return false;
     if (!normalizarTexto(k.CriterioDiagnostico).startsWith('registradonotasy')) return false;
     const pk = normalizarProntuario(k.Prontuario);
-    if (!(pk && (pk === pc || (provisorio && pk === provisorio) || (pc && idDe(pk) === idDe(pc))))) return false;
+    if (!(pk && (meus.has(pk) || minhasIdentidades.has(idDe(pk))))) return false;
     return isFinite(dia(k.DataInfeccao));
   });
-  let alvo = emBranco.filter(k => distancia(k) <= 3).sort((a, b) => distancia(a) - distancia(b))[0];
-  if (!alvo) { const janela = emBranco.filter(k => distancia(k) <= 45); if (janela.length === 1) alvo = janela[0]; }
-  if (!alvo) return null;
-  if (normalizarTexto(alvo.StatusInvestigacao) === 'descartado') return { caso: alvo, descartada: true };
+  const perto = emBranco.filter(k => distancia(k) <= IMAS_PAR_AUTOMATICO_DIAS).sort((a, b) => distancia(a) - distancia(b))[0];
+  if (!perto) {
+    const janela = emBranco.filter(k => distancia(k) <= IMAS_PAR_SUGESTAO_DIAS);
+    if (janela.length !== 1) return null;
+    const alvo = janela[0];
+    if (normalizarTexto(alvo.StatusInvestigacao) === 'descartado') return { caso: alvo, descartada: true, pendente: false, dias: distancia(alvo) };
+    return { caso: alvo, descartada: false, pendente: true, dias: distancia(alvo) };
+  }
+  if (normalizarTexto(perto.StatusInvestigacao) === 'descartado') return { caso: perto, descartada: true, pendente: false, dias: distancia(perto) };
+  aplicarTopografiaImas(perto, candidato, quem);
+  return { caso: perto, descartada: false, pendente: false, dias: distancia(perto) };
+}
+/* Grava na suspeita em branco o sítio da ocorrência do 2485 — sozinho (até 3 dias) ou quando
+   alguém aponta o par na tela (quem.apontadoPor). */
+function aplicarTopografiaImas(alvo, candidato, quem) {
   quem = quem || {};
+  const pc = normalizarProntuario(candidato.Prontuario);
   alvo.Topografia = candidato.Topografia;
   for (const campo of ['Procedimento', 'Setor', 'DispositivoAssociado']) {
     if (!String(alvo[campo] || '').trim() && String(candidato[campo] || '').trim()) alvo[campo] = candidato[campo];
@@ -3683,9 +3702,10 @@ function completarSuspeitaSemTopografia(casos, candidato, identidadeDe, atendime
   if (/^AT-/i.test(String(alvo.Prontuario || '')) && pc && !/^AT-/i.test(String(candidato.Prontuario || ''))) alvo.Prontuario = candidato.Prontuario;
   const origem = String(candidato.TopografiaIMAS || candidato.Topografia).trim();
   alvo.CriterioDiagnostico = String(alvo.CriterioDiagnostico || '').replace(/\s*—\s*topografia a preencher/i, '') + ` — topografia pelo IMAS (2485): ${origem}`;
+  const como = quem.apontadoPor ? `apontada por ${quem.apontadoPor} como a mesma infecção (ocorrência do IMAS de ${String(candidato.DataInfeccao || '').slice(0, 10)})` : 'preenchida pelo relatório 2485 do IMAS';
   alvo.Observacoes = [String(alvo.Observacoes || '').trim(),
-    `[${quem.hoje || ''}${quem.usuario ? ' ' + quem.usuario : ''}] Topografia preenchida pelo relatório 2485 do IMAS: ${candidato.Topografia}. Falta a CCIH confirmar.`].filter(Boolean).join('\n');
-  return { caso: alvo, descartada: false };
+    `[${quem.hoje || ''}${quem.usuario ? ' ' + quem.usuario : ''}] Topografia ${como}: ${candidato.Topografia}. Falta a CCIH confirmar.`].filter(Boolean).join('\n');
+  return alvo;
 }
 
 /* ---- Conciliação com o Tasy (decisão da CCIH do HNSC, 22/09/2026) ----
@@ -6064,7 +6084,7 @@ if (typeof module !== 'undefined' && module.exports) {
     diasDesde, telefoneWhatsApp, avisoTelefonesCirurgias, casaBuscaLivre, mensagemVigilancia, linkWhatsApp, JANELA_VIGILANCIA,
     lerChecklistsTasy, mesclarChecklists, tipoDeChecklist, DISPOSITIVO_DO_CHECKLIST,
     prescricaoAtiva, analisarDose, cursosDeAntibiotico, prescricoesComFimEfetivo, alertasDeAntibioticos, DIAS_CURSO_PROLONGADO, TETO_DOSE_DIARIA_MG,
-    grupoTopografia, gravidadeTopografia, mesmoCasoIras, casoIndeterminado, marcarIndeterminados, resolverIndeterminado, STATUS_INDETERMINADO, CLASSE_INDETERMINADA, registrarCasoIras, completarSuspeitaSemTopografia, agruparCasosIrasDuplicados, identidadePorNome, conciliarComTasy, aplicarConciliacao, culturasDoEpisodio, SEM_CULTURA_VALIDA, cirurgiasDoEpisodio, tipoIscDaTopografia, vincularCirurgiaIsc, reclassificarCulturaComoAgente, ISC_JANELA_DIAS, ISC_JANELA_IMPLANTE_DIAS, ISC_CANDIDATAS_DIAS, fichaDeNotificacao, htmlDasFichas,
+    grupoTopografia, gravidadeTopografia, mesmoCasoIras, casoIndeterminado, marcarIndeterminados, resolverIndeterminado, STATUS_INDETERMINADO, CLASSE_INDETERMINADA, registrarCasoIras, completarSuspeitaSemTopografia, aplicarTopografiaImas, IMAS_PAR_AUTOMATICO_DIAS, IMAS_PAR_SUGESTAO_DIAS, agruparCasosIrasDuplicados, identidadePorNome, conciliarComTasy, aplicarConciliacao, culturasDoEpisodio, SEM_CULTURA_VALIDA, cirurgiasDoEpisodio, tipoIscDaTopografia, vincularCirurgiaIsc, reclassificarCulturaComoAgente, ISC_JANELA_DIAS, ISC_JANELA_IMPLANTE_DIAS, ISC_CANDIDATAS_DIAS, fichaDeNotificacao, htmlDasFichas,
     fundirCasosIras, deduplicarCasosIras, IRAS_JANELA_DUPLICATA_DIAS
   };
 }

@@ -609,5 +609,13 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   sai do aplicativo.
 - **Conferência automática**: sem data, sem comissão, encaminhamento em aberto sem responsável, com
   responsável fora da lista de participantes ou sem prazo. Não confere o conteúdo do texto.
-- **A fazer**: encaminhamentos atrasados no Painel; pauta sugerida da reunião seguinte (pendências da
-  anterior da mesma comissão); fotos das seções; detecção de tarefa repetida.
+- **Pendências (decisão de 15/12/2026)**: o encaminhamento vive só na ata onde nasceu (não é
+  copiado, e não entra na aba Pendências, que é clínica). O ciclo fecha na **reunião seguinte da
+  mesma comissão**: a ata nova revê cada item em aberto (concluído / continua com prazo novo /
+  cancelado com motivo) e a mudança é gravada na ata de origem, com a linha de revisão
+  (`Revisoes`: ata|data|resultado|prazo|motivo). Entre as reuniões: aviso no Painel (atrasados e
+  vencendo em 7 dias) e botão "Cobrar" (texto para copiar; o app não envia). Prazo trocado por um
+  mais distante é adiamento (`PrazoOriginal`, `Adiamentos`); dar o primeiro prazo ou antecipar não
+  conta. Reunião avulsa (comissão sem outra ata) não tem "reunião seguinte": valem Painel e cobrança.
+- **A fazer**: fotos das seções; detecção de tarefa repetida; unificar grafias do mesmo responsável
+  entre atas ("Ana" × "Ana Souza Lima" aparecem como pessoas diferentes na cobrança).

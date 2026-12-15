@@ -167,9 +167,24 @@ async function montarPainelNovo(conteudo) {
     if (velho && velho.parentNode) velho.replaceWith(novo);
   }).catch(() => {});
 
+  /* Encaminhamentos de reunião (aba Atas, 15/12/2026): só aparece quando há atrasado ou vencendo
+     em 7 dias; lido à parte para não atrasar o painel. */
+  const faixaAtas = el('div', {});
+  if (typeof resumoDosEncaminhamentos === 'function' && ESQUEMAS.atas) {
+    lerBanco('atas').then(bAtas => {
+      const r = resumoDosEncaminhamentos(bAtas, hoje, 7);
+      if (!r.atrasados && !r.vencendo) return;
+      faixaAtas.append(el('a', { class: 'pn-dados pn-faixa-atas', href: '#atas', onclick: e => { e.preventDefault(); navegar('atas'); } },
+        el('span', { class: 'pn-ponto ' + (r.atrasados ? 'pn-ponto-ambar' : 'pn-ponto-verde') }),
+        'Encaminhamentos de reunião: '
+        + [r.atrasados ? `${r.atrasados} atrasado(s)` : '', r.vencendo ? `${r.vencendo} vence(m) em até 7 dias` : ''].filter(Boolean).join(' · ')
+        + ' — abrir Atas'));
+    }).catch(() => {});
+  }
+
   conteudo.append(el('div', { class: 'pn' },
     el('div', { class: 'pn-topo' }, el('h1', {}, 'Painel de controle'), linhaDados),
-    cartoes,
+    cartoes, faixaAtas,
     el('div', { class: 'pn-mapa-cab' }, el('h2', {}, 'O hospital agora'), legenda),
     mapa, detalheBloco,
     !prescricoesEmDia ? el('p', { class: 'pn-rodape' }, `A regra "bactéria sem antibiótico ou sem cobertura" está pausada: a última carga de prescrições é de ${ultimaPrescricao ? ultimaPrescricao.split('-').reverse().join('/') : '—'}.`) : null,

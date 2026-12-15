@@ -5,6 +5,17 @@
 
 function _ataDataBR(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; }
 
+/* "adiado 2× (era 10/12/2026)": o prazo remarcado deixa rastro. */
+function _ataSeloAdiado(t) {
+  const n = Number(t.Adiamentos) || 0;
+  return n ? el('div', { class: 'selo selo-alerta' }, `adiado ${n}×` + (t.PrazoOriginal ? ` (era ${_ataDataBR(t.PrazoOriginal)})` : '')) : null;
+}
+function _ataResultadoDaRevisao(r) {
+  if (r.resultado === 'concluída') return 'concluído';
+  if (r.resultado === 'cancelada') return 'cancelado';
+  return 'continua' + (r.prazo ? `, prazo ${_ataDataBR(r.prazo)}` : ', sem prazo');
+}
+
 async function _atasGravar(alterar) {
   return comTrava(['atas'], async () => {
     const banco = await lerBanco('atas');
@@ -79,12 +90,13 @@ async function montarAtas(conteudo) {
           el('tbody', {}, abertos.map(x => el('tr', {},
             el('td', {}, x.tarefa.Prazo ? _ataDataBR(x.tarefa.Prazo) : '—',
               x.situacao === 'atrasado' ? el('span', { class: 'selo selo-alerta' }, ' atrasado') : (x.situacao === 'hoje' ? el('span', { class: 'selo' }, ' hoje') : null)),
-            el('td', {}, x.tarefa.Descricao),
+            el('td', {}, x.tarefa.Descricao, _ataSeloAdiado(x.tarefa)),
             el('td', {}, x.tarefa.Responsavel || el('span', { class: 'selo selo-alerta' }, 'a definir')),
             el('td', {}, el('a', { href: '#', onclick: ev => { ev.preventDefault(); abrir(x.ata.ID_Ata); } },
               `${_ataDataBR(x.ata.Data)} · ${x.ata.Titulo}`),
               x.ata.Status !== 'aprovada' ? el('span', { class: 'texto-suave' }, ' (rascunho)') : null),
-            el('td', {}, el('button', { class: 'botao-secundario', onclick: () => concluir(x.tarefa.ID_Tarefa) }, 'Concluir'))))))));
+            el('td', {}, el('button', { class: 'botao-secundario', onclick: () => concluir(x.tarefa.ID_Tarefa) }, 'Concluir')))))),
+        cartaoCobrar(abertos)));
     }
 
     /* reuniões */
@@ -125,6 +137,27 @@ async function montarAtas(conteudo) {
     desenhar();
   }
 
+  /* Cobrar quem não usa o aplicativo: texto pronto com os itens em aberto da pessoa, para copiar
+     e mandar por WhatsApp ou e-mail. Nada é enviado daqui. */
+  function cartaoCobrar(abertos) {
+    const grupos = abertosPorResponsavel(abertos).filter(g => g.responsavel);
+    if (!grupos.length) return null;
+    const saida = el('div', {});
+    return el('div', { class: 'ata-cobrar' },
+      el('p', { class: 'texto-suave' }, 'Cobrar por responsável (monta o texto para você copiar e enviar; o aplicativo não envia nada):'),
+      el('div', { class: 'linha-botoes', style: 'margin-top:4px' }, grupos.map(g => el('button', { class: 'botao-secundario', onclick: () => {
+        const caixa = el('textarea', { rows: String(Math.min(14, g.itens.length + 6)), class: 'ata-texto' });
+        caixa.value = textoDeCobranca(g.responsavel, g.itens);
+        const aviso = el('span', { class: 'texto-suave' }, '');
+        saida.replaceChildren(caixa, el('div', { class: 'linha-botoes', style: 'margin-top:6px' },
+          el('button', { class: 'botao-primario', onclick: async () => {
+            try { await navigator.clipboard.writeText(caixa.value); aviso.textContent = 'Copiado.'; }
+            catch (e) { caixa.select(); aviso.textContent = 'Selecionado — use Ctrl+C para copiar.'; }
+          } }, 'Copiar texto'), aviso));
+      } }, `${g.responsavel} (${g.itens.length})`))),
+      saida);
+  }
+
   async function concluir(idTarefa) {
     try {
       await _atasGravar(b => {
@@ -158,12 +191,14 @@ async function montarAtas(conteudo) {
     const ata = conjunto.ata;
     let sujo = !!opcoes.doArquivo;
     const marcar = () => { sujo = true; };
+    const revisao = new Map();   /* ID_Tarefa → { resultado, prazo, motivo }: decidido nesta tela, aplicado ao salvar */
     const aprovada = ata.Status === 'aprovada';
     const msg = el('p', { class: 'texto-suave' }, '');
     const campo = (obj, chave, attrs) => {
       const c = el('input', { type: 'text', ...(attrs || {}) });
       c.value = obj[chave] || '';
       c.addEventListener('input', () => { obj[chave] = c.value; marcar(); atualizarConferencia(); });
+      if (obj === ata && (chave === 'Comissao' || chave === 'Data')) c.addEventListener('change', () => desenharPendencias());
       return c;
     };
     const texto = (obj, chave, linhas, dica) => {
@@ -256,7 +291,7 @@ async function montarAtas(conteudo) {
         return el('tr', {},
           el('td', { style: 'width:44%' }, descricao),
           el('td', {}, resp, aviso),
-          el('td', {}, campo(t, 'Prazo', { type: 'date' })),
+          el('td', {}, campo(t, 'Prazo', { type: 'date' }), _ataSeloAdiado(t)),
           el('td', {}, estado),
           el('td', {}, campo(t, 'Observacao', { placeholder: 'andamento' })),
           el('td', {}, el('button', { class: 'botao-secundario', title: 'Excluir o encaminhamento', onclick: () => { if (confirm('Excluir este encaminhamento?')) { conjunto.tarefas.splice(i, 1); marcar(); desenharTarefas(); atualizarConferencia(); } } }, '✕')));
@@ -268,6 +303,59 @@ async function montarAtas(conteudo) {
       el('p', { class: 'texto-suave' }, 'O que ficou combinado, quem faz e até quando. O responsável pode ser escolhido entre os participantes ou digitado.'),
       el('table', { class: 'tabela ata-tabela' }, el('thead', {}, el('tr', {}, ['O que fazer', 'Responsável', 'Prazo', 'Situação', 'Andamento', ''].map(c => el('th', {}, c)))), corpoTar),
       el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: () => { conjunto.tarefas.push({ Descricao: '', Responsavel: '', Prazo: '', Status: 'pendente', ConcluidaEm: '', Observacao: '' }); marcar(); desenharTarefas(); atualizarConferencia(); } }, '+ encaminhamento')));
+
+    /* pendências das reuniões anteriores da mesma comissão: o ciclo fecha aqui */
+    const cartaoPend = el('div', { class: 'cartao' });
+    function desenharPendencias() {
+      const aRever = pendenciasParaRever(banco, ata);
+      const revistas = pendenciasRevistasNaAta(banco, ata.ID_Ata);
+      for (const id of [...revisao.keys()]) if (!aRever.some(x => x.tarefa.ID_Tarefa === id)) revisao.delete(id);
+      cartaoPend.replaceChildren(el('h3', {}, 'Pendências das reuniões anteriores'));
+      if (!String(ata.Comissao || '').trim()) {
+        cartaoPend.append(el('p', { class: 'texto-suave' }, 'Informe a comissão (no alto) para o aplicativo trazer o que ficou em aberto das reuniões anteriores dela.'));
+        return;
+      }
+      if (!aRever.length && !revistas.length) {
+        cartaoPend.append(el('p', { class: 'texto-suave' }, `Nenhum encaminhamento em aberto das reuniões anteriores de "${ata.Comissao}".`));
+        return;
+      }
+      if (aRever.length) {
+        cartaoPend.append(el('p', { class: 'texto-suave' }, 'Para cada item, diga o que a reunião decidiu. A mudança é feita no encaminhamento da ata de origem ao salvar esta ata; o que ficar "sem revisão" continua em aberto como está.'),
+          el('table', { class: 'tabela ata-tabela' },
+            el('thead', {}, el('tr', {}, ['Encaminhamento', 'Responsável', 'Prazo', 'Nesta reunião', 'Novo prazo / motivo'].map(c => el('th', {}, c)))),
+            el('tbody', {}, aRever.map(x => {
+              const t = x.tarefa, d = revisao.get(t.ID_Tarefa) || { resultado: '', prazo: '', motivo: '' };
+              const sel = el('select', {}, [['', 'sem revisão'], ['concluída', 'concluído'], ['continua', 'continua'], ['cancelada', 'cancelado']].map(([v, r]) => el('option', { value: v }, r)));
+              sel.value = d.resultado;
+              const prazo = el('input', { type: 'date' }); prazo.value = d.prazo || '';
+              const motivo = el('input', { type: 'text', placeholder: 'motivo' }); motivo.value = d.motivo || '';
+              const extra = el('div', {});
+              const guardar = () => {
+                if (!sel.value) revisao.delete(t.ID_Tarefa);
+                else revisao.set(t.ID_Tarefa, { resultado: sel.value, prazo: prazo.value, motivo: motivo.value });
+                marcar();
+              };
+              const mostrar = () => {
+                motivo.placeholder = sel.value === 'cancelada' ? 'motivo (obrigatório)' : 'observação (opcional)';
+                extra.replaceChildren(...(sel.value === 'continua' ? [prazo, motivo] : (sel.value ? [motivo] : [])));
+              };
+              sel.addEventListener('change', () => { mostrar(); guardar(); });
+              prazo.addEventListener('input', guardar); motivo.addEventListener('input', guardar);
+              mostrar();
+              const sit = situacaoDoPrazo(t, hojeISO());
+              return el('tr', {},
+                el('td', {}, t.Descricao, el('div', { class: 'texto-suave' }, `${_ataDataBR(x.ata.Data)} · ${x.ata.Titulo}`)),
+                el('td', {}, t.Responsavel || 'a definir'),
+                el('td', {}, t.Prazo ? _ataDataBR(t.Prazo) : '—', sit === 'atrasado' ? el('span', { class: 'selo selo-alerta' }, ' atrasado') : null, _ataSeloAdiado(t)),
+                el('td', {}, sel), el('td', {}, extra));
+            }))));
+      }
+      if (revistas.length) {
+        cartaoPend.append(el('p', {}, el('b', {}, 'Já revistas nesta reunião:')),
+          el('ul', {}, revistas.map(r => el('li', {}, `${r.tarefa.Descricao} (${r.tarefa.Responsavel || 'a definir'}) — `,
+            el('b', {}, _ataResultadoDaRevisao(r)), r.motivo ? ` — ${r.motivo}` : ''))));
+      }
+    }
 
     /* conferência + ações */
     const conferencia = el('div', {});
@@ -281,8 +369,15 @@ async function montarAtas(conteudo) {
     async function salvar(mudancas) {
       if (!String(ata.Titulo || '').trim()) { msg.textContent = 'Dê um título à reunião antes de salvar.'; msg.className = 'aviso-erro-texto'; return false; }
       const novoCabecalho = { ...ata, ...(mudancas || {}) };
+      const decisoes = [...revisao.entries()].map(([ID_Tarefa, d]) => ({ ID_Tarefa, ...d }));
+      const semMotivo = decisoes.filter(d => d.resultado === 'cancelada' && !String(d.motivo || '').trim()).length;
+      if (semMotivo) { msg.textContent = `Diga o motivo de ${semMotivo} pendência(s) cancelada(s) antes de salvar.`; msg.className = 'aviso-erro-texto'; window.scrollTo(0, 0); return false; }
       try {
-        const id = await _atasGravar(b => gravarAtaNoBanco(b, { ...conjunto, ata: novoCabecalho }, app.usuario, agoraCurto()));
+        const id = await _atasGravar(b => {
+          const idAta = gravarAtaNoBanco(b, { ...conjunto, ata: novoCabecalho }, app.usuario, agoraCurto());
+          aplicarRevisaoDePendencias(b, idAta, novoCabecalho.Data || hojeISO(), decisoes);
+          return idAta;
+        });
         await recarregar();
         sujo = false;
         editor(JSON.parse(JSON.stringify(ataDoBanco(banco, id))), { salvo: true });
@@ -305,7 +400,7 @@ async function montarAtas(conteudo) {
             if (avisos.length && !confirm('Ainda há pontos a conferir:\n\n• ' + avisos.join('\n• ') + '\n\nAprovar mesmo assim?')) return;
             salvar({ Status: 'aprovada', AprovadoPor: app.usuario, AprovadoEm: agoraCurto() });
           } }, 'Salvar e aprovar'),
-        el('button', { class: 'botao-secundario', onclick: () => imprimirAta(conjunto, msg) }, 'Imprimir'),
+        el('button', { class: 'botao-secundario', onclick: () => imprimirAta(conjunto, msg, pendenciasRevistasNaAta(banco, ata.ID_Ata)) }, 'Imprimir'),
         ata.ID_Ata ? el('button', { class: 'botao-secundario', onclick: async () => {
           if (!confirm(`Excluir a ata "${ata.Titulo}" e os encaminhamentos dela? Isso não pode ser desfeito.`)) return;
           try { await _atasGravar(b => excluirAtaDoBanco(b, ata.ID_Ata)); } catch (e) { msg.textContent = 'Não foi possível excluir: ' + e.message; return; }
@@ -325,11 +420,11 @@ async function montarAtas(conteudo) {
         } }, 'Usar a do arquivo')));
     }
 
-    area.append(topo, cabecalho, cartaoPart, cartaoSecoes, cartaoTar,
+    area.append(topo, cabecalho, cartaoPart, cartaoPend, cartaoSecoes, cartaoTar,
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-primario', onclick: () => salvar() }, 'Salvar'),
         el('button', { class: 'botao-secundario', onclick: voltar }, '← Voltar às atas')));
-    desenharParticipantes(); desenharSecoes(); desenharTarefas(); atualizarConferencia();
+    desenharParticipantes(); desenharPendencias(); desenharSecoes(); desenharTarefas(); atualizarConferencia();
     window.scrollTo(0, 0);
   }
 
@@ -338,7 +433,7 @@ async function montarAtas(conteudo) {
 
 /* Impressão da ata para assinatura: cabeçalho, presentes, resumo, assuntos com as decisões,
    encaminhamentos e as linhas de assinatura dos presentes. */
-function imprimirAta(conjunto, msg) {
+function imprimirAta(conjunto, msg, revistas) {
   const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const linhas = t => String(t || '').split('\n').map(l => l.trim()).filter(Boolean);
   const a = conjunto.ata;
@@ -363,6 +458,9 @@ function imprimirAta(conjunto, msg) {
     + (ausentes.length ? `<p><b>Ausentes:</b> ${ausentes.map(pessoa).join('; ')}.</p>` : '')
     + (linhas(a.Pauta).length ? '<h2>Pauta</h2><ul>' + linhas(a.Pauta).map(l => `<li>${esc(l)}</li>`).join('') + '</ul>' : '')
     + (linhas(a.Resumo).length ? '<h2>Resumo</h2><ul>' + linhas(a.Resumo).map(l => `<li>${esc(l)}</li>`).join('') + '</ul>' : '')
+    + ((revistas || []).length ? '<h2>Pendências das reuniões anteriores</h2><table><thead><tr><th>Encaminhamento</th><th>Responsável</th><th>Reunião de origem</th><th>Situação</th></tr></thead><tbody>'
+      + revistas.map(r => `<tr><td>${esc(r.tarefa.Descricao)}</td><td>${esc(r.tarefa.Responsavel || 'a definir')}</td><td>${esc(r.ata ? r.ata.Data : '')}</td><td>${esc(_ataResultadoDaRevisao(r))}${r.motivo ? ' — ' + esc(r.motivo) : ''}</td></tr>`).join('')
+      + '</tbody></table>' : '')
     + (conjunto.secoes.length ? '<h2>Assuntos tratados</h2>' + conjunto.secoes.map((s, i) =>
       `<h3>${i + 1}. ${esc(s.Titulo)}</h3>` + linhas(s.Texto).map(l => `<p>${esc(l)}</p>`).join('')
       + (linhas(s.Decisoes).length ? '<p><b>Decisões:</b></p><ul>' + linhas(s.Decisoes).map(l => `<li>${esc(l)}</li>`).join('') + '</ul>' : '')).join('') : '')

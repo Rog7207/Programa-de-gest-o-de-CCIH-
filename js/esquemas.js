@@ -43,7 +43,9 @@ const ESQUEMAS = {
         'Status', 'AprovadoPor', 'AprovadoEm', 'Origem', 'ImportadoPor', 'ImportadoEm', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm'],
       participantes: ['ID_Ata', 'Ordem', 'Nome', 'Funcao', 'Lotacao', 'Presente'],
       secoes: ['ID_Ata', 'Ordem', 'Titulo', 'Texto', 'Decisoes'],
-      tarefas: ['ID_Tarefa', 'ID_Ata', 'Ordem', 'Descricao', 'Responsavel', 'Prazo', 'Status', 'ConcluidaEm', 'Observacao']
+      tarefas: ['ID_Tarefa', 'ID_Ata', 'Ordem', 'Descricao', 'Responsavel', 'Prazo', 'Status', 'ConcluidaEm', 'Observacao',
+        /* rastro do prazo e das revisões nas reuniões seguintes (pendências, 15/12/2026) */
+        'PrazoOriginal', 'Adiamentos', 'Revisoes']
     }
   },
   sepse: {

@@ -396,3 +396,6 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .ata-tabela td { vertical-align: top; }
 .ata-rotulo { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: #3a4a5c; margin-top: 6px; }
 .ata-tabela textarea { min-width: 230px; }
+.ata-cobrar { margin-top: 12px; border-top: 1px solid #e1e6ec; padding-top: 8px; }
+.pn-faixa-atas { display: inline-flex; margin: 8px 0 0; text-decoration: none; color: inherit; }
+.pn-faixa-atas:hover { text-decoration: underline; }

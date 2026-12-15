@@ -33,6 +33,24 @@ node exportar_esquemas.js                                   # esquemas do app �
 - `tailscale serve` (HTTPS com nome) precisa ser ativado uma vez no painel da conta Tailscale;
   **nunca** usar `tailscale funnel` (abre para a internet).
 
+## Senha curta por pessoa (15/12/2026)
+
+A senha longa (`dados/senha.txt`, usuário `ccih`) abre a porta do servidor e é a mesma para todos.
+O **nome** pedido em "Quem está usando?" passa a valer só com a **senha curta da pessoa**:
+
+- primeiro acesso de um nome: a própria pessoa cria a senha (mínimo 4 caracteres);
+- 5 erros seguidos bloqueiam aquele nome por 15 minutos;
+- fica em `dados/usuarios.sqlite` (fora do `ccih.sqlite`, que é refeito a cada importação), só como
+  PBKDF2-SHA256 com sal;
+- a sessão é um cookie de 12 h guardado na memória do servidor (reiniciar pede a senha de novo);
+  toda rota `/api/` exige sessão, menos `/api/usuarios/` e `/api/saude`;
+- "Esqueci a senha" apaga a senha curta daquele nome, exigindo a senha longa do servidor;
+- "trocar" (rodapé do menu) encerra a sessão.
+
+É o primeiro passo do controle de acesso por pessoa (perfis por profissão: a construir). Vale só no
+modo servidor; no aplicativo de sempre (pasta de dados) nada muda — lá quem tem a pasta tem os
+arquivos, e uma senha na tela não protegeria nada.
+
 ## O aplicativo pelo servidor (02/12/2026)
 
 Abrir `http://100.96.74.1:8090/` (usuário `ccih` + senha) num computador da rede Tailscale: o

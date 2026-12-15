@@ -619,3 +619,11 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   conta. Reunião avulsa (comissão sem outra ata) não tem "reunião seguinte": valem Painel e cobrança.
 - **A fazer**: fotos das seções; detecção de tarefa repetida; unificar grafias do mesmo responsável
   entre atas ("Ana" × "Ana Souza Lima" aparecem como pessoas diferentes na cobrança).
+
+## Servidor: senha curta por pessoa (15/12/2026, ramo de teste)
+
+Ideia dele: "Quem está usando?" pede uma senha curta guardada no banco, que servirá depois ao
+controle de acesso. Feito no modo servidor (detalhes em `servidor/LEIA-ME.md`): a senha longa abre
+o servidor (igual para todos), a curta identifica a pessoa; conferida pelo servidor (sessão em
+cookie, toda a API exige), 5 erros bloqueiam 15 min, redefinição exige a senha longa. No modo de
+pasta de dados não se aplica. Próximo passo: perfis de acesso por profissão (adiado em 10/12).

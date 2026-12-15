@@ -66,9 +66,16 @@ function registrarUsuarioRecente(nome) {
 function mostrarIdentificacao(continuar) {
   const raiz = document.getElementById('app');
   const campo = el('input', { type: 'text', placeholder: 'seu nome' });
-  const entrar = nome => {
+  const entrar = async nome => {
     nome = String(nome || '').trim();
     if (!nome) { campo.classList.add('campo-erro'); campo.focus(); return; }
+    /* Modo servidor (15/12/2026): o nome só vale com a senha curta da pessoa, conferida pelo
+       servidor (dados-servidor.js). No modo de sempre (pasta de dados) a função não existe. */
+    if (typeof autenticarUsuarioServidor === 'function') {
+      const confirmado = await autenticarUsuarioServidor(nome);
+      if (!confirmado) return;
+      if (typeof confirmado === 'string') nome = confirmado;
+    }
     app.usuario = nome;
     localStorage.setItem('ccih.usuario', nome);
     registrarUsuarioRecente(nome);
@@ -300,7 +307,7 @@ function montarCasca(avisosEsquema) {
       title: aba.ativa ? 'Botão direito: abrir em nova aba' : 'Disponível nas próximas fases',
       onclick: e => { e.preventDefault(); if (aba.ativa) navegar(aba.id); }
     }, aba.rotulo)),
-    el('button', { class: 'menu-item menu-rodape', title: 'Trocar usuário', onclick: () => location.reload() },
+    el('button', { class: 'menu-item menu-rodape', title: 'Trocar usuário', onclick: async () => { if (typeof sairDoServidor === 'function') await sairDoServidor(); location.reload(); } },
       app.usuario + ' · trocar'));
   const conteudo = el('main', { id: 'conteudo', class: 'conteudo' });
   const voltar = el('button', {
@@ -731,8 +738,15 @@ async function montarConfiguracoes(conteudo) {
   conteudo.append(el('div', { class: 'cartao' },
     el('h2', {}, 'Usuário'),
     el('div', { class: 'linha-campos' }, campoNome,
-      el('button', { class: 'botao-secundario', onclick: () => {
-        app.usuario = campoNome.value.trim();
+      el('button', { class: 'botao-secundario', onclick: async () => {
+        const novo = campoNome.value.trim();
+        if (!novo) return;
+        /* modo servidor: trocar de nome é entrar como outra pessoa — pede a senha dela */
+        let confirmado = true;
+        if (typeof autenticarUsuarioServidor === 'function' && novo !== app.usuario) confirmado = await autenticarUsuarioServidor(novo);
+        if (!confirmado) { campoNome.value = app.usuario; return; }
+        app.usuario = typeof confirmado === 'string' ? confirmado : novo;
+        campoNome.value = app.usuario;
         localStorage.setItem('ccih.usuario', app.usuario);
         document.querySelector('.menu-rodape').textContent = app.usuario;
       } }, 'Salvar'))));

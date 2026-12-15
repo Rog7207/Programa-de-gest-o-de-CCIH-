@@ -57,9 +57,70 @@ SENHA = ARQ_SENHA.read_text(encoding="utf-8").strip()
 SEM_SENHA = os.environ.get("CCIH_SEM_SENHA") == "1"
 
 
+# ---- Senha curta por pessoa (15/12/2026) ----
+# A senha longa (acima) abre a porta do servidor e é a mesma para todos; o NOME que o aplicativo
+# pede em "Quem está usando?" passa a valer só com a senha curta daquela pessoa. É o primeiro
+# passo do controle de acesso por pessoa. Regras:
+# - no primeiro acesso de um nome, a própria pessoa cria a senha (mínimo 4 caracteres);
+# - 5 erros seguidos bloqueiam aquele nome por 15 minutos (senha curta não aguenta tentativa livre);
+# - a senha fica em dados/usuarios.sqlite (fora do ccih.sqlite, que é refeito a cada importação),
+#   só como PBKDF2-SHA256 com sal — nunca o texto;
+# - a sessão é um cookie (12 h) guardado na memória do servidor: reiniciar o servidor pede a senha
+#   de novo; toda rota /api/ exige sessão (menos /api/usuarios/ e /api/saude);
+# - esqueceu: /api/usuarios/redefinir apaga a senha curta de um nome, exigindo a senha LONGA.
+import hashlib
+import unicodedata
+
+ARQ_USUARIOS = AQUI / "dados" / "usuarios.sqlite"
+SESSOES: dict[str, tuple[str, float]] = {}      # token → (nome, validade)
+SESSAO_HORAS, MAX_ERROS, BLOQUEIO_MIN, PBKDF2_VOLTAS = 12, 5, 15, 200_000
+
+
+def _con_usuarios() -> sqlite3.Connection:
+    ARQ_USUARIOS.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(ARQ_USUARIOS)
+    con.execute("CREATE TABLE IF NOT EXISTS usuarios (chave TEXT PRIMARY KEY, nome TEXT, sal TEXT, hash TEXT, "
+                "criado TEXT, erros INTEGER DEFAULT 0, bloqueado_ate REAL DEFAULT 0)")
+    return con
+
+
+def chave_usuario(nome: str) -> str:
+    """Mesmo nome com outra caixa, acento ou espaços é a mesma pessoa."""
+    t = unicodedata.normalize("NFD", str(nome or "")).encode("ascii", "ignore").decode()
+    return " ".join(t.lower().split())
+
+
+def _hash_senha(senha: str, sal: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(sal), PBKDF2_VOLTAS).hex()
+
+
+def usuario_da_sessao(request: Request) -> str | None:
+    s = SESSOES.get(request.cookies.get("ccih_sessao", ""))
+    if not s:
+        return None
+    if s[1] < time.time():
+        SESSOES.pop(request.cookies.get("ccih_sessao", ""), None)
+        return None
+    return s[0]
+
+
+def _abrir_sessao(nome: str) -> Response:
+    token = secrets.token_urlsafe(32)
+    SESSOES[token] = (nome, time.time() + SESSAO_HORAS * 3600)
+    r = Response(content=json.dumps({"nome": nome}), media_type="application/json")
+    r.set_cookie("ccih_sessao", token, max_age=SESSAO_HORAS * 3600, httponly=True, samesite="strict")
+    return r
+
+
+ROTAS_SEM_LOGIN = ("/api/usuarios/", "/api/saude")
+
+
 @app.middleware("http")
 async def exigir_senha(request: Request, call_next):
     if SEM_SENHA and request.client and request.client.host == "127.0.0.1":
+        if request.url.path.startswith("/api/") and not request.url.path.startswith(ROTAS_SEM_LOGIN) \
+                and not usuario_da_sessao(request):
+            return PlainTextResponse("Identifique-se com a sua senha.", status_code=401, headers={"X-CCIH-Login": "1"})
         return await call_next(request)
     cab = request.headers.get("authorization", "")
     ok = False
@@ -72,7 +133,96 @@ async def exigir_senha(request: Request, call_next):
     if not ok:
         return PlainTextResponse("Acesso restrito — informe usuário e senha.", status_code=401,
                                  headers={"WWW-Authenticate": 'Basic realm="CCIH servidor de teste", charset="UTF-8"'})
+    if request.url.path.startswith("/api/") and not request.url.path.startswith(ROTAS_SEM_LOGIN) \
+            and not usuario_da_sessao(request):
+        return PlainTextResponse("Identifique-se com a sua senha.", status_code=401, headers={"X-CCIH-Login": "1"})
     return await call_next(request)
+
+
+@app.get("/api/usuarios/eu")
+def usuario_eu(request: Request):
+    return {"nome": usuario_da_sessao(request)}
+
+
+@app.get("/api/usuarios/equipe")
+def usuario_equipe():
+    """Só os nomes da equipe cadastrada, para os botões de "Quem está usando?" (antes da senha)."""
+    try:
+        con = conexao()
+        return {"nomes": sorted({str(r[0]).strip() for r in con.execute(
+            'SELECT "Nome" FROM "config__profissionais" WHERE _arquivo = \'\'') if str(r[0] or "").strip()})}
+    except Exception:
+        return {"nomes": []}
+
+
+@app.get("/api/usuarios/situacao")
+def usuario_situacao(nome: str):
+    con = _con_usuarios()
+    l = con.execute("SELECT bloqueado_ate FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
+    return {"existe": bool(l), "bloqueadoPorMin": max(0, round((l[0] - time.time()) / 60 + 0.5)) if l and l[0] > time.time() else 0}
+
+
+@app.post("/api/usuarios/criar")
+def usuario_criar(corpo: dict = Body(...)):
+    nome, senha = " ".join(str(corpo.get("nome") or "").split()), str(corpo.get("senha") or "")
+    chave = chave_usuario(nome)
+    if not chave:
+        raise HTTPException(400, "Informe o nome.")
+    if len(senha) < 4:
+        raise HTTPException(400, "A senha precisa ter pelo menos 4 caracteres.")
+    con = _con_usuarios()
+    with con:
+        if con.execute("SELECT 1 FROM usuarios WHERE chave = ?", (chave,)).fetchone():
+            raise HTTPException(409, "Esse nome já tem senha.")
+        sal = secrets.token_hex(16)
+        con.execute("INSERT INTO usuarios (chave, nome, sal, hash, criado) VALUES (?, ?, ?, ?, ?)",
+                    (chave, nome, sal, _hash_senha(senha, sal), time.strftime("%Y-%m-%d %H:%M")))
+    return _abrir_sessao(nome)
+
+
+@app.post("/api/usuarios/entrar")
+def usuario_entrar(corpo: dict = Body(...)):
+    nome, senha = " ".join(str(corpo.get("nome") or "").split()), str(corpo.get("senha") or "")
+    chave = chave_usuario(nome)
+    con = _con_usuarios()
+    with con:
+        l = con.execute("SELECT nome, sal, hash, erros, bloqueado_ate FROM usuarios WHERE chave = ?", (chave,)).fetchone()
+        if not l:
+            raise HTTPException(404, "Esse nome ainda não tem senha.")
+        if l[4] > time.time():
+            raise HTTPException(429, f"Muitas tentativas erradas. Tente de novo em {round((l[4] - time.time()) / 60 + 0.5)} min.")
+        if not secrets.compare_digest(_hash_senha(senha, l[1]), l[2]):
+            erros = l[3] + 1
+            if erros >= MAX_ERROS:
+                con.execute("UPDATE usuarios SET erros = 0, bloqueado_ate = ? WHERE chave = ?", (time.time() + BLOQUEIO_MIN * 60, chave))
+                con.commit()
+                raise HTTPException(429, f"Senha errada {MAX_ERROS} vezes: esse nome fica bloqueado por {BLOQUEIO_MIN} minutos.")
+            con.execute("UPDATE usuarios SET erros = ? WHERE chave = ?", (erros, chave))
+            con.commit()
+            raise HTTPException(403, f"Senha errada ({MAX_ERROS - erros} tentativa(s) antes do bloqueio).")
+        con.execute("UPDATE usuarios SET erros = 0, bloqueado_ate = 0 WHERE chave = ?", (chave,))
+    return _abrir_sessao(l[0])
+
+
+@app.post("/api/usuarios/redefinir")
+def usuario_redefinir(corpo: dict = Body(...)):
+    """Esqueceu a senha curta: quem sabe a senha LONGA do servidor apaga a senha daquele nome,
+    e a pessoa cria outra no próximo acesso."""
+    if not secrets.compare_digest(str(corpo.get("senhaServidor") or ""), SENHA):
+        time.sleep(1)
+        raise HTTPException(403, "A senha do servidor não confere.")
+    con = _con_usuarios()
+    with con:
+        n = con.execute("DELETE FROM usuarios WHERE chave = ?", (chave_usuario(corpo.get("nome")),)).rowcount
+    return {"apagado": bool(n)}
+
+
+@app.post("/api/usuarios/sair")
+def usuario_sair(request: Request):
+    SESSOES.pop(request.cookies.get("ccih_sessao", ""), None)
+    r = Response(content="{}", media_type="application/json")
+    r.delete_cookie("ccih_sessao")
+    return r
 
 
 def conexao() -> sqlite3.Connection:

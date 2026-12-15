@@ -11,6 +11,95 @@
 (function () {
   if (typeof window === 'undefined' || !window.CCIH_SERVIDOR) return;
 
+  /* ---- Senha curta por pessoa (15/12/2026) ----
+     O nome de "Quem está usando?" só vale com a senha daquela pessoa, conferida pelo SERVIDOR
+     (a sessão é um cookie; toda rota /api/ a exige). Aqui ficam: a conferência da sessão ao abrir
+     a página, o aviso quando ela vence e a caixa que pede (ou cria) a senha. */
+  /* Ao abrir: se o servidor não reconhece a sessão do nome guardado neste navegador, o nome é
+     esquecido ANTES de o app ler — a tela "Quem está usando?" aparece e pede a senha. */
+  let sessaoAberta = false;
+  try {
+    const x = new XMLHttpRequest();
+    x.open('GET', '/api/usuarios/eu', false); x.send();
+    const eu = (JSON.parse(x.responseText || '{}').nome || '');
+    if (!eu) localStorage.removeItem('ccih.usuario'); else localStorage.setItem('ccih.usuario', eu);
+    sessaoAberta = !!eu;
+  } catch (e) { /* sem resposta: as chamadas seguintes avisam */ }
+
+  /* Sessão vencida no meio do uso (12 h, ou servidor reiniciado): volta à identificação. */
+  const fetchOriginal = window.fetch.bind(window);
+  let recarregando = false;
+  window.fetch = async (...args) => {
+    const r = await fetchOriginal(...args);
+    /* só quando HAVIA sessão: antes de entrar, as leituras recusadas simplesmente falham */
+    if (r.status === 401 && r.headers.get('X-CCIH-Login') && sessaoAberta && !recarregando) {
+      recarregando = true;
+      localStorage.removeItem('ccih.usuario');
+      alert('Sua sessão terminou. Identifique-se de novo.');
+      location.reload();
+    }
+    return r;
+  };
+
+  const postar = async (rota, corpo) => {
+    const r = await fetchOriginal('/api/usuarios/' + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    let dados = {}; try { dados = await r.json(); } catch (e) { /* sem corpo */ }
+    return { ok: r.ok, status: r.status, dados, erro: dados.detail || '' };
+  };
+
+  /* "Trocar usuário": encerra a sessão no servidor, para o próximo nome ter de dar a senha. */
+  window.sairDoServidor = async () => { sessaoAberta = false; try { await postar('sair', {}); } catch (e) { /* recarrega do mesmo jeito */ } localStorage.removeItem('ccih.usuario'); };
+
+  /* Pede a senha curta de `nome` (ou cria, no primeiro acesso). Resolve com o nome cadastrado
+     quando o servidor abriu a sessão; false se a pessoa desistiu. */
+  window.autenticarUsuarioServidor = async function (nome) {
+    let existe = false;
+    try { existe = !!(await (await fetchOriginal('/api/usuarios/situacao?nome=' + encodeURIComponent(nome))).json()).existe; } catch (e) { /* trata como novo */ }
+    return new Promise(resolver => {
+      const fundo = document.createElement('div');
+      fundo.style.cssText = 'position:fixed;inset:0;background:rgba(15,30,50,.55);display:flex;align-items:center;justify-content:center;z-index:9999';
+      const caixa = document.createElement('form');
+      caixa.className = 'cartao';
+      caixa.style.cssText = 'width:min(380px,92vw);margin:0';
+      const campo = (dica) => { const c = document.createElement('input'); c.type = 'password'; c.placeholder = dica; c.autocomplete = 'off'; c.style.cssText = 'width:100%;box-sizing:border-box;margin-top:8px;font:inherit;padding:8px 10px;border:1px solid #c9d2dc;border-radius:6px'; return c; };
+      const titulo = document.createElement('h2'); titulo.style.marginTop = '0';
+      const texto = document.createElement('p'); texto.className = 'texto-suave';
+      const erro = document.createElement('p'); erro.className = 'aviso-erro-texto';
+      const s1 = campo(existe ? 'sua senha' : 'crie uma senha (mínimo 4 caracteres)');
+      const s2 = campo('repita a senha');
+      const botoes = document.createElement('div'); botoes.className = 'linha-botoes';
+      const botao = (rotulo, classe, tipo) => { const b = document.createElement('button'); b.type = tipo || 'button'; b.className = classe; b.textContent = rotulo; return b; };
+      const ok = botao(existe ? 'Entrar' : 'Criar senha e entrar', 'botao-primario', 'submit');
+      const cancelar = botao('Cancelar', 'botao-secundario');
+      const esqueci = botao('Esqueci a senha', 'botao-link');
+      titulo.textContent = existe ? nome : `Primeiro acesso de ${nome}`;
+      texto.textContent = existe ? 'Digite a sua senha.'
+        : 'Crie a sua senha curta. Ela é só sua: a partir de agora ninguém entra com o seu nome sem ela.';
+      botoes.append(ok, cancelar);
+      caixa.append(titulo, texto, s1, ...(existe ? [] : [s2]), erro, botoes, ...(existe ? [esqueci] : []));
+      fundo.append(caixa); document.body.append(fundo); s1.focus();
+      const fechar = v => { fundo.remove(); resolver(v); };
+      cancelar.onclick = () => fechar(false);
+      esqueci.onclick = async () => {
+        const longa = prompt(`Para apagar a senha de ${nome}, digite a senha LONGA do servidor (a do arquivo senha.txt).\nDepois ${nome} cria uma senha nova.`);
+        if (!longa) return;
+        const r = await postar('redefinir', { nome, senhaServidor: longa });
+        if (!r.ok) { erro.textContent = r.erro || 'Não foi possível redefinir.'; return; }
+        fundo.remove(); resolver(await window.autenticarUsuarioServidor(nome));
+      };
+      caixa.onsubmit = async ev => {
+        ev.preventDefault(); erro.textContent = '';
+        if (!existe && s1.value !== s2.value) { erro.textContent = 'As duas senhas não conferem.'; return; }
+        ok.disabled = true;
+        const r = await postar(existe ? 'entrar' : 'criar', { nome, senha: s1.value });
+        ok.disabled = false;
+        /* devolve o nome como está cadastrado ("Ana Lima", mesmo digitando "ana lima") */
+        if (r.ok) { sessaoAberta = true; return fechar(r.dados.nome || true); }
+        erro.textContent = r.erro || `Falhou (${r.status}).`; s1.value = ''; s2.value = ''; s1.focus();
+      };
+    });
+  };
+
   const json = async (r) => { if (!r.ok) throw new Error(`servidor: ${r.status} ${(await r.text()).slice(0, 200)}`); return r.json(); };
   const enc = caminho => caminho.split('/').filter(Boolean).map(encodeURIComponent).join('/');
   const juntar = (a, b) => [a, b].filter(Boolean).join('/');
@@ -137,6 +226,11 @@
     return dados;
   }
   window.lerBanco = async function (nomeEsquema, opcoes) {
+    /* antes de entrar, a tela "Quem está usando?" só precisa dos nomes da equipe para os botões */
+    if (!sessaoAberta && nomeEsquema === 'config') {
+      const r = await fetchOriginal('/api/usuarios/equipe');
+      return { profissionais: ((await r.json()).nomes || []).map(Nome => ({ Nome })) };
+    }
     const com = opcoes && opcoes.comArquivo && ESQUEMAS[nomeEsquema].arquivoMorto ? 1 : 0;
     lendoAgora++; ultimaLeitura = performance.now();
     try { return structuredClone(await buscar(nomeEsquema, com)); }

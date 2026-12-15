@@ -76,7 +76,16 @@ def main():
     print(f"cópia em {copia.name} ({time.time() - t0:.1f} s)")
 
     db = DADOS / "ccih.sqlite"
-    for sufixo in ("", "-wal", "-shm"):
+    # 15/12/2026: o banco anterior NÃO é apagado — o que foi gravado pelo servidor (avaliações,
+    # atas, edições) só existe nele. Fica guardado como ccih-antes-<carimbo>.sqlite.
+    if db.exists():
+        con_velho = sqlite3.connect(db)
+        con_velho.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con_velho.close()
+        guardado = DADOS / f"ccih-antes-{carimbo}.sqlite"
+        db.replace(guardado)
+        print(f"banco anterior guardado em {guardado.name}")
+    for sufixo in ("-wal", "-shm"):
         Path(str(db) + sufixo).unlink(missing_ok=True)
     con = sqlite3.connect(db)
     con.execute("PRAGMA journal_mode=WAL")
@@ -84,10 +93,10 @@ def main():
     resumo = []
     for banco, e in esquemas.items():
         arq = copia / e["arquivo"]
-        if not arq.exists():
-            continue
         t1 = time.time()
-        abas = ler_planilha(arq)
+        # arquivo que ainda não existe na pasta (ex.: atas.xlsx): as tabelas nascem vazias, senão
+        # o servidor responde erro ao abrir a aba
+        abas = ler_planilha(arq) if arq.exists() else {}
         lotes = []
         if e.get("arquivoMorto"):
             base = e["arquivo"].removesuffix(".xlsx")

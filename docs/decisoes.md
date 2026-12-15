@@ -592,3 +592,22 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   cursos de 10 dias ou mais; vazio = não avisar). O alerta some ao ser avaliado e volta sozinho na data
   (coluna AvisarDeNovoEm da avaliação; vale a avaliação mais recente).
 - **Sepse, casos antigos (13/12/2026)**: a regra do "já em uso" vale também para a planilha dos enfermeiros — "Mantido o mesmo antibiótico" marcado NÃO conta como antibiótico na 1ª hora (regraAtbJaEmUso, aplicada na leitura dos indicadores, sem reescrever o banco).
+
+## Atas de reunião (15/12/2026)
+
+- **Fonte**: o miniaplicativo de atas (fora deste repositório) devolve cada reunião num JSON
+  `"schema": "ata/v1"`: título, local, início/fim, pauta, participantes, resumo, seções (texto +
+  decisões) e `tarefas` (descrição, responsável só por nome, prazo, estado). Não traz comissão.
+- **Decisão**: a primeira coisa é a **edição** — a ata vem de transcrição e sai sem detalhe (quem faz
+  o quê, nomes trocados, tarefa repetida). Toda ata entra como **rascunho**, é corrigida na aba Atas
+  e só então aprovada (fica o nome de quem aprovou). Aprovada, continua editável (andamento dos
+  encaminhamentos); cada gravação registra quem editou.
+- **Banco**: `atas.xlsx` — abas `atas`, `participantes`, `secoes`, `tarefas` (regras em `js/atas.js`,
+  tela em `js/ui-atas.js`). Reimportar a mesma reunião (campo `id` do JSON → `IdOrigem`) não duplica.
+- **Privacidade**: do JSON entra só a ata; transcrição, áudio e fotos não são guardados. A ata pode
+  descrever caso de paciente ou de colaborador: fica só na pasta de dados, não entra em arquivo que
+  sai do aplicativo.
+- **Conferência automática**: sem data, sem comissão, encaminhamento em aberto sem responsável, com
+  responsável fora da lista de participantes ou sem prazo. Não confere o conteúdo do texto.
+- **A fazer**: encaminhamentos atrasados no Painel; pauta sugerida da reunião seguinte (pendências da
+  anterior da mesma comissão); fotos das seções; detecção de tarefa repetida.

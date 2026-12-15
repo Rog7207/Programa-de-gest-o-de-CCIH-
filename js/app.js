@@ -21,6 +21,7 @@ const ABAS = [
   { id: 'surtos', rotulo: 'Surtos', ativa: true },
   { id: 'relatorios', rotulo: 'Relatórios', ativa: true },
   { id: 'reuniao', rotulo: 'Reunião CCIH', ativa: true },
+  { id: 'atas', rotulo: 'Atas', ativa: true },
   { id: 'perfil', rotulo: 'Perfil micro', ativa: true },
   { id: 'eventos', rotulo: 'Eventos', ativa: true },
   { id: 'importar', rotulo: 'Importar', ativa: true },
@@ -393,6 +394,7 @@ function renderizarAba(abaId) {
   else if (abaId === 'iras') aoTerminar(montarInfeccoes(conteudo));
   else if (abaId === 'notificaveis') aoTerminar(montarNotificaveis(conteudo));
   else if (abaId === 'reuniao') aoTerminar(montarReuniao(conteudo));
+  else if (abaId === 'atas') aoTerminar(montarAtas(conteudo));
   else if (abaId === 'relatorios') aoTerminar(montarAbaRelatorios(conteudo));
   else if (abaId === 'perfil') aoTerminar(montarPerfilMicro(conteudo));
   else if (abaId === 'decisao') aoTerminar(montarDecisaoATB(conteudo));

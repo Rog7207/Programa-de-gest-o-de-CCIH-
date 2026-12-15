@@ -33,6 +33,19 @@ const ESQUEMAS = {
       pacientes_surto: ['ID_Surto', 'Prontuario', 'ID_Cultura', 'DataColeta', 'Observacao']
     }
   },
+  /* Atas de reunião (15/12/2026): vêm do miniaplicativo de atas (JSON "ata/v1") e são conferidas e
+     editadas na aba Atas. Da reunião fica só a ata — transcrição, áudio e fotos não entram no banco.
+     Os encaminhamentos (tarefas) são linhas próprias, para acompanhar responsável, prazo e estado. */
+  atas: {
+    arquivo: 'atas.xlsx',
+    abas: {
+      atas: ['ID_Ata', 'IdOrigem', 'Titulo', 'Comissao', 'Local', 'Data', 'HoraInicio', 'HoraFim', 'Pauta', 'Resumo',
+        'Status', 'AprovadoPor', 'AprovadoEm', 'Origem', 'ImportadoPor', 'ImportadoEm', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm'],
+      participantes: ['ID_Ata', 'Ordem', 'Nome', 'Funcao', 'Lotacao', 'Presente'],
+      secoes: ['ID_Ata', 'Ordem', 'Titulo', 'Texto', 'Decisoes'],
+      tarefas: ['ID_Tarefa', 'ID_Ata', 'Ordem', 'Descricao', 'Responsavel', 'Prazo', 'Status', 'ConcluidaEm', 'Observacao']
+    }
+  },
   sepse: {
     arquivo: 'sepse.xlsx',
     abas: {

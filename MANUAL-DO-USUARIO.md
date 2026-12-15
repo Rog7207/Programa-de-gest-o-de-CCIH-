@@ -819,6 +819,17 @@ atropelam: cada gravação trava o arquivo, relê e só então grava.
   emergência e ambulatórios ficam fora da detecção.
 - **Higiene de mãos** — adesão por momento da OMS, setor e categoria profissional.
 - **Eventos** — séries temporais de qualquer fonte do banco.
+- **Atas** — atas de reunião vindas do miniaplicativo de atas. **Importar ata (.json)** abre a ata
+  para conferir antes de gravar: ela vem de transcrição e entra como **rascunho**. Na tela da ata
+  tudo é editável — título, comissão, data, pauta, resumo, participantes, cada assunto com o que foi
+  discutido e as decisões, e os **encaminhamentos** (o que fazer, responsável, prazo, situação e
+  andamento). O aplicativo aponta em vermelho o encaminhamento **sem responsável** ("a definir") e o
+  que tem responsável **fora da lista de participantes** (nome trocado na transcrição), e lista no
+  alto o que falta conferir. **Salvar e aprovar** registra quem aprovou; **Imprimir** gera a ata
+  com as linhas de assinatura dos presentes. A lista mostra os **encaminhamentos em aberto** de todas
+  as atas (atrasados primeiro, com o botão "Concluir"), filtro por comissão e busca no texto.
+  Importar de novo a mesma reunião não duplica: abre a ata guardada, com as correções já feitas.
+  Do arquivo entra só a ata — transcrição, áudio e fotos não são guardados.
 - **Configurações** — usuário, equipe e funções, grupos de setores, rotina da instituição,
   vocabulários e distribuição dos miniapps (detalhado na seção 2).
 

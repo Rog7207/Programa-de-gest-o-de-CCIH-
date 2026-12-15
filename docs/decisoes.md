@@ -643,3 +643,12 @@ Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três
 - o 2655 passa a ser o censo a importar no lugar do 50023 (mesma ordem: censo primeiro).
 
 Nada foi alterado no importador ainda: falta o arquivo de exemplo.
+
+## Pasta de dados inalcançável não é "pasta nova" (15/12/2026)
+
+Num computador da rede, o aplicativo ofereceu "criar um banco novo e vazio" na pasta de dados
+verdadeira. Causa: qualquer falha ao procurar um arquivo (rede, permissão, pasta movida) era lida
+como "o arquivo não existe" — e o passo seguinte criaria um arquivo vazio no lugar. Agora só a
+resposta "não encontrado" vale como ausência; a pasta é listada antes de ser considerada vazia, e
+há segunda conferência pela listagem antes de criar qualquer arquivo. Falha de leitura vira aviso
+("nada foi criado nem alterado") com o que fazer.

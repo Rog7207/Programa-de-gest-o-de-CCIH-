@@ -86,10 +86,20 @@ const pasta = {
   /* Pasta sem nenhum arquivo do banco = banco novo. Vale confirmar antes de criar tudo:
      é o sintoma de ter escolhido a pasta errada no seletor. */
   async ehPastaNova() {
-    for (const nome of Object.keys(ESQUEMAS)) {
-      if (await this.existe(ESQUEMAS[nome].arquivo)) return false;
-    }
-    return true;
+    /* Listar primeiro: pasta que não se deixa listar (rede caiu, pasta movida) NÃO é pasta nova. */
+    const nomes = await this.nomesDosArquivos();
+    return !Object.keys(ESQUEMAS).some(nome => nomes.has(ESQUEMAS[nome].arquivo.toLowerCase()));
+  },
+
+  /* Nomes (em minúsculas) do que há na pasta de dados. Falha de leitura vira erro com a ação
+     certa — nunca "pasta vazia" (15/12/2026: num computador da rede a pasta ficou inalcançável e
+     o aplicativo ofereceu criar um banco novo por cima). */
+  async nomesDosArquivos() {
+    const nomes = new Set();
+    try {
+      for await (const [nome] of this.handle.entries()) nomes.add(String(nome).toLowerCase());
+    } catch (e) { throw erroDePastaInacessivel(this.handle, e); }
+    return nomes;
   },
 
   /* Quantas linhas há nos arquivos principais — mostrado ao conectar para que uma pasta
@@ -123,9 +133,14 @@ const pasta = {
     });
   },
 
+  /* "Não existe" é só a resposta NotFoundError. Qualquer outra falha (rede, permissão, arquivo
+     preso) é erro: tratá-la como ausência fazia o aplicativo CRIAR um arquivo vazio no lugar. */
   async existe(nome) {
     try { await this.handle.getFileHandle(nome); return true; }
-    catch (e) { return false; }
+    catch (e) {
+      if (e && (e.name === 'NotFoundError' || e.name === 'TypeMismatchError')) return false;
+      throw erroDePastaInacessivel(this.handle, e);
+    }
   },
 
   /* createWritable grava em arquivo de trabalho (<nome>.crswap) e só substitui o original no
@@ -551,6 +566,15 @@ async function _lembrarEstrutura(nomeEsquema) {
   } catch (e) { /* sem IndexedDB: só não lembra */ }
 }
 
+function erroDePastaInacessivel(handle, causa) {
+  const nome = (handle && handle.name) || 'de dados';
+  const e = new Error(`Não foi possível ler a pasta "${nome}" agora (${(causa && causa.name) || 'erro'}).`
+    + ' A pasta pode ter sido movida ou renomeada, a rede pode ter caído, ou este computador perdeu o acesso a ela.'
+    + ' Nada foi criado nem alterado. Confira se a pasta abre no Explorador de Arquivos e use "Escolher outra pasta" para apontar de novo.');
+  e.causa = causa;
+  return e;
+}
+
 async function conferirBancoDaPasta() {
   for (const nomeEsquema of Object.keys(ESQUEMAS)) {
     const esquema = ESQUEMAS[nomeEsquema];
@@ -572,6 +596,11 @@ async function garantirEstrutura() {
     if (await pasta.existe(esquema.arquivo)) {
       if (!await _estruturaJaConferida(nomeEsquema)) await migrarSeNecessario(nomeEsquema);
     } else {
+      /* segunda conferência, pela listagem da pasta, antes de criar um arquivo vazio */
+      if ((await pasta.nomesDosArquivos()).has(esquema.arquivo.toLowerCase())) {
+        throw new Error(`"${esquema.arquivo}" está na pasta de dados, mas não pôde ser aberto agora.`
+          + ' Nada foi criado nem alterado. Feche o arquivo se estiver aberto no Excel e recarregue a página.');
+      }
       await gravarBanco(nomeEsquema, abasIniciais(nomeEsquema));
     }
     await _lembrarEstrutura(nomeEsquema);

@@ -474,3 +474,13 @@ tr.linha-mdr td:first-child { border-left: 4px solid #b03a2e; }
 .st-selo-teste { display: inline-block; vertical-align: middle; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
   color: #a15c00; background: #fff3dc; border: 1px solid #e0a43c; border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
 .st-aviso-teste { margin: -4px 0 12px; font-size: 13px; color: #a15c00; }
+
+/* Aba Atas (15/12/2026): edição da ata importada do miniaplicativo. */
+.ata-texto { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid #c9d2dc; border-radius: 5px; resize: vertical; }
+.ata-secao { border-top: 1px solid #e1e6ec; padding: 6px 0 12px; }
+.ata-secao:first-child { border-top: 0; }
+.ata-secao input, .ata-tabela input, .ata-tabela select { font: inherit; padding: 5px 7px; border: 1px solid #c9d2dc; border-radius: 5px; box-sizing: border-box; }
+.ata-tabela input[type="text"] { width: 100%; }
+.ata-tabela td { vertical-align: top; }
+.ata-rotulo { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: #3a4a5c; margin-top: 6px; }
+.ata-tabela textarea { min-width: 230px; }

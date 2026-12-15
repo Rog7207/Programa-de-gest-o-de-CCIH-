@@ -8436,6 +8436,85 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     imp.regraAtbJaEmUso({ SituacaoAntibiotico: 'Mantido o mesmo antibiótico', AntibioticoAte1h: 'N' }).AntibioticoAte1h === 'S'
     && imp.regraAtbJaEmUso({ SituacaoAntibiotico: 'Escalonado', AntibioticoAte1h: 'N' }).AntibioticoAte1h === 'N');
 
+  /* ---- Atas de reunião (15/12/2026): JSON do miniaplicativo → banco, conferência e encaminhamentos ---- */
+  {
+    const at = require(path.join(__dirname, '..', 'js', 'atas.js'));
+    const json = JSON.stringify({
+      schema: 'ata/v1', id: 'abc-123', titulo: 'Reunião de teste sobre fluxo de precauções', local: 'Sala 2',
+      inicio: '2026-12-14T22:30:00-03:00', fim: '2026-12-14T23:10:00-03:00',
+      pauta: ['Fluxo de precauções'], participantes: [
+        { id: 'p1', nome: 'Ana Souza Lima', funcao: 'enfermeira', setor: 'CCIH', confirmado: true },
+        { id: 'p2', nome: 'Bruno', funcao: null, setor: null, confirmado: true }],
+      ausentes: [{ nome: 'Carla Dias' }],
+      resumo: ['Ponto um.', 'Ponto dois.'],
+      secoes: [{ titulo: 'Fluxo', texto: 'Discutiu-se o fluxo.', decisoes: ['Rever o POP.', 'Treinar a equipe.'], fotos: [] }],
+      tarefas: [
+        { id: 't1', descricao: 'Rever o POP', responsavel_id: null, responsavel_nome: 'Ana', prazo: '2026-12-10', status: 'pendente' },
+        { id: 't2', descricao: 'Treinar a equipe', responsavel_id: null, responsavel_nome: 'A definir', prazo: null, status: 'pendente' },
+        { id: 't3', descricao: 'Avisar a farmácia', responsavel_id: 'p2', responsavel_nome: 'Bruna', prazo: '2026-12-20', status: 'pendente' },
+        { id: 't4', descricao: 'Comprar etiquetas', responsavel_id: null, responsavel_nome: 'Ana e Daniel', prazo: '2026-12-15', status: 'concluido' }],
+      transcricao: 'texto integral que não pode ir ao banco', audio: 'x', fotos: ['y'],
+      gerado_por: { app: 'escriba-bancada', versao: '0.1.0' }
+    });
+    const lida = at.lerAtaJSON(json);
+    verificar('ata: lê o cabeçalho com data e hora como escritas (sem trocar o dia pelo fuso)',
+      !lida.erro && lida.ata.Data === '2026-12-14' && lida.ata.HoraInicio === '22:30' && lida.ata.HoraFim === '23:10'
+      && lida.ata.IdOrigem === 'abc-123' && lida.ata.Status === 'rascunho' && lida.ata.Origem === 'escriba-bancada 0.1.0');
+    verificar('ata: pauta e resumo viram linhas; presentes e ausentes na mesma lista',
+      lida.ata.Resumo === 'Ponto um.\nPonto dois.' && lida.participantes.length === 3
+      && lida.participantes[2].Nome === 'Carla Dias' && lida.participantes[2].Presente === 'N' && lida.participantes[0].Presente === 'S');
+    verificar('ata: seção guarda texto e decisões (uma por linha)',
+      lida.secoes.length === 1 && lida.secoes[0].Decisoes === 'Rever o POP.\nTreinar a equipe.');
+    verificar('ata: tarefas viram encaminhamentos; o id do participante vale mais que o nome solto; estado normalizado',
+      lida.tarefas.length === 4 && lida.tarefas[2].Responsavel === 'Bruno' && lida.tarefas[3].Status === 'concluída' && lida.tarefas[1].Prazo === '');
+    verificar('ata: transcrição, áudio e fotos não entram',
+      !/texto integral/.test(JSON.stringify(lida)) && !('transcricao' in lida.ata) && !('fotos' in lida.secoes[0]));
+    verificar('ata: arquivo que não é ata é recusado', !!at.lerAtaJSON('{"a":1}').erro && !!at.lerAtaJSON('não é json').erro);
+
+    const part = lida.participantes;
+    verificar('ata: responsável pelo primeiro nome confere; "A definir" e vazio = sem responsável',
+      at.situacaoDoResponsavel('Ana', part) === '' && at.situacaoDoResponsavel('ana souza lima', part) === ''
+      && at.situacaoDoResponsavel('A definir', part) === 'sem responsável' && at.situacaoDoResponsavel('', part) === 'sem responsável');
+    verificar('ata: responsável fora da lista é apontado, inclusive em "Fulano e Beltrano"',
+      at.situacaoDoResponsavel('Gabriela', part) === 'fora da lista: Gabriela'
+      && at.situacaoDoResponsavel('Ana e Daniel', part) === 'fora da lista: Daniel');
+    const conf = at.conferenciaDaAta(lida.ata, part, lida.secoes, lida.tarefas);
+    verificar('ata: conferência aponta comissão, responsável e prazo faltando (só nos encaminhamentos em aberto)',
+      conf.some(a => /comissão/.test(a)) && conf.some(a => /^1 encaminhamento\(s\) sem responsável/.test(a))
+      && conf.some(a => /^1 encaminhamento\(s\) sem prazo/.test(a)) && !conf.some(a => /não está na lista/.test(a)));
+
+    const banco = {};
+    const id = at.gravarAtaNoBanco(banco, lida, 'teste', '2026-12-15 09:00');
+    verificar('ata: grava cabeçalho e listas com o ID da ata e numera os encaminhamentos',
+      id === 'ATA-0001' && banco.atas.length === 1 && banco.participantes.length === 3 && banco.secoes.length === 1
+      && banco.tarefas.map(t => t.ID_Tarefa).join() === 'TAR-0001,TAR-0002,TAR-0003,TAR-0004' && banco.tarefas.every(t => t.ID_Ata === id)
+      && banco.atas[0].CriadoPor === 'teste' && banco.tarefas[3].ConcluidaEm === '2026-12-15');
+    verificar('ata: a mesma reunião é reconhecida pelo identificador do miniaplicativo',
+      at.ataJaImportada(banco, 'abc-123') === banco.atas[0] && at.ataJaImportada(banco, 'outro') === null && at.ataJaImportada(banco, '') === null);
+
+    const abertos = at.encaminhamentosAbertos(banco, '2026-12-15');
+    verificar('ata: encaminhamentos em aberto — atrasado primeiro, sem prazo no fim, concluído fora',
+      abertos.length === 3 && abertos[0].situacao === 'atrasado' && abertos[0].tarefa.Descricao === 'Rever o POP'
+      && abertos[1].situacao === 'no prazo' && abertos[2].situacao === 'sem prazo');
+
+    /* edição: corrige o responsável, tira um encaminhamento, acrescenta outro e aprova */
+    const c = JSON.parse(JSON.stringify(at.ataDoBanco(banco, id)));
+    c.tarefas[1].Responsavel = 'Bruno'; c.tarefas[1].Prazo = '2026-12-22';
+    c.tarefas.splice(2, 1);
+    c.tarefas.push({ Descricao: 'Nova tarefa', Responsavel: 'Ana', Prazo: '', Status: 'pendente' });
+    c.ata.Comissao = 'CCIH'; c.ata.Status = 'aprovada'; c.ata.AprovadoPor = 'teste';
+    const id2 = at.gravarAtaNoBanco(banco, c, 'revisor', '2026-12-15 10:00');
+    verificar('ata: regravar atualiza a mesma ata, mantém o número dos encaminhamentos antigos e não reusa o do excluído',
+      id2 === id && banco.atas.length === 1 && banco.atas[0].Status === 'aprovada' && banco.atas[0].EditadoPor === 'revisor' && banco.atas[0].CriadoPor === 'teste'
+      && banco.tarefas.map(t => t.ID_Tarefa).join() === 'TAR-0001,TAR-0002,TAR-0004,TAR-0005'
+      && banco.tarefas[1].Responsavel === 'Bruno' && banco.participantes.length === 3);
+    const outra = at.gravarAtaNoBanco(banco, { ata: { Titulo: 'Outra', Data: '2026-12-01' }, participantes: [], secoes: [], tarefas: [{ Descricao: 'X' }] }, 'teste', '');
+    at.excluirAtaDoBanco(banco, id);
+    verificar('ata: excluir leva junto participantes, seções e encaminhamentos só daquela ata',
+      outra === 'ATA-0002' && banco.atas.length === 1 && banco.tarefas.length === 1 && banco.tarefas[0].ID_Ata === 'ATA-0002' && banco.participantes.length === 0);
+    verificar('ata: esquema do banco de atas', !!esquemas.ESQUEMAS.atas && esquemas.ESQUEMAS.atas.abas.tarefas.includes('Responsavel'));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

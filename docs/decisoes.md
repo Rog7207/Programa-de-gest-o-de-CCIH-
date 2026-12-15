@@ -619,3 +619,19 @@ Caso que já foi decidido no aplicativo nesse meio-tempo não é tocado.
   conta. Reunião avulsa (comissão sem outra ata) não tem "reunião seguinte": valem Painel e cobrança.
 - **A fazer**: fotos das seções; detecção de tarefa repetida; unificar grafias do mesmo responsável
   entre atas ("Ana" × "Ana Souza Lima" aparecem como pessoas diferentes na cobrança).
+
+## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
+
+Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três números lado a lado —
+**código único da pessoa, atendimento e número do prontuário**. E o que o 50023 rotula como
+"prontuário" era, na verdade, o **código único**. Consequências a conferir quando o arquivo chegar:
+
+- a chave `Prontuario` do banco (que vem do 50023/391) é então o código único, não o prontuário;
+  como é usada de forma coerente em todo o banco, **não se renomeia nada** — acrescenta-se o
+  prontuário verdadeiro como coluna nova;
+- a conclusão de 06/12 ("o número do 2536 é provável código da pessoa") pode estar invertida: o
+  número do 2536 pode ser o prontuário verdadeiro. Teste: comparar a coluna de prontuário do 2655
+  com o número do 2536 nos atendimentos comuns;
+- o 2655 passa a ser o censo a importar no lugar do 50023 (mesma ordem: censo primeiro).
+
+Nada foi alterado no importador ainda: falta o arquivo de exemplo.

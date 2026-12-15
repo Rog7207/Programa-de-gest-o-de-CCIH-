@@ -8512,6 +8512,65 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     at.excluirAtaDoBanco(banco, id);
     verificar('ata: excluir leva junto participantes, seções e encaminhamentos só daquela ata',
       outra === 'ATA-0002' && banco.atas.length === 1 && banco.tarefas.length === 1 && banco.tarefas[0].ID_Ata === 'ATA-0002' && banco.participantes.length === 0);
+    /* ---- pendências: revisão na reunião seguinte, rastro do prazo, Painel e cobrança ---- */
+    {
+      const b = {};
+      const r1 = at.gravarAtaNoBanco(b, { ata: { Titulo: 'Reunião 1', Comissao: 'CCIH', Data: '2026-11-10' }, participantes: [], secoes: [],
+        tarefas: [{ Descricao: 'Rever POP', Responsavel: 'Ana Lima', Prazo: '2026-11-20' }, { Descricao: 'Comprar etiquetas', Responsavel: 'Bruno', Prazo: '2026-12-18' },
+          { Descricao: 'Treinar equipe', Responsavel: 'ana lima', Prazo: '' }, { Descricao: 'Já feito', Responsavel: 'Ana Lima', Prazo: '2026-11-12', Status: 'concluída' }] }, 'u', '2026-11-10 10:00');
+      at.gravarAtaNoBanco(b, { ata: { Titulo: 'Outra comissão', Comissao: 'Farmácia', Data: '2026-11-11' }, participantes: [], secoes: [], tarefas: [{ Descricao: 'Da farmácia', Responsavel: 'Caio', Prazo: '2026-11-30' }] }, 'u', '');
+      const nova = { Titulo: 'Reunião 2', Comissao: 'ccih', Data: '2026-12-15' };
+      const rever = at.pendenciasParaRever(b, nova);
+      verificar('pendências: a reunião seguinte traz só o que está em aberto da MESMA comissão (sem acento/caixa)',
+        rever.length === 3 && rever.every(x => x.ata.ID_Ata === r1) && !rever.some(x => x.tarefa.Descricao === 'Já feito'));
+      verificar('pendências: sem comissão não há reunião anterior; reunião mais antiga não revê a mais nova',
+        at.pendenciasParaRever(b, { Titulo: 'x', Data: '2026-12-15' }).length === 0
+        && at.pendenciasParaRever(b, { Comissao: 'CCIH', Data: '2026-11-01' }).length === 0);
+
+      const r2 = at.gravarAtaNoBanco(b, { ata: nova, participantes: [], secoes: [], tarefas: [] }, 'u', '2026-12-15 09:00');
+      const ids = Object.fromEntries(b.tarefas.map(t => [t.Descricao, t.ID_Tarefa]));
+      const n = at.aplicarRevisaoDePendencias(b, r2, '2026-12-15', [
+        { ID_Tarefa: ids['Rever POP'], resultado: 'continua', prazo: '2027-01-10', motivo: 'aguarda o documento' },
+        { ID_Tarefa: ids['Comprar etiquetas'], resultado: 'concluída' },
+        { ID_Tarefa: ids['Treinar equipe'], resultado: 'cancelada', motivo: '' },
+        { ID_Tarefa: ids['Da farmácia'], resultado: 'cancelada', motivo: 'não cabe mais' }]);
+      const t = d => b.tarefas.find(x => x.Descricao === d);
+      verificar('pendências: "continua" remarca na ata de origem e deixa rastro (prazo original, 1 adiamento)',
+        t('Rever POP').ID_Ata === r1 && t('Rever POP').Prazo === '2027-01-10' && t('Rever POP').PrazoOriginal === '2026-11-20' && t('Rever POP').Adiamentos === '1'
+        && t('Rever POP').Status === 'pendente');
+      verificar('pendências: "concluído" fecha com a data da reunião; cancelar sem motivo é ignorado',
+        n === 3 && t('Comprar etiquetas').Status === 'concluída' && t('Comprar etiquetas').ConcluidaEm === '2026-12-15' && t('Treinar equipe').Status === 'pendente');
+      const revistas = at.pendenciasRevistasNaAta(b, r2);
+      verificar('pendências: o bloco da ata nova lista o que ela reviu, com resultado, prazo e motivo',
+        revistas.length === 3 && revistas.find(r => r.tarefa.Descricao === 'Rever POP').prazo === '2027-01-10'
+        && revistas.find(r => r.tarefa.Descricao === 'Rever POP').motivo === 'aguarda o documento'
+        && revistas.find(r => r.tarefa.Descricao === 'Da farmácia').resultado === 'cancelada');
+      verificar('pendências: o que já foi revisto nesta reunião não volta para rever; o não revisto continua',
+        at.pendenciasParaRever(b, { ...nova, ID_Ata: r2 }).map(x => x.tarefa.Descricao).join() === 'Treinar equipe');
+
+      /* segundo adiamento, agora pela edição da própria ata; antecipar e dar o primeiro prazo não contam */
+      const c1 = JSON.parse(JSON.stringify(at.ataDoBanco(b, r1)));
+      c1.tarefas.find(x => x.Descricao === 'Rever POP').Prazo = '2027-02-01';
+      c1.tarefas.find(x => x.Descricao === 'Treinar equipe').Prazo = '2026-12-30';
+      delete c1.tarefas[0].Revisoes;
+      at.gravarAtaNoBanco(b, c1, 'u', '2026-12-16 08:00');
+      verificar('prazo: adiar pela edição soma adiamento e mantém o original e as revisões; primeiro prazo não é adiamento',
+        t('Rever POP').Adiamentos === '2' && t('Rever POP').PrazoOriginal === '2026-11-20' && /aguarda o documento/.test(t('Rever POP').Revisoes)
+        && t('Treinar equipe').Prazo === '2026-12-30' && !t('Treinar equipe').Adiamentos);
+      const x = { Prazo: '2026-12-20' };
+      verificar('prazo: antecipar ou repetir a mesma data não conta', at.remarcarPrazo(x, '2026-12-10') === false && x.Prazo === '2026-12-10' && !x.Adiamentos
+        && at.remarcarPrazo(x, '2026-12-10') === false && at.remarcarPrazo(x, '2026-12-11') === true && x.PrazoOriginal === '2026-12-10');
+
+      const res = at.resumoDosEncaminhamentos(b, '2026-12-28', 7);
+      verificar('painel: conta atrasados e os que vencem em até 7 dias (prazo distante e concluídos fora)',
+        res.abertos === 2 && res.atrasados === 0 && res.vencendo === 1 && at.resumoDosEncaminhamentos(b, '2027-02-05', 7).atrasados === 2);
+      const grupos = at.abertosPorResponsavel(at.encaminhamentosAbertos(b, '2027-01-05'));
+      verificar('cobrança: agrupa por responsável sem diferenciar caixa', grupos.length === 1 && grupos[0].itens.length === 2);
+      const texto = at.textoDeCobranca(grupos[0].responsavel, grupos[0].itens);
+      verificar('cobrança: texto com o primeiro nome, os itens, o prazo em DD/MM/AAAA e o atraso',
+        /^Olá, Ana!/.test(texto) && /• Treinar equipe \(prazo 30\/12\/2026 — atrasado; reunião de 10\/11\/2026: Reunião 1\)/.test(texto)
+        && /• Rever POP \(prazo 01\/02\/2027;/.test(texto) && at.textoDeCobranca('Ana', []) === '');
+    }
     verificar('ata: esquema do banco de atas', !!esquemas.ESQUEMAS.atas && esquemas.ESQUEMAS.atas.abas.tarefas.includes('Responsavel'));
   }
 

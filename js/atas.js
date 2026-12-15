@@ -157,14 +157,21 @@ function gravarAtaNoBanco(banco, conjunto, quem, agora) {
   banco.secoes = outras('secoes').concat((conjunto.secoes || []).filter(s => _ataTexto(s.Titulo) || _ataTexto(s.Texto) || _ataTexto(s.Decisoes))
     .map((s, i) => ({ ID_Ata: id, Ordem: i + 1, Titulo: _ataTexto(s.Titulo), Texto: String(s.Texto || '').trim(), Decisoes: String(s.Decisoes || '').split('\n').map(_ataTexto).filter(Boolean).join('\n') })));
   const proximaTarefa = numero(banco.tarefas, 'ID_Tarefa', 'TAR');
+  /* o rastro do prazo (original, adiamentos, revisões) é do BANCO, não da tela: quem edita a ata
+     não o apaga, e trocar o prazo por um mais distante conta como adiamento */
+  const antes = new Map(banco.tarefas.filter(t => t.ID_Ata === id).map(t => [t.ID_Tarefa, t]));
   banco.tarefas = outras('tarefas').concat((conjunto.tarefas || []).filter(t => _ataTexto(t.Descricao))
     .map((t, i) => {
       const status = ATA_ESTADOS_TAREFA.includes(t.Status) ? t.Status : 'pendente';
-      return {
+      const velha = (t.ID_Tarefa && antes.get(t.ID_Tarefa)) || null;
+      const nova = {
         ID_Tarefa: t.ID_Tarefa || proximaTarefa(), ID_Ata: id, Ordem: i + 1, Descricao: _ataTexto(t.Descricao),
-        Responsavel: _ataTexto(t.Responsavel), Prazo: String(t.Prazo || '').slice(0, 10), Status: status,
-        ConcluidaEm: status === 'concluída' ? (t.ConcluidaEm || String(agora || '').slice(0, 10)) : '', Observacao: _ataTexto(t.Observacao)
+        Responsavel: _ataTexto(t.Responsavel), Prazo: velha ? String(velha.Prazo || '').slice(0, 10) : String(t.Prazo || '').slice(0, 10), Status: status,
+        ConcluidaEm: status === 'concluída' ? (t.ConcluidaEm || String(agora || '').slice(0, 10)) : '', Observacao: _ataTexto(t.Observacao),
+        PrazoOriginal: velha ? (velha.PrazoOriginal || '') : '', Adiamentos: velha ? (velha.Adiamentos || '') : '', Revisoes: velha ? (velha.Revisoes || '') : ''
       };
+      if (velha) remarcarPrazo(nova, t.Prazo);
+      return nova;
     }));
   return id;
 }
@@ -179,7 +186,128 @@ function excluirAtaDoBanco(banco, idAta) {
   for (const aba of ['atas', 'participantes', 'secoes', 'tarefas']) banco[aba] = (banco[aba] || []).filter(l => l.ID_Ata !== idAta);
 }
 
+/* ---- Pendências (15/12/2026): o encaminhamento vive na ata onde nasceu; o ciclo fecha na reunião
+   seguinte da mesma comissão, e o prazo remarcado deixa rastro. ---- */
+
+/* Troca o prazo de um encaminhamento. Prazo MAIS DISTANTE que o anterior é adiamento: guarda o
+   prazo original (o primeiro) e soma um em Adiamentos. Dar prazo a quem não tinha, ou antecipar,
+   não conta. Devolve true quando foi adiamento. */
+function remarcarPrazo(tarefa, novoPrazo) {
+  const de = String(tarefa.Prazo || '').slice(0, 10), para = String(novoPrazo || '').slice(0, 10);
+  const valida = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (para === de) return false;
+  tarefa.Prazo = valida(para) ? para : '';
+  if (!valida(de) || !valida(para) || para <= de) return false;
+  if (!tarefa.PrazoOriginal) tarefa.PrazoOriginal = de;
+  tarefa.Adiamentos = String((Number(tarefa.Adiamentos) || 0) + 1);
+  return true;
+}
+
+function _ataComissao(c) { return _ataSemAcento(c); }
+
+/* Linhas de Revisoes: "ID_Ata|data|resultado|prazo|motivo" (uma por reunião que reviu o item). */
+function revisoesDaTarefa(tarefa) {
+  return String(tarefa.Revisoes || '').split('\n').filter(Boolean).map(l => {
+    const [idAta, data, resultado, prazo, ...motivo] = l.split('|');
+    return { idAta, data, resultado, prazo, motivo: motivo.join('|') };
+  });
+}
+
+/* O que a reunião `ata` tem de rever: encaminhamentos em aberto das reuniões ANTERIORES da mesma
+   comissão (data igual ou anterior, outra ata) que esta reunião ainda não reviu. Sem comissão não
+   há como saber qual é a "reunião anterior": devolve vazio. */
+function pendenciasParaRever(banco, ata) {
+  const com = _ataComissao(ata && ata.Comissao);
+  if (!com) return [];
+  const anteriores = new Map(((banco && banco.atas) || [])
+    .filter(a => a.ID_Ata !== ata.ID_Ata && _ataComissao(a.Comissao) === com && (!ata.Data || !a.Data || String(a.Data) <= String(ata.Data)))
+    .map(a => [a.ID_Ata, a]));
+  return ((banco && banco.tarefas) || [])
+    .filter(t => anteriores.has(t.ID_Ata) && ATA_TAREFA_ABERTA.has(t.Status || 'pendente')
+      && !(ata.ID_Ata && revisoesDaTarefa(t).some(r => r.idAta === ata.ID_Ata)))
+    .map(t => ({ tarefa: t, ata: anteriores.get(t.ID_Ata) }))
+    .sort((a, b) => String(a.ata.Data || '').localeCompare(String(b.ata.Data || '')) || Number(a.tarefa.Ordem || 0) - Number(b.tarefa.Ordem || 0));
+}
+
+/* Aplica o que a reunião decidiu sobre cada pendência anterior. `decisoes` = [{ ID_Tarefa,
+   resultado: 'concluída' | 'continua' | 'cancelada', prazo, motivo }]. O item é alterado NA ATA
+   DE ORIGEM (não é copiado) e ganha a linha de revisão com o número desta reunião. Cancelar exige
+   motivo: sem ele a decisão é ignorada. Devolve quantas foram aplicadas. */
+function aplicarRevisaoDePendencias(banco, idAta, dataAta, decisoes) {
+  let n = 0;
+  for (const d of (decisoes || [])) {
+    const t = ((banco && banco.tarefas) || []).find(x => x.ID_Tarefa === d.ID_Tarefa);
+    if (!t || t.ID_Ata === idAta || !['concluída', 'continua', 'cancelada'].includes(d.resultado)) continue;
+    const motivo = _ataTexto(d.motivo).replace(/\|/g, '/');
+    if (d.resultado === 'cancelada' && !motivo) continue;
+    if (d.resultado === 'concluída') { t.Status = 'concluída'; t.ConcluidaEm = String(dataAta || '').slice(0, 10); }
+    else if (d.resultado === 'cancelada') { t.Status = 'cancelada'; t.ConcluidaEm = ''; }
+    else if (d.prazo) remarcarPrazo(t, d.prazo);
+    const linha = [idAta, String(dataAta || '').slice(0, 10), d.resultado, d.resultado === 'continua' ? String(t.Prazo || '') : '', motivo].join('|');
+    t.Revisoes = [...String(t.Revisoes || '').split('\n').filter(l => l && l.split('|')[0] !== idAta), linha].join('\n');
+    n++;
+  }
+  return n;
+}
+
+/* O bloco "Pendências da reunião anterior" de uma ata: o que ESTA reunião reviu e o resultado. */
+function pendenciasRevistasNaAta(banco, idAta) {
+  if (!idAta) return [];
+  const atas = new Map(((banco && banco.atas) || []).map(a => [a.ID_Ata, a]));
+  const saida = [];
+  for (const t of ((banco && banco.tarefas) || [])) {
+    const r = revisoesDaTarefa(t).find(x => x.idAta === idAta);
+    if (r) saida.push({ tarefa: t, ata: atas.get(t.ID_Ata) || null, resultado: r.resultado, prazo: r.prazo, motivo: r.motivo });
+  }
+  return saida;
+}
+
+/* Painel: encaminhamentos atrasados e os que vencem nos próximos `dias` (hoje incluído). */
+function resumoDosEncaminhamentos(banco, hoje, dias) {
+  const limite = new Date(Date.parse(hoje + 'T12:00:00Z') + (dias || 7) * 864e5).toISOString().slice(0, 10);
+  const abertos = encaminhamentosAbertos(banco, hoje);
+  return {
+    abertos: abertos.length,
+    atrasados: abertos.filter(x => x.situacao === 'atrasado').length,
+    vencendo: abertos.filter(x => (x.situacao === 'hoje' || x.situacao === 'no prazo') && String(x.tarefa.Prazo) <= limite).length,
+    semPrazo: abertos.filter(x => x.situacao === 'sem prazo').length
+  };
+}
+
+/* Texto pronto para cobrar UM responsável (quem não usa o aplicativo): os itens em aberto dele,
+   atrasados primeiro. O aplicativo não envia nada — o texto é copiado e mandado por quem cobra.
+   `itens` = saída de encaminhamentosAbertos já filtrada pelo responsável. */
+function textoDeCobranca(responsavel, itens) {
+  const br = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  const primeiro = _ataTexto(responsavel).split(' ')[0];
+  const linhas = (itens || []).map(x => {
+    const prazo = x.tarefa.Prazo ? `prazo ${br(x.tarefa.Prazo)}` + (x.situacao === 'atrasado' ? ' — atrasado' : (x.situacao === 'hoje' ? ' — vence hoje' : '')) : 'sem prazo definido';
+    return `• ${x.tarefa.Descricao} (${prazo}; reunião de ${br(x.ata.Data) || 'data não informada'}: ${x.ata.Titulo})`;
+  });
+  if (!linhas.length) return '';
+  return `Olá${primeiro ? ', ' + primeiro : ''}! Seguem os encaminhamentos de reunião que estão em aberto com você:\n\n`
+    + linhas.join('\n') + '\n\nPode me dizer como está cada um? Se algum prazo precisar mudar, me avise. Obrigado!';
+}
+
+/* Agrupa os encaminhamentos em aberto por responsável (sem acento/caixa; "a definir" junto). */
+function abertosPorResponsavel(abertos) {
+  const grupos = new Map();
+  for (const x of (abertos || [])) {
+    const nome = _ataTexto(x.tarefa.Responsavel);
+    const semDono = situacaoDoResponsavel(nome, []) === 'sem responsável';
+    const chave = semDono ? '' : _ataSemAcento(nome);
+    if (!grupos.has(chave)) grupos.set(chave, { responsavel: semDono ? '' : nome, itens: [] });
+    const g = grupos.get(chave);
+    /* entre grafias do mesmo nome, fica a que tem maiúsculas ("Ana Lima", não "ana lima") */
+    if (!semDono && g.responsavel === g.responsavel.toLowerCase() && nome !== nome.toLowerCase()) g.responsavel = nome;
+    g.itens.push(x);
+  }
+  return [...grupos.values()].sort((a, b) => (a.responsavel ? 0 : 1) - (b.responsavel ? 0 : 1) || a.responsavel.localeCompare(b.responsavel));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { lerAtaJSON, situacaoDoResponsavel, conferenciaDaAta, situacaoDoPrazo, encaminhamentosAbertos,
-    ataDoBanco, gravarAtaNoBanco, ataJaImportada, excluirAtaDoBanco, ATA_ESTADOS_TAREFA };
+    ataDoBanco, gravarAtaNoBanco, ataJaImportada, excluirAtaDoBanco, ATA_ESTADOS_TAREFA,
+    remarcarPrazo, revisoesDaTarefa, pendenciasParaRever, aplicarRevisaoDePendencias, pendenciasRevistasNaAta,
+    resumoDosEncaminhamentos, textoDeCobranca, abertosPorResponsavel };
 }

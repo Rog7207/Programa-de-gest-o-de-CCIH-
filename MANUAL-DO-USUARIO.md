@@ -830,6 +830,13 @@ atropelam: cada gravação trava o arquivo, relê e só então grava.
   as atas (atrasados primeiro, com o botão "Concluir"), filtro por comissão e busca no texto.
   Importar de novo a mesma reunião não duplica: abre a ata guardada, com as correções já feitas.
   Do arquivo entra só a ata — transcrição, áudio e fotos não são guardados.
+  **Pendências**: (1) ao abrir a ata de uma comissão, o cartão **Pendências das reuniões anteriores**
+  traz o que ficou em aberto nas reuniões anteriores da mesma comissão; para cada item diga
+  **concluído**, **continua** (com prazo novo) ou **cancelado** (com motivo) — a mudança é feita no
+  encaminhamento da ata de origem ao salvar, e o resultado sai na impressão da ata nova. (2) O
+  **Painel** avisa quando há encaminhamento atrasado ou vencendo em até 7 dias. (3) **Cobrar por
+  responsável** monta o texto com os itens em aberto da pessoa, para copiar e enviar por WhatsApp
+  ou e-mail (o aplicativo não envia nada). (4) Prazo adiado deixa rastro: "adiado 2× (era …)".
 - **Configurações** — usuário, equipe e funções, grupos de setores, rotina da instituição,
   vocabulários e distribuição dos miniapps (detalhado na seção 2).
 

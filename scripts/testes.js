@@ -5793,6 +5793,24 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     try { await excel.gravarBanco('denominadores', { passagem_setor: [{ Atendimento: 'A1', Setor: 'CTI', EntradaSetor: '2026-10-01' }] }); }
     catch (e) { okPequeno = false; msgPeq = e.message; }
     verificar('gravar um volume normal não dispara o guarda', okPequeno, msgPeq);
+    /* Pasta inalcançável não é pasta nova (15/12/2026): só NotFoundError quer dizer "não existe". */
+    const erroDe = nome => Object.assign(new Error(nome), { name: nome });
+    const pastaFalsa = (arquivos, falha) => ({ name: 'Dados', async getFileHandle(n) { if (falha) throw erroDe(falha); if (!arquivos.includes(n)) throw erroDe('NotFoundError'); return {}; },
+      async *entries() { if (falha) throw erroDe(falha); for (const n of arquivos) yield [n, {}]; } });
+    const tenta = async f => { try { return { v: await f() }; } catch (e) { return { e }; } };
+    excel.pasta.handle = pastaFalsa([]);
+    verificar('pasta vazia de verdade é pasta nova', (await tenta(() => excel.pasta.ehPastaNova())).v === true);
+    excel.pasta.handle = pastaFalsa([ESQUEMAS.pacientes.arquivo]);
+    verificar('pasta com arquivo do banco não é pasta nova', (await tenta(() => excel.pasta.ehPastaNova())).v === false);
+    verificar('arquivo ausente: existe() responde falso', (await tenta(() => excel.pasta.existe('nao-ha.xlsx'))).v === false);
+    for (const falha of ['NotReadableError', 'NotAllowedError', 'NotFoundError']) {
+      excel.pasta.handle = pastaFalsa([ESQUEMAS.pacientes.arquivo], falha);
+      const r = await tenta(() => excel.pasta.ehPastaNova());
+      verificar(`pasta que não se deixa listar (${falha}) dá erro, não "pasta nova"`, !!r.e && /Nada foi criado/.test(r.e.message), r.e ? r.e.message : String(r.v));
+    }
+    excel.pasta.handle = pastaFalsa([ESQUEMAS.pacientes.arquivo], 'NotReadableError');
+    const rEx = await tenta(() => excel.pasta.existe(ESQUEMAS.pacientes.arquivo));
+    verificar('falha de leitura em existe() é erro, não "arquivo ausente"', !!rEx.e && /Não foi possível ler a pasta/.test(rEx.e.message));
     excel.pasta.gravarArquivo = pastaReal.gravarArquivo;
     excel.pasta.handle = pastaReal.handle;
     global.ESQUEMAS = antesESQ;

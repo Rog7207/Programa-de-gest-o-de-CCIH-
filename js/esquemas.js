@@ -6,7 +6,7 @@ const ESQUEMAS = {
     arquivoMorto: true,
     abas: {
       pacientes: ['Prontuario', 'Nome', 'DataNascimento', 'Sexo', 'Telefone', 'Descartado', 'DescartadoPor', 'DescartadoEm', 'CriadoPor', 'CriadoEm'],
-      internacoes: ['ID_Internacao', 'Prontuario', 'Atendimento', 'DataInternacao', 'DataAlta', 'SetorAtual', 'Leito', 'Clinica', 'Desfecho', 'Obito', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao'],
+      internacoes: ['ID_Internacao', 'Prontuario', 'Atendimento', 'DataInternacao', 'DataAlta', 'SetorAtual', 'Leito', 'Clinica', 'Desfecho', 'Obito', 'CriadoPor', 'CriadoEm', 'EditadoPor', 'EditadoEm', 'HistoricoEdicao', 'NumeroProntuario'],
       obitos: ['ID_Obito', 'Prontuario', 'Atendimento', 'Nome', 'DataEntrada', 'DataObito', 'Idade', 'Sexo', 'Medico', 'Setor', 'CriadoPor', 'CriadoEm']
     }
   },
@@ -183,10 +183,10 @@ const ESQUEMAS = {
       /* Passagem de setor (transferências): uma linha por estada em setor, com entrada e
          saída datadas. Dá pacientes-dia POR SETOR de verdade — o único que sabe ONDE o
          paciente ficou, não só por onde entrou. */
-      /* CodigoPessoa = a coluna "Prontuário" do 2536, que NÃO é o prontuário do 50023 (é outro
-         identificador do Tasy, provavelmente o código da pessoa física; 100% diferente nos 4.186
-         atendimentos comuns aos dois relatórios em 06/12/2026). Prontuario fica vazio nas
-         passagens: a ligação com o paciente é sempre pelo Atendimento. */
+      /* CodigoPessoa = a coluna "Prontuário" do 2536. Conferido com o 2655 em 16/12/2026 (11.658
+         atendimentos): é o NÚMERO DO PRONTUÁRIO verdadeiro — quem guardava o código da pessoa física
+         era a chave `Prontuario` do censo 50023. O nome da coluna ficou (não se renomeia coluna do
+         banco). Prontuario fica vazio nas passagens: a ligação com o paciente é pelo Atendimento. */
       passagem_setor: ['ID_Passagem', 'Atendimento', 'Setor', 'EntradaSetor', 'SaidaSetor',
         'CriadoPor', 'CriadoEm', 'Prontuario', 'Leito', 'CodigoPessoa'],
       /* Atendimentos que o 2536 mostrou passando por setor de OUTRO estabelecimento do mesmo Tasy
@@ -655,6 +655,13 @@ const TIPOS_RELATORIO = {
          nascimento. O prontuário é resolvido pelo censo (atendimento) ou pelo nome único no
          cadastro; quem não resolver entra como AT-<atendimento>, que a unificação funde depois. */
       { id: 'Prontuario', rotulo: 'Prontuário', tipo: 'texto', sinonimos: ['prontuario', 'numerodoprontuario', 'nprontuario', 'numprontuario', 'registro', 'matricula'] },
+      /* 2655 (16/12/2026): o censo novo traz os TRÊS números com o nome certo. A chave `Prontuario`
+         do banco sempre guardou o CÓDIGO DA PESSOA FÍSICA (era o que o 50023 rotulava de
+         "prontuário" — conferido em 13.650 internações). Quando o relatório traz a coluna do código
+         da pessoa, é ela que vira a chave, e o número do prontuário vai para NumeroProntuario
+         (ver codigoDaPessoaViraChave em importacao.js). Sem essa coluna (50023, 391) nada muda. */
+      { id: 'CodigoPessoa', rotulo: 'Código da pessoa física (2655)', tipo: 'texto', sinonimos: ['codigopessoafisica', 'codigodapessoafisica', 'codpessoafisica', 'cdpessoafisica', 'codigodapessoa', 'codigopessoa'] },
+      { id: 'NumeroProntuario', rotulo: 'Nº do prontuário verdadeiro (preenchido sozinho pelo 2655)', tipo: 'texto', sinonimos: [] },
       { id: 'NomePaciente', rotulo: 'Nome do paciente', tipo: 'texto', paraPacientes: true, sinonimos: ['nome', 'paciente', 'nomepaciente', 'nomedopaciente'] },
       { id: 'Sexo', rotulo: 'Sexo', tipo: 'texto', paraPacientes: true, sinonimos: ['sexo'] },
       { id: 'DataNascimento', rotulo: 'Data de nascimento', tipo: 'data', paraPacientes: true, sinonimos: ['datanascimento', 'datanasc', 'dtnascimento', 'nascimento', 'datadenascimento'] },

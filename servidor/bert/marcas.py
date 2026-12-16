@@ -60,6 +60,13 @@ URINA = re.compile(r"\bEQU\b|\bEAS\b|\bPU\b|urin|sedimento|nitrito|/ ?[µu]l|/ ?
 PA = re.compile(r"\b(\d{2,3})\s*[x/]\s*(\d{2,3})\b")
 PAM = re.compile(r"\bPAM\b\s*[:=]?\s*(\d{2,3})\b", re.I)
 
+DATA = re.compile(r"\[D([-+])(\d+)\]")
+
+def _exame_antigo(texto, pos):
+    """Exame "atual" é sem data ou de [D-2] a [D+0] (decisão 2). Vale a data mais próxima antes do valor."""
+    datas = list(DATA.finditer(texto[max(0, pos - 160):pos]))
+    return bool(datas) and datas[-1].group(1) == '-' and int(datas[-1].group(2)) >= 3
+
 def marcar(texto, faixa='adulto'):
     """Devolve o texto com a marca depois de cada valor reconhecido."""
     achados = []                                   # (posição do fim do valor, marca)
@@ -68,6 +75,7 @@ def marcar(texto, faixa='adulto'):
             v = _num(m.group(1))
             marca = regra(v, faixa) if v is not None else None
             if regra is _leuco and URINA.search(texto[max(0, m.start() - 90):m.end() + 14]): marca = None   # leucócitos da urina
+            if marca and regra is _leuco and marca != 'normal' and _exame_antigo(texto, m.start()): marca += ', exame antigo'
             if marca: achados.append((m.end(1), marca))
     if faixa == 'adulto':
         for m in PA.finditer(texto):
@@ -99,6 +107,8 @@ def _testes():
         ('em [D-3] iniciou ATB, leito 12, 3x ao dia', 'adulto', 'em [D-3] iniciou ATB, leito 12, 3x ao dia'),
         ('EQU: nitrito positivo, leucócitos 427,5/µL', 'adulto', 'EQU: nitrito positivo, leucócitos 427,5/µL'),
         ('SpO²: 88% e SpO₂ de 90%, frequência cardíaca de 83 bpm, FR: : 31 mpm', 'adulto', 'SpO²: 88 (baixa)% e SpO₂ de 90 (baixa)%, frequência cardíaca de 83 (normal) bpm, FR: : 31 (alta) mpm'),
+        ('Labs [D-5]: Hb 11,4 / Leuco 21840 / PCR 61', 'adulto', 'Labs [D-5]: Hb 11,4 / Leuco 21840 (alto, exame antigo) / PCR 61'),
+        ('[D-6]: Hb 15 Leuco 12230 Plaq 239.000 [D-1]: HB 16,2 Leuco 16310', 'adulto', '[D-6]: Hb 15 Leuco 12230 (alto, exame antigo) Plaq 239.000 [D-1]: HB 16,2 Leuco 16310 (alto)'),
         ('FiO2 40% PEEP 8', 'adulto', 'FiO2 40% PEEP 8'),
     ]
     falhas = 0

@@ -2217,6 +2217,19 @@ async function renderPasso4() {
     ['Duplicados no próprio arquivo', d.duplicadosInternos.length],
     ['Excluídos por erro', imp.excluidosPorErro]
   ];
+  /* Censo: "já no banco" não é "ignorado" — a internação que já existe é COMPLETADA (alta, setor,
+     número do prontuário do 2655). A prévia conta quantas, numa cópia, para a tela não dizer
+     "nada novo" quando há milhares a completar (16/12/2026). */
+  let internacoesACompletar = 0;
+  if (imp.tipo === 'internacoes') {
+    try {
+      const bancoPac = imp.bancoPacientes || await lerBanco('pacientes');
+      const copia = (bancoPac.internacoes || []).map(i => ({ ...i }));
+      internacoesACompletar = atualizarInternacoesExistentes(copia, d.novos.concat(d.duplicados || []));
+    } catch (e) { internacoesACompletar = 0; }
+    cartoes[1][0] = 'Já no banco (não duplicam)';
+    cartoes.push(['Já no banco, a completar (alta, setor, nº do prontuário)', internacoesACompletar]);
+  }
   if (imp.prontuariosCorrigidos) cartoes.push(['Prontuário corrigido (atendimento ou nome + data)', imp.prontuariosCorrigidos]);
   if (definicao.permiteAntibiograma) cartoes.push(['Linhas de antibiograma', totalAntibiograma]);
   if (imp.tipo === 'cirurgias' && imp.excluidasNaoCirurgia) cartoes.push(['Não é cirurgia (excluídas)', imp.excluidasNaoCirurgia]);
@@ -2243,6 +2256,7 @@ async function renderPasso4() {
   const botaoConfirmar = el('button', { class: 'botao-primario', onclick: () => irParaPasso(4) },
     d.novos.length || (c && c.casados.length) ? 'Confirmar e gravar'
       : imp.tipo === 'cirurgias' ? 'Completar as cirurgias já existentes (telefone, caráter…) e arquivar'
+      : internacoesACompletar ? `Completar ${fmtInt(internacoesACompletar)} internação(ões) já existente(s) e arquivar`
       : 'Salvar perfil e arquivar (nada novo)');
 
   imp.area.append(el('div', { class: 'cartao' },
@@ -2364,7 +2378,7 @@ async function renderPasso5() {
       const atualizadas = atualizarInternacoesExistentes(existentes, imp.dedup.novos.concat(imp.dedup.duplicados));
       if (atualizadas) {
         await gravarBanco('pacientes', banco);
-        anotar(`${fmtInt(atualizadas)} internações existentes atualizadas (alta/desfecho/setor).`);
+        anotar(`${fmtInt(atualizadas)} internações existentes atualizadas (alta/desfecho/setor/nº do prontuário).`);
       }
     }
 

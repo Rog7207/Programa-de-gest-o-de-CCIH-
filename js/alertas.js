@@ -821,7 +821,9 @@ function rotinaDaEquipe(profissionais, bancos, referencia, opcoes) {
    tudo que vem por atendimento depende dele. `tipos` = tipos de importação que alimentam o
    item; `campo` desempata tipos compartilhados (2550 × 1714 são ambos "cirurgias"). */
 const CATALOGO_CARGAS = [
-  { id: 'censo_50023', ordem: 1, frequencia: 'diaria', tasy: '50023', rotulo: 'Internações — censo', tipos: ['internacoes'] },
+  /* 16/12/2026: o censo passou a ser o 2655 (o 50023 com código da pessoa, atendimento e prontuário);
+     o id fica, para o histórico de cargas não se perder. */
+  { id: 'censo_50023', ordem: 1, frequencia: 'diaria', tasy: '2655', rotulo: 'Internações — censo', tipos: ['internacoes'] },
   { id: 'movimentacao_2536', ordem: 2, frequencia: 'diaria', tasy: '2536', rotulo: 'Movimentação de pacientes (passagens)', tipos: ['passagem_setor'] },
   { id: 'internados_2396', ordem: 3, frequencia: 'diaria', tasy: '2396', rotulo: 'Internados hoje, com leito (foto)', tipos: [] },
   { id: 'culturas_lab', ordem: 4, frequencia: 'diaria', tasy: '', rotulo: 'Culturas do laboratório', tipos: ['culturas'] },

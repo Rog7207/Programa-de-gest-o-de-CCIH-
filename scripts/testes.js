@@ -6879,8 +6879,8 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       al.relatorioDaCarga('internacoes', ['Atendimento', 'DataNascimento', 'DataAlta']) === 'altas_391'
       && al.relatorioDaCarga('internacoes', ['Atendimento', 'Prontuario', 'DataAlta']) === 'censo_50023');
     const ordemDiaria = al.CATALOGO_CARGAS.filter(c => c.frequencia === 'diaria').sort((a, b) => a.ordem - b.ordem).map(c => c.tasy || c.id);
-    verificar('a ordem diária começa no censo 50023 e termina no 2365 (o 2485 é semanal)',
-      ordemDiaria[0] === '50023' && ordemDiaria[ordemDiaria.length - 1] === '2365' && !ordemDiaria.includes('2485'), ordemDiaria.join(' → '));
+    verificar('a ordem diária começa no censo 2655 e termina no 2365 (o 2485 é semanal)',
+      ordemDiaria[0] === '2655' && ordemDiaria[ordemDiaria.length - 1] === '2365' && !ordemDiaria.includes('2485'), ordemDiaria.join(' → '));
     /* terça 10/11/2026 */
     const cargas = [
       { Data: '2026-11-10', Relatorio: 'censo_50023' }, { Data: '2026-11-09', Relatorio: 'censo_50023' },

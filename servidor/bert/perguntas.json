@@ -1,24 +1,117 @@
 [
- {"id":"febre","pergunta":"O trecho afirma febre (temperatura acima de 38 °C) presente agora?","gatilho":"febr|tax\\b|temperat|3[89][,.]\\d|pico t[eé]rmico|hiperterm"},
- {"id":"calafrio","pergunta":"O trecho afirma calafrios ou tremores presentes agora?","gatilho":"calafri|tremor"},
- {"id":"hipotensao","pergunta":"O trecho afirma hipotensão, choque ou uso de droga vasoativa agora?","gatilho":"hipotens|choque|noradrenal|vasopress|\\bDVA\\b|droga vasoativa|instabilidade hemodin"},
- {"id":"leuco","pergunta":"O trecho afirma leucocitose ou leucopenia em exame atual?","gatilho":"leuc|bastonet|desvio [aà] esquerda|hemograma"},
- {"id":"consciencia","pergunta":"O trecho afirma alteração nova do nível de consciência (sonolência, confusão, rebaixamento)?","gatilho":"sonol|rebaix|confus|delir|torpor|desorient|glasgow"},
- {"id":"secrecao_resp","pergunta":"O trecho afirma secreção respiratória purulenta, ou aumento/mudança da secreção ou da necessidade de aspiração?","gatilho":"secre[cç][aã]o tra|aspira|escarro|expector|secretiv|purul"},
- {"id":"dispneia","pergunta":"O trecho afirma dispneia, taquipneia, tiragem ou tosse, novos ou em piora?","gatilho":"dispn|taquipn|tosse|tiragem|desconforto resp|esfor[cç]o resp"},
- {"id":"ausculta","pergunta":"O trecho afirma ausculta pulmonar com roncos, sibilos, estertores ou crepitantes?","gatilho":"ronc|sibil|esterto|crepit|\\bMV\\b|murm[uú]rio"},
- {"id":"troca_gasosa","pergunta":"O trecho afirma piora da troca gasosa (dessaturação, mais oxigênio, aumento de parâmetros do ventilador)?","gatilho":"dessat|satura|fio2|peep|oxig|cateter nasal|m[aá]scara|\\bO2\\b"},
- {"id":"imagem_torax","pergunta":"O trecho afirma exame de imagem do tórax com infiltrado, consolidação, opacidade ou cavitação?","gatilho":"infiltrad|consolida|opacid|cavita|\\bRX\\b|raio.?x|radiograf|tomograf|\\bTC\\b"},
- {"id":"vm","pergunta":"O trecho afirma que o paciente está em ventilação mecânica invasiva (tubo orotraqueal ou traqueostomia em ventilador) agora?","gatilho":"\\bVM\\b|\\bTOT\\b|\\bTQT\\b|ventila[cç][aã]o mec|intuba|traqueost|extuba"},
- {"id":"urinario","pergunta":"O trecho afirma sintoma urinário agora (disúria, urgência, polaciúria, dor suprapúbica ou lombar)?","gatilho":"dis[uú]ria|polaci|urg[eê]ncia mic|suprap[uú]b|lombar|giordano|ard[eê]ncia"},
- {"id":"svd","pergunta":"O trecho afirma que o paciente está com sonda vesical de demora agora?","gatilho":"\\bSVD\\b|sonda vesical|cateter vesical|\\bfoley\\b|cistostom"},
- {"id":"cvc","pergunta":"O trecho afirma que o paciente está com cateter venoso central agora (CVC, PICC, cateter de diálise)?","gatilho":"\\bCVC\\b|\\bPICC\\b|cateter venoso central|acesso central|shilley|permcath|duplo l[uú]men"},
- {"id":"insercao_cateter","pergunta":"O trecho afirma sinais de infecção no local de inserção de cateter (hiperemia, secreção, dor, calor)?","gatilho":"inser[cç][aã]o|[oó]stio|s[ií]tio de pun"},
- {"id":"ferida_purulenta","pergunta":"O trecho afirma secreção purulenta saindo de ferida operatória, incisão ou dreno?","gatilho":"purul|p[uú]s\\b|ferida op|\\bFO\\b|incis|dreno"},
- {"id":"ferida_flogose","pergunta":"O trecho afirma sinais inflamatórios na ferida operatória (dor, calor, hiperemia, edema)?","gatilho":"hiperemi|flog|calor local|edema|eritema|ferida op|\\bFO\\b"},
- {"id":"deiscencia","pergunta":"O trecho afirma deiscência ou abertura da ferida operatória?","gatilho":"deisc|abertura d|reabord|eviscer"},
- {"id":"abscesso","pergunta":"O trecho afirma abscesso ou coleção (ao exame, em imagem ou em reoperação)?","gatilho":"abscess|cole[cç][aã]o|empiema"},
- {"id":"dx_infeccao","pergunta":"O trecho traz diagnóstico ou suspeita de infecção ATUAL declarada pelo profissional (pneumonia, infecção urinária, infecção de ferida, sepse, infecção de corrente sanguínea)?","gatilho":"pneumon|\\bPAV\\b|\\bBCP\\b|\\bITU\\b|infec[cç][aã]o|seps|s[eé]ptic|\\bISC\\b|bacteremi"},
- {"id":"atb_novo","pergunta":"O trecho afirma início, troca ou escalonamento de antibiótico agora?","gatilho":"antibi|\\bATB\\b|inici|escalon|troc|tazocin|meropen|vancomic|ceftriax|cefepim|piperacil"},
- {"id":"outra_causa","pergunta":"O trecho atribui os sinais a uma causa NÃO infecciosa nomeada (ex.: atelectasia, congestão, TEP, reação a droga)?","gatilho":"atelect|congest|\\bTEP\\b|rea[cç][aã]o|n[aã]o infeccios|medicamentos"}
+ {
+  "id": "febre",
+  "pergunta": "O trecho afirma febre agora (a palavra febre/febril, ou temperatura de 38,0 °C ou mais escrita no trecho)?",
+  "gatilho": "febr|tax\\b|temperat|3[89][,.]\\d|pico t[eé]rmico|hiperterm"
+ },
+ {
+  "id": "calafrio",
+  "pergunta": "O trecho afirma calafrios ou tremores presentes agora?",
+  "gatilho": "calafri|tremor"
+ },
+ {
+  "id": "hipotensao",
+  "pergunta": "O trecho afirma hipotensão ou choque agora (escrito, ou PA sistólica abaixo de 90, ou PAM abaixo de 65, ou em uso de droga vasoativa)?",
+  "gatilho": "hipotens|choque|noradrenal|vasopress|\\bDVA\\b|droga vasoativa|instabilidade hemodin|\\bPA\\b|\\bPAM\\b|\\bPAS\\b|\\d{2,3} ?[x/] ?\\d{2,3}"
+ },
+ {
+  "id": "taquicardia",
+  "pergunta": "O trecho afirma taquicardia agora (escrito taquicárdico, ou FC acima de 100 bpm em adulto)?",
+  "gatilho": "taquic|\\bFC\\b|\\bbpm\\b"
+ },
+ {
+  "id": "leuco",
+  "pergunta": "O trecho afirma leucocitose (acima de 12.000) ou leucopenia (abaixo de 4.000) em exame atual, pela palavra ou pelo valor?",
+  "gatilho": "leuc|bastonet|desvio [aà] esquerda|hemograma"
+ },
+ {
+  "id": "consciencia",
+  "pergunta": "O trecho afirma alteração nova do nível de consciência (sonolência, confusão, rebaixamento)?",
+  "gatilho": "sonol|rebaix|confus|delir|torpor|desorient|glasgow"
+ },
+ {
+  "id": "secrecao_resp",
+  "pergunta": "O trecho afirma secreção respiratória purulenta, ou aumento/mudança da secreção ou da necessidade de aspiração?",
+  "gatilho": "secre[cç][aã]o tra|aspira|escarro|expector|secretiv|purul"
+ },
+ {
+  "id": "dispneia",
+  "pergunta": "O trecho afirma dispneia, taquipneia (ou FR acima de 22), tiragem ou tosse, novos ou em piora?",
+  "gatilho": "dispn|taquipn|tosse|tiragem|desconforto resp|esfor[cç]o resp|\\bFR\\b"
+ },
+ {
+  "id": "ausculta",
+  "pergunta": "O trecho afirma ausculta pulmonar com roncos, sibilos, estertores ou crepitantes?",
+  "gatilho": "ronc|sibil|esterto|crepit|\\bMV\\b|murm[uú]rio"
+ },
+ {
+  "id": "troca_gasosa",
+  "pergunta": "O trecho afirma piora da troca gasosa (dessaturação, mais oxigênio, aumento de parâmetros do ventilador)?",
+  "gatilho": "dessat|satura|fio2|peep|oxig|cateter nasal|m[aá]scara|\\bO2\\b"
+ },
+ {
+  "id": "imagem_torax",
+  "pergunta": "O trecho afirma exame de imagem do tórax com infiltrado, consolidação, opacidade ou cavitação?",
+  "gatilho": "infiltrad|consolida|opacid|cavita|\\bRX\\b|raio.?x|radiograf|tomograf|\\bTC\\b"
+ },
+ {
+  "id": "vm",
+  "pergunta": "O trecho afirma que o paciente está em ventilação mecânica invasiva (tubo orotraqueal ou traqueostomia em ventilador) agora?",
+  "gatilho": "\\bVM\\b|\\bTOT\\b|\\bTQT\\b|ventila[cç][aã]o mec|intuba|traqueost|extuba"
+ },
+ {
+  "id": "urinario",
+  "pergunta": "O trecho afirma sintoma urinário agora (disúria, urgência, polaciúria, dor suprapúbica ou lombar)?",
+  "gatilho": "dis[uú]ria|polaci|urg[eê]ncia mic|suprap[uú]b|lombar|giordano|ard[eê]ncia"
+ },
+ {
+  "id": "svd",
+  "pergunta": "O trecho afirma que o paciente está com sonda vesical de demora agora?",
+  "gatilho": "\\bSVD\\b|sonda vesical|cateter vesical|\\bfoley\\b|cistostom"
+ },
+ {
+  "id": "cvc",
+  "pergunta": "O trecho afirma que o paciente está com cateter venoso central agora (CVC, PICC, cateter de diálise)?",
+  "gatilho": "\\bCVC\\b|\\bPICC\\b|cateter venoso central|acesso central|shilley|permcath|duplo l[uú]men"
+ },
+ {
+  "id": "insercao_cateter",
+  "pergunta": "O trecho afirma sinais de infecção no local de inserção de cateter (hiperemia, secreção, dor, calor)?",
+  "gatilho": "inser[cç][aã]o|[oó]stio|s[ií]tio de pun"
+ },
+ {
+  "id": "ferida_purulenta",
+  "pergunta": "O trecho afirma secreção purulenta saindo de ferida operatória, incisão ou dreno?",
+  "gatilho": "purul|p[uú]s\\b|ferida op|\\bFO\\b|incis|dreno"
+ },
+ {
+  "id": "ferida_flogose",
+  "pergunta": "O trecho afirma sinais inflamatórios na ferida operatória (dor, calor, hiperemia, edema)?",
+  "gatilho": "hiperemi|flog|calor local|edema|eritema|ferida op|\\bFO\\b"
+ },
+ {
+  "id": "deiscencia",
+  "pergunta": "O trecho afirma deiscência ou abertura da ferida operatória?",
+  "gatilho": "deisc|abertura d|reabord|eviscer"
+ },
+ {
+  "id": "abscesso",
+  "pergunta": "O trecho afirma abscesso ou coleção (ao exame, em imagem ou em reoperação)?",
+  "gatilho": "abscess|cole[cç][aã]o|empiema"
+ },
+ {
+  "id": "dx_infeccao",
+  "pergunta": "O trecho traz diagnóstico ou suspeita de infecção ATUAL declarada pelo profissional (pneumonia, infecção urinária, infecção de ferida, sepse, infecção de corrente sanguínea)?",
+  "gatilho": "pneumon|\\bPAV\\b|\\bBCP\\b|\\bITU\\b|infec[cç][aã]o|seps|s[eé]ptic|\\bISC\\b|bacteremi"
+ },
+ {
+  "id": "atb_novo",
+  "pergunta": "O trecho afirma início, troca ou escalonamento de antibiótico agora?",
+  "gatilho": "antibi|\\bATB\\b|inici|escalon|troc|tazocin|meropen|vancomic|ceftriax|cefepim|piperacil"
+ },
+ {
+  "id": "outra_causa",
+  "pergunta": "O trecho atribui os sinais a uma causa NÃO infecciosa nomeada (ex.: atelectasia, congestão, TEP, reação a droga)?",
+  "gatilho": "atelect|congest|\\bTEP\\b|rea[cç][aã]o|n[aã]o infeccios|medicamentos"
+ }
 ]

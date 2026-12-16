@@ -20,7 +20,8 @@ from datetime import date
 AQUI = os.path.dirname(os.path.abspath(__file__))
 DADOS = os.path.join(AQUI, '..', 'dados')
 SAIDA = os.path.join(DADOS, 'bert')
-TAMANHO = int(sys.argv[1]) if len(sys.argv) > 1 else 3600
+TAMANHO = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
+POOL = int(sys.argv[2]) if len(sys.argv) > 2 else 10000
 random.seed(20261215)
 DEPURA = collections.Counter() if os.environ.get('BERT_DEPURA') else None
 
@@ -156,6 +157,46 @@ def trechos(texto, minimo=6, maximo=70):
     if atual and len(atual.split()) >= 3: saida.append(atual)
     return [s for s in saida if len(s.split()) <= maximo * 2 and re.search(r"[a-zà-ÿ]{4}", s)]
 
+def trechos_medios(texto, alvo=45, maximo=110):
+    """Blocos de várias frases (o contexto diz se é antecedente, exame físico ou plano)."""
+    saida = []; atual = []
+    for p in [p.strip() for p in re.split(r"(?<=[.!?;])\s+|\n+", texto) if p.strip()]:
+        n = sum(len(x.split()) for x in atual)
+        if atual and n + len(p.split()) > maximo: saida.append(' '.join(atual)); atual = []
+        atual.append(p)
+        if sum(len(x.split()) for x in atual) >= alvo: saida.append(' '.join(atual)); atual = []
+    if atual and sum(len(x.split()) for x in atual) >= 12: saida.append(' '.join(atual))
+    return [s for s in saida if len(s.split()) <= maximo * 1.5]
+
+def _num(s):
+    try: return float(s.replace('.', '').replace(',', '.')) if re.fullmatch(r"\d{1,3}\.\d{3}", s) else float(s.replace(',', '.'))
+    except ValueError: return None
+
+def categorias(s):
+    """O que torna o trecho interessante para a anotação (um trecho pode ter várias)."""
+    c = set(); m = lambda r: re.search(r, s, re.I)
+    for x in re.finditer(r"\b(?:tax|temp\w*|tº|t)\b\.?\s*(?:axilar)?\s*[:=]?\s*(?:de |até |at[eé] )?(3\d[.,]\d|3\d|4[01][.,]?\d?)\b", s, re.I):
+        v = _num(x.group(1)); c.add('temp_alta' if v and v >= 37.8 else 'temp_normal')
+    for x in re.finditer(r"\b(\d{2,3})\s*[x/]\s*(\d{2,3})\b", s):
+        a, b = int(x.group(1)), int(x.group(2))
+        if 50 <= a <= 260 and 20 <= b <= 160 and a > b: c.add('pa_baixa' if a < 100 else 'pa_normal')
+    for x in re.finditer(r"\bPAM\b\s*[:=]?\s*(\d{2,3})", s, re.I): c.add('pa_baixa' if int(x.group(1)) < 70 else 'pa_normal')
+    for x in re.finditer(r"\bFC\b\s*[:=]?\s*~?\s*(\d{2,3})", s, re.I): c.add('fc_alta' if int(x.group(1)) > 100 else 'fc_normal')
+    for x in re.finditer(r"\bFR\b\s*[:=]?\s*~?\s*(\d{1,2})", s, re.I): c.add('fr_alta' if int(x.group(1)) > 22 else 'fr_normal')
+    for x in re.finditer(r"\b(?:sat\w*|spo2?|sao2?|sao₂)\b\s*[:=]?\s*(\d{2,3})", s, re.I): c.add('sat_baixa' if int(x.group(1)) < 92 else 'sat_normal')
+    for x in re.finditer(r"\bleuc\w*\.?\s*[:=]?\s*(?:de |totais )?(\d{1,3}\.\d{3}|\d{3,6}|\d{1,2}[.,]\d{1,2})", s, re.I):
+        v = _num(x.group(1))
+        if v is None: continue
+        if v < 100: v *= 1000
+        c.add('leuco_alterado' if v > 12000 or v < 4000 else 'leuco_normal')
+    if m(r"hemograma|\bhb\b|plaq|bast[oõ]es|segmentados"): c.add('hemograma')
+    if NEGACAO.search(s): c.add('negacao')
+    if m(r"\b(pai|m[aã]e|irm[aã]o?s?|filh[oa]s?|espos[oa]|marido|av[oóô]|ti[oa]|familiar(es)?|hist[oó]ria familiar|\bHF\b)\b.{0,60}\b(faleceu|morreu|[oó]bito|teve|tem|com|interna|diagn|c[aâ]ncer|pneumon|infec|covid|tubercul|\bTB\b|febre)"): c.add('terceiros')
+    if m(r"\bh[aá] \d+|\bh[aá] (um|uma|dois|duas|tr[eê]s|alguns|algumas|cerca)|pr[eé]vi[oa]|\bHMP\b|\bHPP\b|\bHDA\b|antecedent|hist[oó]ri[ac]o? de|na inf[aâ]ncia|anterior(es|mente)?|\[D-\d|ex-|p[oó]s[- ]"): c.add('passado')
+    if m(r"\bse (houver|apresentar|febre|piora|necess)|\bcaso\b|avaliar|aguard|solicit|orient|risco de|programad|previs|sugiro|considerar|vigiar|atentar|observar"): c.add('hipotetico')
+    if m(r"nome do fluxo|c[oó]digo da classifica|classifica[cç][aã]o:"): c.add('triagem')
+    return c
+
 NEGACAO = re.compile(r"\b(sem|nega|negou|afebril|ausente|ausência|não|nao|nega-se|descartad|há \d|ontem|pr[eé]vi[oa]|hist[oó]ria de|se )\b", re.I)
 
 def main():
@@ -174,28 +215,53 @@ def main():
         try: base = date.fromisoformat((quando or '')[:10])
         except ValueError: base = None
         limpo = anonimizar(texto, base, proprio, R); estat['evoluções lidas'] += 1
-        for s in trechos(limpo):
+        for s in trechos(limpo) + trechos_medios(limpo):
             k = re.sub(r"\W+", ' ', chave(s))
             if k in vistos: estat['trechos repetidos'] += 1; continue
             vistos.add(k)
             g = [q['id'] for q in perguntas if q['re'].search(s)]
-            banco.append((s, g, bool(NEGACAO.search(s)), ide)); estat['trechos únicos'] += 1
-    # amostra enriquecida: por pergunta, metade com pista de negação/passado; mais uma parte ao acaso
-    escolhidos = {}; porq = TAMANHO * 3 // 4 // len(perguntas)
-    for q in perguntas:
-        cand = [i for i, b in enumerate(banco) if q['id'] in b[1] and i not in escolhidos]
-        neg = [i for i in cand if banco[i][2]]; pos = [i for i in cand if not banco[i][2]]
-        random.shuffle(neg); random.shuffle(pos)
-        for i in neg[:porq // 2] + pos[:porq - min(len(neg), porq // 2)]: escolhidos[i] = q['id']
-    resto = [i for i in range(len(banco)) if i not in escolhidos]; random.shuffle(resto)
-    for i in resto[:max(0, TAMANHO - len(escolhidos))]: escolhidos[i] = 'acaso'
+            banco.append((s, g, bool(NEGACAO.search(s)), ide, categorias(s))); estat['trechos únicos'] += 1
+    # ---- seleção: cotas por categoria (o que mais ensina), depois gatilhos por pergunta e uma parte ao acaso ----
+    COTAS = [('temp_alta', 220), ('pa_baixa', 200), ('fc_alta', 200), ('fr_alta', 90), ('sat_baixa', 110), ('leuco_alterado', 200),
+             ('temp_normal', 90), ('pa_normal', 60), ('fc_normal', 60), ('leuco_normal', 110), ('hemograma', 90),
+             ('terceiros', 200), ('passado', 280), ('hipotetico', 240), ('negacao', 320)]
+    FATOR = max(1, round(POOL / TAMANHO))
+    def sortear(fator):
+        escolhidos = {}; triagem = 0
+        def pega(cands, n, motivo):
+            nonlocal triagem
+            cands = [i for i in cands if i not in escolhidos]; random.shuffle(cands)
+            # metade trechos médios, metade curtos; modelos de triagem (texto repetitivo) limitados
+            longos = [i for i in cands if len(banco[i][0].split()) >= 30]; curtos = [i for i in cands if len(banco[i][0].split()) < 30]
+            ordem = [x for par in zip(longos, curtos) for x in par] + longos[len(curtos):] + curtos[len(longos):]
+            for i in ordem:
+                if n <= 0: break
+                if 'triagem' in banco[i][4]:
+                    if triagem >= 60 * fator: continue
+                    triagem += 1
+                escolhidos[i] = motivo; n -= 1
+        for cat, n in COTAS: pega([i for i, b in enumerate(banco) if cat in b[4]], n * fator, cat)
+        porq = 22 * fator
+        for q in perguntas: pega([i for i, b in enumerate(banco) if q['id'] in b[1] and not b[2]], porq, 'gatilho:' + q['id'])
+        total = TAMANHO * fator
+        pega(range(len(banco)), max(0, total - len(escolhidos)), 'acaso')
+        return escolhidos
+    random.seed(20261215); escolhidos = sortear(1)
+    random.seed(20261216); reserva = sortear(FATOR)          # o conjunto maior, de onde saem treino extra e o teste humano
+    for i in escolhidos: reserva.pop(i, None)
+    os.makedirs(SAIDA, exist_ok=True)
+    with open(os.path.join(SAIDA, 'reserva.jsonl'), 'w', encoding='utf-8') as f, open(os.path.join(SAIDA, 'chave-local-reserva.jsonl'), 'w', encoding='utf-8') as fk:
+        for i, motivo in list(reserva.items())[:POOL - TAMANHO]:
+            fid = 'R' + secrets.token_hex(5)
+            f.write(json.dumps({'id': fid, 'texto': banco[i][0], 'motivo': motivo}, ensure_ascii=False) + '\n')
+            fk.write(json.dumps({'id': fid, 'evolucao': banco[i][3]}, ensure_ascii=False) + '\n')
     os.makedirs(SAIDA, exist_ok=True)
     itens = list(escolhidos.items()); random.shuffle(itens)
     residuo = collections.Counter()
     with open(os.path.join(SAIDA, 'frases.jsonl'), 'w', encoding='utf-8') as f, open(os.path.join(SAIDA, 'chave-local.jsonl'), 'w', encoding='utf-8') as fk:
         for i, motivo in itens:
-            s, g, neg, ide = banco[i]; fid = 'F' + secrets.token_hex(5)
-            f.write(json.dumps({'id': fid, 'texto': s, 'gatilhos': g}, ensure_ascii=False) + '\n')
+            s, g, neg, ide, cats = banco[i]; fid = 'F' + secrets.token_hex(5)
+            f.write(json.dumps({'id': fid, 'texto': s, 'motivo': motivo}, ensure_ascii=False) + '\n')
             fk.write(json.dumps({'id': fid, 'evolucao': ide, 'motivo': motivo}, ensure_ascii=False) + '\n')
             # auditoria do que sobrou: nome do cadastro que não é palavra comum; maiúscula no meio da frase; dígitos longos
             for w in PALAVRA.findall(s):
@@ -215,7 +281,7 @@ def main():
         f.write('</ol>')
     print('trechos na amostra:', len(itens))
     for k, v in estat.most_common(): print('  ', k, v)
-    por = collections.Counter(m for _, m in itens); print('escolhidos por:', dict(por))
+    por = collections.Counter(m.split(':')[0] for _, m in itens); print('escolhidos por:', dict(por)); print('reserva:', len(reserva))
     tam = sorted(len(banco[i][0].split()) for i, _ in itens); print('palavras por trecho: mediana', tam[len(tam)//2], 'p95', tam[int(.95*len(tam))], 'máx', tam[-1])
     if DEPURA is not None:
         print('removidas que NÃO são nome de cadastro (mais comuns):', [(k[5:], v) for k, v in DEPURA.most_common(4000) if k.startswith('fora:')][:70])

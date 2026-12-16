@@ -576,6 +576,11 @@ traz o episódio com um nome mais profundo que o daqui. Bacteremia secundária f
 em investigação), com a topografia mais profunda/grave do grupo, e a fusão fica registrada
 nas observações.
 
+**Só acrescentar uma observação**: na segunda análise, quando ainda não dá para decidir (por
+exemplo, a enfermeira ligou para o paciente da vigilância pós-alta e soube de mais alguma coisa),
+escreva no campo de observação e use **Salvar observação (continua na lista)**. A anotação entra
+no diário do caso, com data e autor, e a suspeita segue na lista para confirmar ou descartar depois.
+
 **ISC ligada à cirurgia certa**: quem tem mais de uma cirurgia precisa que a infecção de
 sítio cirúrgico aponte para a cirurgia de origem. Na segunda análise (e ao editar um caso já
 registrado), quando a topografia é ISC, aparece a lista das cirurgias do paciente feitas até

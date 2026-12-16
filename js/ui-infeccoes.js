@@ -568,7 +568,7 @@ async function montarInfeccoes(conteudo) {
     areaSuspeitas.replaceChildren(el('div', { class: 'aviso-alerta' },
       el('div', { class: 'alerta-titulo' }, `${fmtInt(suspeitas.length)} suspeita(s) de IRAS aguardando confirmação`),
       el('div', { class: 'texto-suave' },
-        'A notificação oficial só existe depois da segunda análise. Clique na linha para confirmar ou descartar.'),
+        'A notificação oficial só existe depois da segunda análise. Clique na linha para confirmar, descartar ou só acrescentar uma observação (a suspeita continua na lista).'),
       tabela));
   }
 
@@ -672,7 +672,7 @@ async function montarInfeccoes(conteudo) {
       el('span', { class: 'texto-suave' }, 'a data da infecção passa a ser a data da cirurgia'));
     selTopo.addEventListener('change', () => { linhaCirurgia.style.display = ehISC(selTopo.value) ? '' : 'none'; });
     const campoNovaObs = el('textarea', { rows: 2, style: 'width:100%',
-      placeholder: 'observação da segunda análise (opcional) — entra no diário do caso' });
+      placeholder: 'observação da segunda análise (opcional) — entra no diário do caso; pode ser salva sozinha, sem decidir ainda' });
     const msg = el('p', { class: 'aviso-erro-texto' });
     const mesmaPessoa = normalizarTexto(caso.CriadoPor) === normalizarTexto(app.usuario);
 
@@ -759,6 +759,24 @@ async function montarInfeccoes(conteudo) {
       } catch (e) { msg.textContent = e.message; }
     }
 
+    /* Só a observação (16/12/2026): quem faz a segunda análise conseguiu mais informação (ex.:
+       ligou para o paciente da vigilância pós-alta) mas ainda não decide. A entrada vai para o
+       diário do caso e a suspeita CONTINUA na lista — nenhum outro campo é gravado. */
+    async function salvarSoObservacao() {
+      const texto = campoNovaObs.value.trim();
+      if (!texto) { msg.textContent = 'Escreva a observação antes de salvar.'; return; }
+      try {
+        await comTrava(['iras'], async () => {
+          const atualIras = await lerBanco('iras');
+          const alvo = atualIras.casos.find(k => k.ID_IRAS === caso.ID_IRAS);
+          if (!alvo) throw new Error('Caso não encontrado no banco.');
+          alvo.Observacoes = acrescentarObservacao(alvo.Observacoes, 'Observação', texto, app.usuario, agoraCurto());
+          await gravarBanco('iras', atualIras);
+        });
+        navegar('iras', { historico: 'substituir' });
+      } catch (e) { msg.textContent = e.message; }
+    }
+
     /* Descarte com reclassificação das culturas ligadas (09/12/2026): cada cultura recebe a
        classificação real — colonização, presente na admissão, contaminação ou repetição. */
     const painelDescarte = el('div', {});
@@ -804,6 +822,7 @@ async function montarInfeccoes(conteudo) {
       el('div', { class: 'linha-botoes' },
         el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(caso.Prontuario); } },
           'Ver ficha do paciente'),
+        el('button', { class: 'botao-secundario', title: 'Grava só a observação no diário do caso; a suspeita continua na lista para confirmar ou descartar depois', onclick: salvarSoObservacao }, 'Salvar observação (continua na lista)'),
         el('button', { class: 'botao-primario', onclick: () => decidir('confirmado') }, '✓ Confirmar notificação'),
         el('button', { class: 'botao-secundario', onclick: abrirDescarte }, 'Descartar suspeita')),
       painelDescarte,

@@ -432,6 +432,17 @@ function prepararRelatorio(linhas, linhaCabecalho, definicao, colunasDados, colu
   return saida;
 }
 
+/* Censo 2655 (16/12/2026): quando a linha traz o código da pessoa física, ele é a chave do
+   paciente (é o que a coluna `Prontuario` do banco sempre guardou) e o "Número do prontuário" do
+   relatório vai para NumeroProntuario. Sem código da pessoa (50023, 391) o registro não muda. */
+function codigoDaPessoaViraChave(registro) {
+  const codigo = normalizarProntuario(registro.CodigoPessoa);
+  if (!codigo) return registro;
+  registro.NumeroProntuario = normalizarProntuario(registro.Prontuario);
+  registro.Prontuario = codigo;
+  return registro;
+}
+
 function normalizarLinhas(linhas, linhaCabecalho, mapeamento, tipo, aliases) {
   const definicao = TIPOS_RELATORIO[tipo];
   const porCampo = {};
@@ -518,6 +529,8 @@ function normalizarLinhas(linhas, linhaCabecalho, mapeamento, tipo, aliases) {
       if (valor) temDado = true;
       registro[campo.id] = valor;
     }
+
+    codigoDaPessoaViraChave(registro);
 
     /* O valor da faixa vale para o grupo inteiro, mas nunca sobrescreve o que a própria
        linha trouxe — se um dia o relatório passar a ter a coluna, ela manda. */
@@ -3445,6 +3458,14 @@ function deduplicar(registros, existentes, tipo, opcoes) {
   const chaveComposta = r => TIPOS_RELATORIO[tipo].chaveNatural.map(campo => normalizarTexto(valorDeChave(r, campo, tipo))).join('|');
   const chavesExistentes = new Set();
   for (const r of existentes) { chavesExistentes.add(chaveNaturalDe(r, tipo)); if (TIPOS_RELATORIO[tipo].chaveOrigem) chavesExistentes.add(chaveComposta(r)); }
+  /* Internação: um atendimento do mesmo paciente é UMA internação, mesmo que a data de entrada
+     do relatório difira da que está no banco (16/12/2026: no censo do ano, 226 atendimentos já
+     gravados entrariam de novo só por isso; o banco já tinha 301 repetidos assim). É a mesma
+     identidade que atualizarInternacoesExistentes usa para completar alta e setor. */
+  const chaveAtendimento = r => tipo === 'internacoes' && String(r.Atendimento || '').trim()
+    ? 'at=' + normalizarTexto(r.Atendimento) + '|' + normalizarTexto(normalizarProntuario(r.Prontuario)) : '';
+  const atendimentosExistentes = new Set(existentes.map(chaveAtendimento).filter(Boolean));
+  const atendimentosVistos = new Set();
   const vistas = new Set();
   let novos = [];
   const duplicados = [], duplicadosInternos = [];
@@ -3452,6 +3473,10 @@ function deduplicar(registros, existentes, tipo, opcoes) {
     const chave = chaveNaturalDe(registro, tipo);
     const composta = TIPOS_RELATORIO[tipo].chaveOrigem ? chaveComposta(registro) : chave;
     const semOrigem = chave === composta;
+    const at = chaveAtendimento(registro);
+    if (at && atendimentosExistentes.has(at)) { duplicados.push(registro); continue; }
+    if (at && atendimentosVistos.has(at)) { duplicadosInternos.push(registro); continue; }
+    if (at) atendimentosVistos.add(at);
     if (chavesExistentes.has(chave) || (semOrigem && chavesExistentes.has(composta))) duplicados.push(registro);
     else if (vistas.has(chave) || (semOrigem && vistas.has(composta))) duplicadosInternos.push(registro);
     else { vistas.add(chave); vistas.add(composta); novos.push(registro); }
@@ -5063,6 +5088,8 @@ function montarLinhaImportada(registro, tipo, id, usuario, agora, tempoCorte) {
     linha.Categoria = categoriaDispositivo(registro.Dispositivo);
   } else if (tipo === 'internacoes') {
     linha.Obito = /obito/.test(normalizarTexto(registro.Desfecho)) ? 'S' : 'N';
+    linha.NumeroProntuario = registro.NumeroProntuario || '';
+    delete linha.CodigoPessoa;        /* já virou a chave Prontuario; não é coluna da internação */
   } else if (tipo === 'higiene_maos') {
     Object.assign(linha, normalizarObservacaoHigiene(linha));
     /* Object.assign copia, mas não apaga: a coluna crua da adesão precisa sair à mão. */
@@ -5341,6 +5368,9 @@ function atualizarInternacoesExistentes(internacoes, registros) {
       const valor = String(r[campo] || '').trim();
       if (valor && alvo[campo] !== valor) { alvo[campo] = valor; mudou = true; }
     }
+    /* o 2655 completa o prontuário verdadeiro nas internações que já existiam (16/12/2026) */
+    const numero = String(r.NumeroProntuario || '').trim();
+    if (numero && String(alvo.NumeroProntuario || '') !== numero) { alvo.NumeroProntuario = numero; mudou = true; }
     if (mudou) {
       alvo.Obito = /obito/.test(normalizarTexto(alvo.Desfecho)) ? 'S' : 'N';
       atualizadas++;
@@ -6076,7 +6106,7 @@ if (typeof module !== 'undefined' && module.exports) {
     respostaSimNao, regraAtbJaEmUso, horaDeFracao, minutosEntre, setorDeSepse, desfechoDeSepse, focoDeSepse, enriquecerSepse,
     internacoesNaData, resolverPorNomeEData, indicePorNome, indiceDeIdentificacao, identificarPaciente,
     situacaoAntibiotico,
-    preClassificarCultura, culturaDoPainel, aplicarRegraAdmissao, avaliarRegraAdmissao, REGRA_ADMISSAO_ATE_DIA, REGRA_ADMISSAO_READMISSAO_DIAS, REGRA_ADMISSAO_CIRURGIA_DIAS, germeDaCultura, agruparCulturasRepetidas, indiceSepse, culturaDeProtocoloSepse, JANELA_CULTURA_SEPSE,
+    codigoDaPessoaViraChave, preClassificarCultura, culturaDoPainel, aplicarRegraAdmissao, avaliarRegraAdmissao, REGRA_ADMISSAO_ATE_DIA, REGRA_ADMISSAO_READMISSAO_DIAS, REGRA_ADMISSAO_CIRURGIA_DIAS, germeDaCultura, agruparCulturasRepetidas, indiceSepse, culturaDeProtocoloSepse, JANELA_CULTURA_SEPSE,
     prepararRelatorio, adesaoHigiene, tipoPrecaucao, encerrarIsolamentosAusentes, encerrarIsolamentosPorSaida, seguiuProtocoloEmpirico, dataDoRelatorio, vincularAvaliacaoAPrescricao,
     momentoCanonico, categoriaProfissional, normalizarObservacaoHigiene, MOMENTOS_OMS,
     principioAtivo, aplicarObitos,

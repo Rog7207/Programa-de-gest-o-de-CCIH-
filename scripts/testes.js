@@ -8592,6 +8592,43 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('ata: esquema do banco de atas', !!esquemas.ESQUEMAS.atas && esquemas.ESQUEMAS.atas.abas.tarefas.includes('Responsavel'));
   }
 
+  console.log('\n== 147. Censo 2655: código da pessoa física é a chave; prontuário verdadeiro em coluna própria (16/12/2026) ==');
+  {
+    const cab = ['Sigla unidade', 'Data da entrada', 'Data da alta', 'Número do atendimento', 'Número do prontuário', 'Código Pessoa Física', 'Nome do paciente', 'Sexo', 'Anos', 'Meses', 'Dias',
+      'Código da clínica', 'Nome da clínica', 'Motivo de alta', 'Tipo de atendimento', 'Setor de atendimento', 'Tipo de acomodação', 'Leito', 'Complemento', 'Classificação por cor', 'Bairro', 'Município', 'Cid'];
+    const linhas = [cab,
+      ['XXXX', '01/12/2026 10:00:00', '05/12/2026 09:00:00', '9000001', '0555001', '700001', 'PACIENTE SINTETICO UM', 'F', '40', '2', '3', '1', 'Cirurgica', 'Alta melhorada', 'Internado', 'Emergência', 'Enfermaria', '12', '', 'Não Informado', 'Centro', 'Cidade', 'A000'],
+      ['XXXX', '02/12/2026 11:00:00', '', '9000002', '555002', '700002', 'PACIENTE SINTETICO DOIS', 'M', '61', '0', '9', '2', 'Hospitalista', '', 'Internado', 'Emergência', 'Enfermaria', '14', '', 'Não Informado', 'Centro', 'Cidade', 'B000']];
+    const map = imp.sugerirMapeamento(cab, linhas.slice(1), 'internacoes');
+    const dest = Object.fromEntries(map.filter(m => m.destino).map(m => [m.destino, m.cabecalho]));
+    verificar('mapeamento: "Código Pessoa Física" → CodigoPessoa, "Número do prontuário" → Prontuario (trocados na normalização), nada cai em NumeroProntuario direto',
+      dest.CodigoPessoa === 'Código Pessoa Física' && dest.Prontuario === 'Número do prontuário' && !dest.NumeroProntuario && dest.Atendimento === 'Número do atendimento', dest);
+    const { registros } = imp.normalizarLinhas(linhas, 0, map, 'internacoes', []);
+    verificar('a chave Prontuario recebe o código da pessoa física e NumeroProntuario o número do prontuário',
+      registros.length === 2 && registros[0].Prontuario === '700001' && registros[0].NumeroProntuario === '0555001' && registros[1].Prontuario === '700002' && registros[1].NumeroProntuario === '555002',
+      registros.map(r => [r.Prontuario, r.NumeroProntuario]));
+    const linha = imp.montarLinhaImportada(registros[0], 'internacoes', 'INT-1', 'teste', '2026-12-16', {});
+    verificar('linha gravada: chave = código da pessoa, prontuário verdadeiro na coluna nova, sem coluna CodigoPessoa, nome fora da internação',
+      linha.Prontuario === '700001' && linha.NumeroProntuario === '0555001' && !('CodigoPessoa' in linha) && !('NomePaciente' in linha) && linha.Atendimento === '9000001', linha);
+    verificar('esquema: a aba de internações ganhou a coluna NumeroProntuario (acrescentada na primeira abertura)', esquemas.ESQUEMAS.pacientes.abas.internacoes.includes('NumeroProntuario'));
+    // internação que já existia (importada pelo 50023, chave = código da pessoa) só é completada
+    const existentes = [{ ID_Internacao: 'INT-9', Prontuario: '700001', Atendimento: '9000001', DataInternacao: '2026-12-01', DataAlta: '', Desfecho: '' }];
+    const n = imp.atualizarInternacoesExistentes(existentes, registros);
+    verificar('reimportar pelo 2655 completa o prontuário verdadeiro (e a alta) na internação existente, sem trocar a chave',
+      n === 1 && existentes[0].Prontuario === '700001' && existentes[0].NumeroProntuario === '0555001' && existentes[0].DataAlta.startsWith('2026-12-05'), existentes[0]);
+    verificar('e não é duplicada: a chave natural bate com a do 50023', imp.deduplicar(registros, existentes, 'internacoes').novos.length === 1);
+    const outraData = [{ ID_Internacao: 'INT-8', Prontuario: '700002', Atendimento: '9000002', DataInternacao: '2026-11-30', DataAlta: '' }];
+    const d2 = imp.deduplicar(registros, outraData, 'internacoes');
+    verificar('mesmo atendimento e paciente com data de entrada diferente no banco não entra de novo (é duplicado, e é completado)',
+      d2.novos.length === 1 && d2.novos[0].Atendimento === '9000001' && d2.duplicados.length === 1, [d2.novos.length, d2.duplicados.length]);
+    verificar('o mesmo atendimento repetido dentro do arquivo entra uma vez só', imp.deduplicar(registros.concat([{ ...registros[0], DataInternacao: '2026-12-02' }]), [], 'internacoes').novos.length === 2);
+    verificar('mesmo atendimento com OUTRO paciente não é fundido', imp.deduplicar(registros, [{ Prontuario: '799999', Atendimento: '9000002', DataInternacao: '2026-12-02' }], 'internacoes').novos.length === 2);
+    // censo antigo (sem código da pessoa): nada muda
+    const cab2 = ['Data da entrada', 'Número do atendimento', 'Número do prontuário'];
+    const r2 = imp.normalizarLinhas([cab2, ['01/12/2026', '9000003', '700003']], 0, imp.sugerirMapeamento(cab2, [], 'internacoes'), 'internacoes', []).registros;
+    verificar('50023/391 (sem a coluna do código da pessoa): o prontuário do relatório continua sendo a chave', r2[0].Prontuario === '700003' && !r2[0].NumeroProntuario, r2[0]);
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

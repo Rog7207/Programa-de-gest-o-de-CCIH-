@@ -102,6 +102,29 @@ Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não 
 27. **calafrio:** tremor sozinho **não** é calafrio (nem em recém-nascido); precisa estar escrito
     calafrio.
 
+### Decisões da CCIH de 16/12/2026, depois do primeiro teste (28 a 34)
+
+28. **febre em curso × febre passada:** "febre há 5 dias", "com febre desde [D-3]", "episódios
+    de febre" na queixa atual = o paciente ainda tem febre: **sim**. "Teve febre há 5 dias",
+    "apresentou febre em [D-5]", "hoje afebril" = parou: nao.
+29. **atb_novo — contagem de dias:** antibiótico listado com "D0" ou "D1" (ou D2, D5…) é
+    antibiótico em uso, não decisão nova: nao. Só é sim com "novo esquema", "inicio", "troco",
+    "escalono" escritos.
+30. **atb_novo — decisão do médico:** "será necessário ATB", "indicado antibiótico", "vou
+    iniciar" = o médico vai colocar antibiótico: **sim**. Condicional continua nao ("se febre,
+    iniciar ATB", "avaliar necessidade de ATB").
+31. **troca_gasosa:** paciente que estava sem oxigênio e passa a precisar ("necessitando de O₂
+    2 L", "instalado CN"), ou "hipoxemia"/"cianose" escritos: **sim**. Oxigênio estável já em
+    uso ("mantém CN 2 L") continua nao.
+32. **dispneia:** FR alta em paciente no ventilador ou em VNI (FR do aparelho, junto de PEEP,
+    PIP, PSV, FiO₂) **não conta**. Só conta FR do paciente em respiração espontânea ou a
+    palavra (taquipneico, dispneico).
+33. **dx_infeccao em lista de problemas:** diagnóstico infeccioso na lista "Atual" ou de
+    problemas vale sim mesmo com data antiga ao lado ("Choque séptico de foco abdominal
+    ([D-7])"): pela frase não dá para saber que acabou. Só é nao quando o trecho diz que foi
+    tratado, resolvido ou é de internação anterior.
+34. **Infestação não é infecção:** pediculose e escabiose são nao em dx_infeccao.
+
 ## Trechos sobre outra pessoa
 
 "Pai faleceu de pneumonia", "filha com febre em casa", história familiar: tudo **nao**. Só conta
@@ -110,7 +133,7 @@ o que é do paciente.
 ## Regras por pergunta que costumam gerar erro
 
 - **secrecao_resp**: secreção clara/hialina em pequena quantidade é nao; purulenta, espessa amarelada/esverdeada, ou "aumento da secreção/aspirações" é sim.
-- **troca_gasosa**: precisa de PIORA (dessaturou, aumentou O₂/FiO₂/PEEP); "em AA, sat 96%" e "mantém CN 2 L" são nao.
+- **troca_gasosa**: precisa de PIORA (dessaturou, passou a precisar de O₂, aumentou O₂/FiO₂/PEEP); "em AA, sat 96%" e "mantém CN 2 L" são nao.
 - **vm / svd / cvc**: sim só se o dispositivo está em uso agora; "retirado", "sacou", "previsto" são nao.
 - **ferida_purulenta** × **secrecao_resp**: purulenta de ferida/dreno não é respiratória, e vice-versa.
 - **dx_infeccao**: diagnóstico ou suspeita de infecção ativa escrita pelo profissional; antecedente ("ITU de repetição"), profilaxia e "sem sinais de infecção" são nao.

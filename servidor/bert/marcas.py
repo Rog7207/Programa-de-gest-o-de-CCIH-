@@ -51,9 +51,9 @@ def _leuco(v, faixa):
 
 REGRAS = [
     (re.compile(r"\b(?:tax|temp\w*|tº|t)\b\.?\s*(?:axilar)?\s*[:=]?\s*(?:de |até |at[eé] )?(3\d[.,]\d|3\d|4[01][.,]?\d?)\b", re.I), _temp),
-    (re.compile(r"\bFC\b\s*[:=]?\s*~?\s*(\d{2,3})\b", re.I), lambda v, f: _fc(v, f)),
-    (re.compile(r"\bFR\b\s*[:=]?\s*~?\s*(\d{1,2})\b", re.I), _fr),
-    (re.compile(r"\b(?:sat\w*|spo2?|sao2?|sao₂)\s*[:=]?\s*(\d{2,3})\b", re.I), _sat),
+    (re.compile(r"(?:\bFC\b|frequ[eê]ncia card[ií]aca)\s*(?:de\s+)?[:=\s]*~?\s*(\d{2,3})\b", re.I), lambda v, f: _fc(v, f)),
+    (re.compile(r"(?:\bFR\b|frequ[eê]ncia respirat[oó]ria)\s*(?:de\s+)?[:=\s]*~?\s*(\d{1,2})\b", re.I), _fr),
+    (re.compile(r"\b(?:sat\w*|spo|sao)[2²₂]?\s*(?:de\s+)?[:=\s]*~?\s*(\d{2,3})\b", re.I), _sat),
     (re.compile(r"\bleuc\w*\.?\s*[:=;]?\s*(?:de |totais )?(\d{1,3}\.\d{3}|\d{3,6}|\d{1,2}[.,]\d{1,2})\b", re.I), _leuco),
 ]
 URINA = re.compile(r"\bEQU\b|\bEAS\b|\bPU\b|urin|sedimento|nitrito|/ ?[µu]l|/ ?campo|p/c\b|leucocit[uú]ria", re.I)
@@ -98,6 +98,7 @@ def _testes():
         ('leuco 15.000', 'crianca', 'leuco 15.000 (alto)'),
         ('em [D-3] iniciou ATB, leito 12, 3x ao dia', 'adulto', 'em [D-3] iniciou ATB, leito 12, 3x ao dia'),
         ('EQU: nitrito positivo, leucócitos 427,5/µL', 'adulto', 'EQU: nitrito positivo, leucócitos 427,5/µL'),
+        ('SpO²: 88% e SpO₂ de 90%, frequência cardíaca de 83 bpm, FR: : 31 mpm', 'adulto', 'SpO²: 88 (baixa)% e SpO₂ de 90 (baixa)%, frequência cardíaca de 83 (normal) bpm, FR: : 31 (alta) mpm'),
         ('FiO2 40% PEEP 8', 'adulto', 'FiO2 40% PEEP 8'),
     ]
     falhas = 0

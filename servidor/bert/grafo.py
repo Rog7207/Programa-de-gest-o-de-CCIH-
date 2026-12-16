@@ -2,11 +2,18 @@
 """Triagem global de IRAS — o GRAFO: do banco até "vai ao 9B, por este fluxograma" (16/12/2026).
 
 Passos, por internação e por dia:
-  1. Pré-exclusão (determinística): o dia só é analisado se a internação já tem 3 dias (D3 em diante,
-     contando da chegada), ou há cirurgia nos últimos 30 dias, ou alta de outra internação nos 3 dias
-     antes da chegada. Fora disso: sem suspeita.
+  1. Pré-exclusão (determinística): o dia só é analisado depois do 3º dia da internação (D4 em diante,
+     contando da chegada — até D3 é presente na admissão, como na regra das culturas), ou se há
+     cirurgia nos últimos 30 dias (90 se com prótese/implante), ou alta de outra internação nos 3 dias
+     antes da chegada. Fora disso: sem suspeita. (Prazos: decisão da CCIH, 16/12/2026.)
+     Antes de D3, a cirurgia recente libera SÓ o fluxograma de ISC (decisão da CCIH, 16/12/2026).
   2. Pré-inclusão: cultura positiva colhida em dia elegível vai DIRETO ao 9B, pelo fluxograma do
      material (hemocultura → IPCS, urocultura → ITU, secreção traqueal → respiratória, ferida → ISC).
+     Não vão: cultura de vigilância (swab, rastreio, pesquisa de SGB), leite, água e controle
+     ambiental; e o provável contaminante — germe comum de pele (SCN, Bacillus, Corynebacterium,
+     Cutibacterium, Micrococcus, Aerococcus, S. viridans) em hemocultura de amostra única (sem outra
+     hemocultura com o mesmo germe no mesmo dia ou no seguinte). Em recém-nascido o contaminante
+     segue ao 9B (critério do manual de neonatologia: a CCIH decide).
   3. Sinais determinísticos: sinais vitais do sistema (2411) pelos mesmos limites das marcas;
      antibiótico novo pela prescrição (profilaxia cirúrgica fora); VM pelo checklist; cirurgia.
   4. BERT: evoluções do dia, anonimizadas e cortadas como no treino; uma resposta por pergunta.
@@ -16,7 +23,7 @@ Passos, por internação e por dia:
        'especifico' sinal do sítio + sinal sistêmico do MESMO fluxograma (ou cultura, antibiótico
                     novo, suspeita escrita; ISC: um sinal local com cirurgia recente basta).
      Presente na admissão: a infecção que motivou a internação, escrita em qualquer dia ("D5 de
-     internação por pneumonia", "motivo de internação: ITU") ou como suspeita em D1–D2. Enquanto durar
+     internação por pneumonia", "motivo de internação: ITU") ou como suspeita em D1–D3. Enquanto durar
      o prazo desse foco (JANELA_ADMISSAO dias da chegada), suspeita escrita, antibiótico novo e sinais
      do MESMO fluxograma são descartados; só cultura positiva continua indo ao 9B, com a etiqueta.
      Depois do prazo o foco volta a abrir caso, com a etiqueta "foco presente na admissão".
@@ -31,7 +38,7 @@ fica em bert/rodar_grafo.py. Nada sai deste computador.
 import re
 from datetime import date, timedelta
 
-ATE_DIA = 3; CIRURGIA_DIAS = 30; READMISSAO_DIAS = 3; JANELA = 1
+ATE_DIA = 3; CIRURGIA_DIAS = 30; CIRURGIA_IMPLANTE_DIAS = 90; READMISSAO_DIAS = 3; JANELA = 1
 JANELA_ADMISSAO = 14            # dias, da chegada, em que o foco da internação não abre caso de novo (decisão da CCIH, 16/12/2026)
 
 SISTEMICOS = ['febre', 'hipotermia', 'hipotensao', 'leuco', 'leuco_ped', 'calafrio', 'consciencia', 'apneia', 'fc_lactente']
@@ -44,7 +51,28 @@ FLUXOS = {
     'isc': {'sitio': ['ferida_purulenta', 'ferida_flogose', 'deiscencia', 'abscesso'], 'cultura': r'ferida|partes moles|fragmento|tecido|abscess',
             'foco': r'ferida|\bisc\b|s[ií]tio cir|deisc|\bfo\b|incis|mediastinit|abscess|cole[cç][aã]o'},
 }
-FORA_CULTURA = re.compile(r'swab de vigil|leite materno|sgb|swab (nasal|retal|vaginal)', re.I)
+FORA_CULTURA = re.compile(r'swab|vigil[aâ]ncia|rastreio|sgb|grupo b|leite|lact[aá]rio|[aá]gua|dialisato|osmose', re.I)     # vigilância, leite, água
+SCN = re.compile(r'coagulase.?negativ|\bscn\b|epidermidis|haemolyticus|hominis|capitis|warneri|simulans', re.I)
+OUTROS_CONTAMINANTES = re.compile(r'bacillus|corynebacter|cutibacter|propionibacter|micrococcus|aerococcus|viridans', re.I)
+
+def contaminante_comum(germe):
+    g = str(germe or '')
+    if re.search(r'aureus|lugdunensis|saprophyticus|anthracis|diphtheriae', g, re.I): return False
+    return bool(SCN.search(g) or OUTROS_CONTAMINANTES.search(g))
+
+def triar_culturas(culturas, faixa='adulto'):
+    """Passo 2. `culturas`: [(date, material, germe)] positivas do paciente (todas, para achar a 2ª amostra).
+    Devolve (passam, ficam) — ficam = [(date, material, germe, motivo)]."""
+    passam, ficam = [], []
+    for d, material, germe in culturas:
+        if FORA_CULTURA.search(str(material or '')) or re.search(r'coliforme', str(germe or ''), re.I):
+            ficam.append((d, material, germe, 'cultura de vigilância / leite / ambiental')); continue
+        if re.search(r'hemocultura|sangue', str(material or ''), re.I) and contaminante_comum(germe) and faixa != 'rn':
+            g = str(germe or '').strip().lower()
+            pares = [1 for d2, m2, g2 in culturas if re.search(r'hemocultura|sangue', str(m2 or ''), re.I) and str(g2 or '').strip().lower() == g and abs((d2 - d).days) <= 1]
+            if len(pares) < 2: ficam.append((d, material, germe, 'provável contaminante (amostra única)')); continue
+        passam.append((d, material, germe))
+    return passam, ficam
 SEM_ACENTO = str.maketrans('áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ', 'aaaaeeiooouc' + 'AAAAEEIOOOUC')
 
 def dia(s):
@@ -52,13 +80,17 @@ def dia(s):
     except ValueError: return None
 
 def elegivel(d, chegada, cirurgias=(), alta_anterior=None):
-    """Passo 1. Devolve (True/False, motivo). `cirurgias` são datas; `alta_anterior` a alta de outra internação."""
+    """Passo 1. Devolve (True/False, motivo, só_isc). `cirurgias`: [(data, com_implante)]; `alta_anterior` a alta
+    de outra internação. só_isc: o dia só está aberto pela cirurgia recente — vale apenas o fluxograma de ISC."""
     n = (d - chegada).days + 1
-    if n >= ATE_DIA: return True, f'D{n} da internação'
-    for c in cirurgias:
-        if 0 <= (d - c).days <= CIRURGIA_DIAS: return True, f'D{n}, mas cirurgia {(d - c).days} d antes'
-    if alta_anterior and 0 <= (chegada - alta_anterior).days <= READMISSAO_DIAS: return True, f'D{n}, mas reinternação (alta {(chegada - alta_anterior).days} d antes)'
-    return False, f'D{n}: antes de D{ATE_DIA}, sem cirurgia nem reinternação'
+    if n > ATE_DIA: return True, f'D{n} da internação', False
+    if alta_anterior and 0 <= (chegada - alta_anterior).days <= READMISSAO_DIAS: return True, f'D{n}, mas reinternação (alta {(chegada - alta_anterior).days} d antes)', False
+    if cirurgia_na_janela(d, cirurgias): return True, f'D{n}, mas cirurgia na janela de ISC (só ISC)', True
+    return False, f'D{n}: até D{ATE_DIA}, sem cirurgia nem reinternação', False
+
+def cirurgia_na_janela(d, cirurgias):
+    """Há cirurgia até 30 dias antes de d (90 se com prótese/implante)?"""
+    return any(0 <= (d - c).days <= (CIRURGIA_IMPLANTE_DIAS if imp else CIRURGIA_DIAS) for c, imp in cirurgias)
 
 def fluxo_da_cultura(material):
     m = str(material or '').lower()
@@ -109,13 +141,14 @@ def sinais_vitais(medida, faixa='adulto'):
         s['hipotensao'] = f'PAS {pas:.0f}' if pas is not None and pas < 90 else f'PAM {pam:.0f}'
     return s
 
-def decidir(dias, culturas=(), cirurgias=(), regra='especifico', admissao=None):
+def decidir(dias, culturas=(), cirurgias=(), regra='especifico', admissao=None, so_isc=()):
     """Passo 5. `dias`: {date: {sinal: [(fonte, evidência)]}} só dos dias elegíveis.
     `culturas`: [(date, material, germe)] positivas em dia elegível. Devolve os encaminhamentos
     [{dia, fluxo, motivo, sinais}] — um por dia e fluxograma (rodar_grafo junta dias seguidos em episódios)."""
     saida = []
     admissao = admissao or {}                                       # {fluxo: último dia do prazo do foco da internação}
     def manda(d, fluxo, motivo, sinais):
+        if d in so_isc and fluxo != 'isc': return                   # dia aberto só pela cirurgia: só ISC
         if fluxo in admissao and d <= admissao[fluxo] and not motivo.startswith('cultura'): return
         saida.append({'dia': d, 'fluxo': fluxo, 'motivo': motivo + (' (foco presente na admissão)' if fluxo in admissao else ''), 'sinais': sorted(sinais)})
     for d, material, germe in culturas:
@@ -127,7 +160,7 @@ def decidir(dias, culturas=(), cirurgias=(), regra='especifico', admissao=None):
             for s, ev in dias.get(d + timedelta(days=k), {}).items(): jan.setdefault(s, []).extend(ev)
         hoje = dias[d]; infec = [s for s in jan if s not in CONTEXTO]
         sist = [s for s in jan if s in SISTEMICOS]
-        cir = any(0 <= (d - c).days <= 90 for c in cirurgias)
+        cir = cirurgia_na_janela(d, cirurgias)
         por_fluxo = {f: [s for s in FLUXOS[f]['sitio'] if s in jan] for f in FLUXOS}
         if not cir: por_fluxo['isc'] = []                           # sinal de ferida sem cirurgia não é ISC
         def focos(s):                                               # fluxos nomeados nos trechos de hoje; senão, os sítios da janela
@@ -166,10 +199,22 @@ def episodios(encaminhamentos, folga=2):
 
 def _testes():
     D = date(2026, 12, 1); d = lambda n: D + timedelta(days=n); ev = lambda t='': [('bert', t)]
-    assert elegivel(d(1), D)[0] is False and elegivel(d(2), D)[0] is True
-    assert elegivel(d(0), D, cirurgias=[d(-10)])[0] and not elegivel(d(0), D, cirurgias=[d(-40)])[0]
-    assert elegivel(d(0), D, alta_anterior=d(-2))[0] and not elegivel(d(0), D, alta_anterior=d(-9))[0]
-    assert fluxo_da_cultura('Hemocultura') == 'ipcs' and fluxo_da_cultura('Urocultura') == 'itu' and fluxo_da_cultura('Swab de vigilância') is None
+    assert elegivel(d(2), D)[0] is False and elegivel(d(3), D)[::2] == (True, False)               # D3 ainda é admissão; D4 entra
+    assert elegivel(d(0), D, cirurgias=[(d(-10), False)])[::2] == (True, True) and not elegivel(d(0), D, cirurgias=[(d(-40), False)])[0]
+    assert elegivel(d(0), D, cirurgias=[(d(-40), True)])[::2] == (True, True) and not elegivel(d(0), D, cirurgias=[(d(-95), True)])[0]      # prótese: 90 dias
+    assert elegivel(d(4), D, cirurgias=[(d(-10), False)])[::2] == (True, False)                    # de D4 em diante vale tudo
+    assert elegivel(d(0), D, alta_anterior=d(-2))[::2] == (True, False) and not elegivel(d(0), D, alta_anterior=d(-9))[0]
+    # dia aberto só pela cirurgia: febre + secreção não abrem respiratório; ferida abre ISC
+    pos = {d(1): {'febre': ev(), 'secrecao_resp': ev(), 'ferida_purulenta': ev()}}
+    assert [(e['dia'], e['fluxo']) for e in decidir(pos, cirurgias=[(d(0), False)], so_isc={d(1)})] == [(d(1), 'isc')]
+    # culturas: vigilância e contaminante de amostra única ficam; contaminante em duas amostras passa; em RN passa
+    H = 'Hemocultura'; scn = 'Staphylococcus coagulase-negativo'
+    assert triar_culturas([(d(4), 'Swab de vigilância', 'KPC'), (d(4), 'Swab vaginal (pesquisa de SGB)', 'S. agalactiae'), (d(4), 'Leite materno', 'x')])[0] == []
+    assert triar_culturas([(d(4), H, scn)])[1][0][3].startswith('provável contaminante') and triar_culturas([(d(4), H, 'Bacillus spp')])[0] == []
+    assert len(triar_culturas([(d(4), H, scn), (d(5), H, scn)])[0]) == 2 and len(triar_culturas([(d(4), H, scn), (d(7), H, scn)])[0]) == 0
+    assert len(triar_culturas([(d(4), H, scn)], 'rn')[0]) == 1 and len(triar_culturas([(d(4), H, 'Staphylococcus aureus')])[0]) == 1
+    assert len(triar_culturas([(d(4), 'Urocultura', scn)])[0]) == 1
+    assert fluxo_da_cultura('Hemocultura') == 'ipcs' and fluxo_da_cultura('Urocultura') == 'itu' and fluxo_da_cultura('Swab de vigilância') is None and fluxo_da_cultura('Swab vaginal (pesquisa de SGB)') is None
     assert fluxo_da_cultura('Secreção traqueal') == 'respiratoria' and fluxo_da_cultura('Líquido ascítico') == 'indefinido'
     assert foco_do_texto('Inicio tazocin por PAV') == ['respiratoria'] and foco_do_texto('ITU complicada') == ['itu'] and foco_do_texto('sepse') == []
     assert sinais_vitais({'Temp': '38.4', 'FC': '118', 'PAS': '84', 'SatO2': '97'}) == {'febre': 'Tax 38.4', 'taquicardia': 'FC 118', 'hipotensao': 'PAS 84'}
@@ -186,7 +231,7 @@ def _testes():
     assert f({d(3): {'vm': ev(), 'svd': ev(), 'taquicardia': ev()}}, regra='um') == []
     # ferida só é ISC com cirurgia
     fer = {d(3): {'ferida_purulenta': ev()}}
-    assert f(fer) == [] and f(fer, cirurgias=[d(-5)]) == [(d(3), 'isc')]
+    assert f(fer) == [] and f(fer, cirurgias=[(d(-5), False)]) == [(d(3), 'isc')] and f(fer, cirurgias=[(d(-50), False)]) == [] and f(fer, cirurgias=[(d(-50), True)]) == [(d(3), 'isc')]
     # suspeita escrita: foco do trecho; sem foco, sítio da janela; sem nada, indefinido
     assert f({d(3): {'dx_infeccao': ev('HD: pneumonia nosocomial')}}) == [(d(3), 'respiratoria')]
     assert f({d(3): {'dx_infeccao': ev('sepse?'), 'urinario': ev()}}) == [(d(3), 'itu')]

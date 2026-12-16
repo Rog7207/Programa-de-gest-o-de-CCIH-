@@ -84,7 +84,7 @@ def foco_de_internacao(trecho):
     for t in (str(trecho or ''), str(trecho or '').translate(SEM_ACENTO)):
         for m in INTERNACAO_POR.finditer(t):
             alvo = re.split(r'\b(?:evolu|complic|apresent|desenvolv|no momento|agora)', m.group(1), flags=re.I)[0]      # o que vem depois já não é o motivo
-            achados |= {f for f, r in FOCO_ADMISSAO.items() if re.search(r, alvo, re.I)}
+            achados |= {f for f, r in FOCO_ADMISSAO.items() if re.search(r'(?:' + r + r')(?![^,/+]{0,25}\?)', alvo, re.I)}      # "PNM?" é hipótese, não motivo afirmado: o caso segue ao fluxograma
     return sorted(achados)
 
 def sinais_vitais(medida, faixa='adulto'):
@@ -192,6 +192,7 @@ def _testes():
     # foco da internação: dentro do prazo só a cultura passa; depois do prazo abre com a etiqueta
     assert foco_de_internacao('D5 de internação por pneumonia comunitária') == ['respiratoria'] and foco_de_internacao('Motivo de internação - ITU complicada') == ['itu']
     assert foco_de_internacao('internado por AVC; evoluiu com pneumonia') == [] and foco_de_internacao('interna para tratamento de pielonefrite') == ['itu']
+    assert foco_de_internacao('Motivo de internação: Asma exacerbada PNM?') == [] and foco_de_internacao('Motivo de internação: PNM, asma?') == ['respiratoria']
     pn = {d(3): {'dx_infeccao': ev('pneumonia'), 'atb_novo': ev('escalono por piora da pneumonia')}}
     assert f(pn, admissao={'respiratoria': d(13)}) == [] and f(pn, admissao={'itu': d(13)}) == [(d(3), 'respiratoria')]
     assert f(pn, admissao={'respiratoria': d(13)}, culturas=[(d(3), 'Secreção traqueal', 'Klebsiella')]) == [(d(3), 'respiratoria')]

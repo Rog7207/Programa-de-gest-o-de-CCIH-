@@ -78,7 +78,7 @@ Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não 
 17. **Diagnóstico com interrogação** ("pneumonia?", "ITU?"): dx_infeccao sim (é suspeita declarada).
     "Não descarto infecção", "afastar infecção" e "sem sinais de infecção": nao. "Choque?" sozinho
     não é hipotensao.
-18. **insercao_cateter** vale para qualquer cateter vascular, central ou periférico (flebite com
+18. **insercao_cateter** vale para qualquer cateter venoso, central ou periférico (flebite com
     hiperemia, dor ou secreção no local da punção: sim). Gastrostomia, traqueostomia e dreno não
     são cateter vascular: nao.
 19. **ferida_purulenta, ferida_flogose, deiscencia** são só de ferida operatória, incisão ou dreno.
@@ -87,6 +87,20 @@ Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não 
     desorientado, rebaixado, Glasgow abaixo de 15). É nao quando o trecho diz que é o basal do
     paciente, ou que é por sedação em curso.
 21. **atb_novo:** antibiótico iniciado como profilaxia (cirúrgica, de parto) é nao.
+
+### Decisões da CCIH de 15/12/2026 (22 a 27)
+
+22. **imagem_torax:** conta consolidação, infiltrado, opacidade, cavitação e **derrame pleural**.
+    **Atelectasia sozinha não conta.** Derrame pericárdico não é imagem de pulmão: nao.
+23. **Laudo do radiologista conta** como achado: se o laudo traz as palavras acima ou a palavra
+    "pneumonia", imagem_torax é sim (e "pneumonia" no laudo também vale para dx_infeccao).
+24. **Imagem sem data conta** (trata-se como atual). Imagem com data antiga segue a decisão 2.
+25. **abscesso:** "coleção" afirmada (em exame ou no leito cirúrgico) conta, mesmo sem a palavra
+    abscesso. "Sem coleção", "avaliar coleção" e coleção de internação anterior: nao.
+26. **insercao_cateter:** cateter arterial (PAI) e introdutor **não** contam; só cateter venoso,
+    central ou periférico.
+27. **calafrio:** tremor sozinho **não** é calafrio (nem em recém-nascido); precisa estar escrito
+    calafrio.
 
 ## Trechos sobre outra pessoa
 

@@ -3,7 +3,7 @@
 
 Um modelo só para todas as perguntas: a entrada é o par (pergunta, trecho com marcas numéricas)
 e a saída é sim ou não. Treina com os trechos reais anotados (anotacoes.jsonl) e, se pedido, com
-os sintéticos (sinteticos.jsonl); parte dos sintéticos é encaixada dentro de um trecho real sem
+os sintéticos (sinteticos.jsonl e a leva dirigida sinteticos2.jsonl); parte dos sintéticos é encaixada dentro de um trecho real sem
 achado, para ter o comprimento e o ruído dos reais. A validação é SÓ com trechos reais, separados
 por evolução (a mesma evolução nunca fica nos dois lados). O teste de verdade é o da CCIH
 (teste-ccih.jsonl), usado quando existir.
@@ -90,7 +90,7 @@ def main():
     a.add_argument('--epocas', type=int, default=4); a.add_argument('--lr', type=float, default=3e-5); a = a.parse_args()
     rnd = random.Random(11); torch.manual_seed(11); dev = 'cuda'
     treino, val = separar(ler('anotacoes.jsonl'))
-    sint = [] if a.sem_sinteticos else ler('sinteticos.jsonl')
+    sint = [] if a.sem_sinteticos else ler('sinteticos.jsonl') + (ler('sinteticos2.jsonl') if os.path.exists(os.path.join(DADOS, 'sinteticos2.jsonl')) else [])
     print(f'treino: {len(treino)} reais + {len(sint)} sintéticos | validação: {len(val)} reais', flush=True)
     tok = AutoTokenizer.from_pretrained(a.base)
     modelo = AutoModelForSequenceClassification.from_pretrained(a.base, num_labels=2).to(dev)

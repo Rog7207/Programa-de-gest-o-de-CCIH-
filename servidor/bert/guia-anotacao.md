@@ -68,7 +68,7 @@ Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não 
 13. **Tosse:** só conta em dispneia se nova, em piora ou produtiva; "tosse eficaz" descrita pela
     fisioterapia é nao.
 
-## Segunda leva de decisões (provisórias, a confirmar pela CCIH)
+## Segunda leva de decisões (confirmadas pela CCIH em 15/12/2026)
 
 14. **CPAP, VNI, BiPAP, cateter nasal de alto fluxo:** não são ventilação invasiva — vm nao, mesmo
     com PEEP e FiO2 escritos.

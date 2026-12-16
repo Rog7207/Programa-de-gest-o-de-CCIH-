@@ -32,10 +32,41 @@ Muitos trechos trazem só o número, sem a palavra. O número decide:
 | troca_gasosa | saturação abaixo de 92% ou aumento de O₂/FiO₂/PEEP descrito | saturação 92% ou mais sem menção de piora |
 | leuco | leucócitos acima de 12.000 ou abaixo de 4.000 (aceite "12,3" ou "12.3 mil" como 12.300) | entre 4.000 e 12.000; "sem leucocitose" |
 
-Os limites são de adulto. Se o trecho mostra que é criança ou recém-nascido e o valor é limítrofe,
-responda pelo limite de adulto e marque `duvida: true`.
+Os limites desta tabela são os de adulto; os pediátricos estão no texto das perguntas `[criança…]`.
 
 Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não der para saber, o pior.
+
+## Decisões tomadas depois do piloto (15/12/2026)
+
+1. **Adulto e criança têm perguntas separadas.** As perguntas marcadas `[adulto]` usam o limite
+   de adulto; as marcadas `[criança…]` / `[até 14 anos]` usam o limite pediátrico do critério da
+   Anvisa. Responda TODAS para todo trecho, olhando só o número ou a palavra, sem tentar adivinhar
+   a idade: "FC 181" é sim em taquicardia [adulto] e sim em fc_lactente; "FC 128" é sim em
+   taquicardia [adulto] e nao em fc_lactente. Quem escolhe qual pergunta vale para o paciente é o
+   fluxograma, pela idade do cadastro. Febre (38,0 °C ou mais) é a mesma para todas as idades.
+2. **Exame "atual":** sem data, ou datado de [D-2] a [D+0]. De [D-3] para trás é nao.
+3. **Dispositivo em lista** ("Invasivos: TOT, SVD, CVC"): conta como em uso, mesmo com data de
+   inserção antiga ao lado. TOT listado ou parâmetros de ventilador (PEEP, FiO2, modo) = vm sim.
+   Só "pressão de cuff" ou só "TQT" sem ventilador = vm nao.
+4. **Sonda vesical de alívio / intermitente:** svd nao.
+5. **Cateter umbilical (CUV, CUA), PICC, Shilley, Permcath, cateter de diálise:** cvc sim.
+6. **dx_infeccao** inclui diagnóstico infeccioso ativo sem a palavra "infecção": apendicite,
+   abscesso, celulite, pielonefrite, colecistite aguda, otite, meningite, empiema, osteomielite.
+   Abscesso responde sim nas duas (abscesso e dx_infeccao). "PO de cirurgia por apendicite" sem
+   infecção em curso é nao.
+7. **troca_gasosa:** sim se saturação abaixo de 92 (o número basta, mesmo em DPOC) OU se o trecho
+   descreve piora/aumento de suporte. Meta de saturação ("meta SpO2 88-90") não é medida: nao.
+8. **PA:** "PA MÁX" é a sistólica e "PA MÍN" a diastólica; número com "x" ou "/" e mmHg vale como
+   PA mesmo sem rótulo. Valor impossível (sistólica abaixo de 40, diastólica de um dígito): nao,
+   com `duvida: true`.
+9. **Faixas e curvas do dia** ("FC 108-139", "PAM 67-70-53-51"): vale o pior valor.
+10. **Formulário de triagem:** "Nome do fluxo" e "Descritor" são rótulos e não contam; conta o
+    valor medido e o que o paciente relata.
+11. **Relato do paciente ou do acompanhante** de sintoma de hoje ("refere febre hoje") é sim;
+    "há 2 dias", "antes da internação", "em casa ontem" é nao.
+12. **Valor ilegível ou truncado:** nao, com `duvida: true`.
+13. **Tosse:** só conta em dispneia se nova, em piora ou produtiva; "tosse eficaz" descrita pela
+    fisioterapia é nao.
 
 ## Trechos sobre outra pessoa
 

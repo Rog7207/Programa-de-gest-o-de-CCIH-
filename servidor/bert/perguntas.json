@@ -1,7 +1,7 @@
 [
  {
   "id": "febre",
-  "pergunta": "O trecho afirma febre agora (a palavra febre/febril, ou temperatura de 38,0 °C ou mais escrita no trecho)?",
+  "pergunta": "[adulto] O trecho afirma febre agora (a palavra febre/febril, ou temperatura de 38,0 °C ou mais escrita no trecho)?",
   "gatilho": "febr|tax\\b|temperat|3[89][,.]\\d|pico t[eé]rmico|hiperterm"
  },
  {
@@ -11,17 +11,17 @@
  },
  {
   "id": "hipotensao",
-  "pergunta": "O trecho afirma hipotensão ou choque agora (escrito, ou PA sistólica abaixo de 90, ou PAM abaixo de 65, ou em uso de droga vasoativa)?",
+  "pergunta": "[adulto] O trecho afirma hipotensão ou choque agora (escrito, ou PA sistólica abaixo de 90, ou PAM abaixo de 65, ou em uso de droga vasoativa)?",
   "gatilho": "hipotens|choque|noradrenal|vasopress|\\bDVA\\b|droga vasoativa|instabilidade hemodin|\\bPA\\b|\\bPAM\\b|\\bPAS\\b|\\d{2,3} ?[x/] ?\\d{2,3}"
  },
  {
   "id": "taquicardia",
-  "pergunta": "O trecho afirma taquicardia agora (escrito taquicárdico, ou FC acima de 100 bpm em adulto)?",
+  "pergunta": "[adulto] O trecho afirma taquicardia agora (escrito taquicárdico, ou FC acima de 100 bpm em adulto)?",
   "gatilho": "taquic|\\bFC\\b|\\bbpm\\b"
  },
  {
   "id": "leuco",
-  "pergunta": "O trecho afirma leucocitose (acima de 12.000) ou leucopenia (abaixo de 4.000) em exame atual, pela palavra ou pelo valor?",
+  "pergunta": "[adulto] O trecho afirma leucocitose (acima de 12.000) ou leucopenia (abaixo de 4.000) em exame atual, pela palavra ou pelo valor?",
   "gatilho": "leuc|bastonet|desvio [aà] esquerda|hemograma"
  },
  {
@@ -36,7 +36,7 @@
  },
  {
   "id": "dispneia",
-  "pergunta": "O trecho afirma dispneia, taquipneia (ou FR acima de 22), tiragem ou tosse, novos ou em piora?",
+  "pergunta": "[adulto] O trecho afirma dispneia, taquipneia (ou FR acima de 22), tiragem ou tosse, novos ou em piora?",
   "gatilho": "dispn|taquipn|tosse|tiragem|desconforto resp|esfor[cç]o resp|\\bFR\\b"
  },
  {
@@ -113,5 +113,30 @@
   "id": "outra_causa",
   "pergunta": "O trecho atribui os sinais a uma causa NÃO infecciosa nomeada (ex.: atelectasia, congestão, TEP, reação a droga)?",
   "gatilho": "atelect|congest|\\bTEP\\b|rea[cç][aã]o|n[aã]o infeccios|medicamentos"
+ },
+ {
+  "id": "hipotermia",
+  "pergunta": "[criança até 1 ano] O trecho afirma hipotermia agora (escrito, ou temperatura abaixo de 36,0 °C)?",
+  "gatilho": "hipoterm|3[45][,.]\\d"
+ },
+ {
+  "id": "fc_lactente",
+  "pergunta": "[criança até 1 ano] O trecho afirma bradicardia (FC abaixo de 100) ou taquicardia (FC acima de 170; recém-nascido acima de 160)?",
+  "gatilho": "bradic|taquic|\\bFC\\b|\\bbpm\\b"
+ },
+ {
+  "id": "leuco_ped",
+  "pergunta": "[até 14 anos] O trecho afirma leucocitose de 15.000 ou mais COM desvio à esquerda, ou leucopenia abaixo de 4.000, em exame atual?",
+  "gatilho": "leuc|bast|desvio"
+ },
+ {
+  "id": "apneia",
+  "pergunta": "[criança até 1 ano] O trecho afirma apneia agora?",
+  "gatilho": "apn[eé]ia"
+ },
+ {
+  "id": "desconforto_ped",
+  "pergunta": "[criança] O trecho afirma tiragem, retração, batimento de asa de nariz ou gemência agora?",
+  "gatilho": "tiragem|retra[cç][aã]o|asa de nariz|\\bBAN\\b|gem[eê]n|gemente"
  }
 ]

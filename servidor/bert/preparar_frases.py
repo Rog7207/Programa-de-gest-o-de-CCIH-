@@ -194,7 +194,7 @@ def categorias(s):
     if m(r"\b(pai|m[aã]e|irm[aã]o?s?|filh[oa]s?|espos[oa]|marido|av[oóô]|ti[oa]|familiar(es)?|hist[oó]ria familiar|\bHF\b)\b.{0,60}\b(faleceu|morreu|[oó]bito|teve|tem|com|interna|diagn|c[aâ]ncer|pneumon|infec|covid|tubercul|\bTB\b|febre)"): c.add('terceiros')
     if m(r"\bh[aá] \d+|\bh[aá] (um|uma|dois|duas|tr[eê]s|alguns|algumas|cerca)|pr[eé]vi[oa]|\bHMP\b|\bHPP\b|\bHDA\b|antecedent|hist[oó]ri[ac]o? de|na inf[aâ]ncia|anterior(es|mente)?|\[D-\d|ex-|p[oó]s[- ]"): c.add('passado')
     if m(r"\bse (houver|apresentar|febre|piora|necess)|\bcaso\b|avaliar|aguard|solicit|orient|risco de|programad|previs|sugiro|considerar|vigiar|atentar|observar"): c.add('hipotetico')
-    if m(r"nome do fluxo|c[oó]digo da classifica|classifica[cç][aã]o:"): c.add('triagem')
+    if m(r"nome do fluxo|c[oó]digo da classifica|classifica[cç][aã]o:|sinais: FC|HGT ,|PA M[ÁA]X:|escala de |pontua[cç][aã]o ?:"): c.add('triagem')
     return c
 
 NEGACAO = re.compile(r"\b(sem|nega|negou|afebril|ausente|ausência|não|nao|nega-se|descartad|há \d|ontem|pr[eé]vi[oa]|hist[oó]ria de|se )\b", re.I)
@@ -222,9 +222,9 @@ def main():
             g = [q['id'] for q in perguntas if q['re'].search(s)]
             banco.append((s, g, bool(NEGACAO.search(s)), ide, categorias(s))); estat['trechos únicos'] += 1
     # ---- seleção: cotas por categoria (o que mais ensina), depois gatilhos por pergunta e uma parte ao acaso ----
-    COTAS = [('temp_alta', 220), ('pa_baixa', 200), ('fc_alta', 200), ('fr_alta', 90), ('sat_baixa', 110), ('leuco_alterado', 200),
-             ('temp_normal', 90), ('pa_normal', 60), ('fc_normal', 60), ('leuco_normal', 110), ('hemograma', 90),
-             ('terceiros', 200), ('passado', 280), ('hipotetico', 240), ('negacao', 320)]
+    COTAS = [('temp_alta', 150), ('pa_baixa', 120), ('fc_alta', 100), ('fr_alta', 50), ('sat_baixa', 80), ('leuco_alterado', 150),
+             ('temp_normal', 40), ('pa_normal', 30), ('fc_normal', 25), ('leuco_normal', 60), ('hemograma', 40),
+             ('terceiros', 150), ('passado', 220), ('hipotetico', 180), ('negacao', 300)]
     FATOR = max(1, round(POOL / TAMANHO))
     def sortear(fator):
         escolhidos = {}; triagem = 0
@@ -241,7 +241,7 @@ def main():
                     triagem += 1
                 escolhidos[i] = motivo; n -= 1
         for cat, n in COTAS: pega([i for i, b in enumerate(banco) if cat in b[4]], n * fator, cat)
-        porq = 22 * fator
+        porq = 52 * fator      # os critérios de TEXTO (secreção, ferida, imagem, consciência…) são onde o modelo mais importa
         for q in perguntas: pega([i for i, b in enumerate(banco) if q['id'] in b[1] and not b[2]], porq, 'gatilho:' + q['id'])
         total = TAMANHO * fator
         pega(range(len(banco)), max(0, total - len(escolhidos)), 'acaso')

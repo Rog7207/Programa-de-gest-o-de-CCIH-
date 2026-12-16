@@ -664,3 +664,10 @@ cultura positiva continua passando, com a etiqueta. Motivo com interrogação é
 Princípio: o fluxograma decide e o modelo só traduz o texto para as respostas dos nós; divergência
 com o registro humano não é, por si, erro do fluxo (o registro pode ter saído do critério). A medida
 do grafo nunca altera o banco.
+
+**Dado clínico × dado epidemiológico (16/12/2026, orientação da CCIH).** O critério epidemiológico é
+rígido; o clínico trabalha com a pior hipótese. A pneumonia da chegada que piora é tratada cobrindo
+agentes de PAV (conduta correta) e, para notificação, continua comunitária. Consequências: "PAV" ou
+"hospitalar" escrito pelo médico e antibiótico de espectro hospitalar são sinais para a triagem, não
+classificação de IRAS; a análise de antibióticos não deve chamar de inadequada a cobertura hospitalar
+nesses casos, nem a triagem de IRAS abrir caso só porque o tratamento cobre agente hospitalar.

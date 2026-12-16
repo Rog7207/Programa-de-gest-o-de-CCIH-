@@ -10,7 +10,7 @@
 
 const MODELO_PADRAO_VIGILANCIA = 'Olá, {nome}! Aqui é da CCIH do hospital. Você operou ({procedimento}) '
   + 'em {data} e estamos acompanhando sua recuperação. Como está o local da cirurgia? '
-  + 'Notou vermelhidão, dor que piora, secreção, febre ou abertura de pontos? '
+  + 'Notou vermelhidão, dor que piora, pus, febre ou abertura de pontos? '
   + 'Pode responder por aqui mesmo — obrigado!';
 
 const CHAVE_MODELO = 'mensagem_vigilancia_pos_alta';

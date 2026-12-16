@@ -20,6 +20,8 @@ Passos, por internação e por dia:
      o prazo desse foco (JANELA_ADMISSAO dias da chegada), suspeita escrita, antibiótico novo e sinais
      do MESMO fluxograma são descartados; só cultura positiva continua indo ao 9B, com a etiqueta.
      Depois do prazo o foco volta a abrir caso, com a etiqueta "foco presente na admissão".
+     Vale também para a pneumonia da chegada que piora e vai para o ventilador: dentro do prazo não é
+     caso novo (não se abre PAV). Motivo com interrogação ("PNM?") é hipótese e não descarta.
      O fluxograma sai do sítio dos sinais; suspeita escrita e antibiótico novo usam o foco dito no
      trecho ("pneumonia", "ITU"…) e, sem foco, os sinais de sítio da janela; se nada, 'indefinido'.
 
@@ -30,7 +32,7 @@ import re
 from datetime import date, timedelta
 
 ATE_DIA = 3; CIRURGIA_DIAS = 30; READMISSAO_DIAS = 3; JANELA = 1
-JANELA_ADMISSAO = 14            # dias, da chegada, em que o foco da internação não abre caso de novo (a confirmar pela CCIH)
+JANELA_ADMISSAO = 14            # dias, da chegada, em que o foco da internação não abre caso de novo (decisão da CCIH, 16/12/2026)
 
 SISTEMICOS = ['febre', 'hipotermia', 'hipotensao', 'leuco', 'leuco_ped', 'calafrio', 'consciencia', 'apneia', 'fc_lactente']
 CONTEXTO = ['vm', 'svd', 'cvc', 'outra_causa', 'taquicardia']         # não abrem suspeita sozinhos

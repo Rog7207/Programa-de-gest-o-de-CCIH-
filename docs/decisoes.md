@@ -652,3 +652,15 @@ como "o arquivo não existe" — e o passo seguinte criaria um arquivo vazio no 
 resposta "não encontrado" vale como ausência; a pasta é listada antes de ser considerada vazia, e
 há segunda conferência pela listagem antes de criar qualquer arquivo. Falha de leitura vira aviso
 ("nada foi criado nem alterado") com o que fazer.
+
+**Triagem global de IRAS pelo grafo (16/12/2026, decisão da CCIH; ramo de teste do servidor,
+`servidor/bert/grafo.py`).** Ordem: pré-exclusão determinística (menos de 3 dias de internação, sem
+cirurgia nos últimos 30 dias e sem internação nos 3 dias anteriores = sem suspeita); cultura positiva
+após D3 vai direto ao 9B; antibiótico novo não vai direto, é triado; sinais vitais do sistema por
+regra; o BERT só responde o que ainda não está positivo. Infecção escrita como MOTIVO da internação
+("D5 de internação por pneumonia", "motivo de internação: ITU") descarta o mesmo foco por 14 dias da
+chegada — inclusive a pneumonia da chegada que piora e vai para o ventilador (não é PAV nova); só
+cultura positiva continua passando, com a etiqueta. Motivo com interrogação é hipótese e não descarta.
+Princípio: o fluxograma decide e o modelo só traduz o texto para as respostas dos nós; divergência
+com o registro humano não é, por si, erro do fluxo (o registro pode ter saído do critério). A medida
+do grafo nunca altera o banco.

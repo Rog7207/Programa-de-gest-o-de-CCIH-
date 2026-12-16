@@ -53,7 +53,7 @@ REGRAS = [
     (re.compile(r"\b(?:tax|temp\w*|tº|t)\b\.?\s*(?:axilar)?\s*[:=]?\s*(?:de |até |at[eé] )?(3\d[.,]\d|3\d|4[01][.,]?\d?)\b", re.I), _temp),
     (re.compile(r"(?:\bFC\b|frequ[eê]ncia card[ií]aca)\s*(?:de\s+)?[:=\s]*~?\s*(\d{2,3})\b", re.I), lambda v, f: _fc(v, f)),
     (re.compile(r"(?:\bFR\b|frequ[eê]ncia respirat[oó]ria)\s*(?:de\s+)?[:=\s]*~?\s*(\d{1,2})\b", re.I), _fr),
-    (re.compile(r"\b(?:sat\w*|spo|sao)[2²₂]?\s*(?:de\s+)?[:=\s]*~?\s*(\d{2,3})\b", re.I), _sat),
+    (re.compile(r"\b(?:sat\w*|spo|sao)[2²₂]?\s*(?:atual\s+)?(?:de\s+)?[:=\s]*~?\s*(\d{2,3})\b", re.I), _sat),
     (re.compile(r"\bleuc\w*\.?\s*[:=;]?\s*(?:de |totais )?(\d{1,3}\.\d{3}|\d{3,6}|\d{1,2}[.,]\d{1,2})\b", re.I), _leuco),
 ]
 URINA = re.compile(r"\bEQU\b|\bEAS\b|\bPU\b|urin|sedimento|nitrito|/ ?[µu]l|/ ?campo|p/c\b|leucocit[uú]ria", re.I)

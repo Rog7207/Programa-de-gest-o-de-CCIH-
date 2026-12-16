@@ -1,0 +1,22 @@
+# Modelo de servico systemd. Ajuste User, e os caminhos se a pasta nao for /opt/ccih.
+#   sudo cp ccih.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now ccih
+[Unit]
+Description=Aplicativo CCIH (servidor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ccih
+WorkingDirectory=/opt/ccih/CCIH-Servidor/aplicativo/servidor
+Environment=CCIH_HOST=0.0.0.0
+Environment=CCIH_PORTA=8090
+ExecStart=/opt/ccih/CCIH-Servidor/3-iniciar.sh
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

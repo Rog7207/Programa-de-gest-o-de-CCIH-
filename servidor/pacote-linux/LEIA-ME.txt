@@ -1,0 +1,96 @@
+SERVIDOR DA CCIH - PACOTE PARA LINUX (16/12/2026)
+=================================================
+
+O que e
+-------
+O Aplicativo CCIH servido por um programa pequeno (Python 3.12, FastAPI/Uvicorn) com o banco em
+SQLite, para varias pessoas da CCIH usarem ao mesmo tempo pelo navegador (Chrome ou Edge).
+
+Este pacote NAO contem dados de pacientes nem senhas. Os dados vem em outro arquivo, cifrado
+(CCIH-Dados-<data>.tar.gz.gpg), com a senha entregue pessoalmente pela CCIH.
+
+Requisitos: Linux x86_64 (64 bits) com glibc 2.17 ou mais recente. Nao instala nada no sistema e
+nao precisa de internet: o Python e as bibliotecas estao na pasta "python".
+Montado em 16/12/2026 e testado em Ubuntu (x86_64). Se o servidor for de outra arquitetura
+(ex.: ARM), avisar a CCIH: e preciso outro pacote.
+
+Instalacao
+----------
+1. Criar um usuario sem privilegios para o servico e a pasta de instalacao:
+       sudo useradd --system --home /opt/ccih --shell /usr/sbin/nologin ccih
+       sudo mkdir -p /opt/ccih
+       sudo tar -xzf CCIH-Servidor-Linux-<data>.tar.gz -C /opt/ccih
+
+2. Colocar os dados. O arquivo cifrado ja traz o banco pronto (nao e preciso montar):
+       gpg --decrypt CCIH-Dados-<data>.tar.gz.gpg | sudo tar -xz -C /opt/ccih/CCIH-Servidor/aplicativo/servidor
+   (o gpg pede a senha). Isso cria a pasta .../aplicativo/servidor/dados com ccih.sqlite e pasta/.
+       sudo chown -R ccih: /opt/ccih
+       sudo chmod -R go-rwx /opt/ccih/CCIH-Servidor/aplicativo/servidor/dados
+
+   Alternativa (so se a CCIH entregar a pasta com os arquivos .xlsx em vez do banco pronto):
+       sudo -u ccih /opt/ccih/CCIH-Servidor/1-montar-banco.sh /caminho/da/pasta-de-dados
+
+3. Definir a senha geral do servidor (usuario "ccih" no navegador). Quem escolhe e guarda e a CCIH:
+       sudo -u ccih /opt/ccih/CCIH-Servidor/2-definir-senha.sh
+   Sem este passo, uma senha aleatoria e criada na primeira subida, em .../dados/senha.txt.
+
+4. Testar na mao:
+       sudo -u ccih /opt/ccih/CCIH-Servidor/3-iniciar.sh
+   e abrir, de um computador da CCIH:  http://ENDERECO-DO-SERVIDOR:8090
+   O navegador pede usuario (ccih) e a senha geral. Depois o aplicativo pergunta "Quem esta
+   usando?": no primeiro acesso de cada nome, a propria pessoa cria uma senha curta.
+   Parar: Ctrl+C.
+
+5. Deixar como servico (volta sozinho apos reinicio):
+       sudo cp /opt/ccih/CCIH-Servidor/ccih.service /etc/systemd/system/
+       sudo systemctl daemon-reload && sudo systemctl enable --now ccih
+       systemctl status ccih
+   Endereco e porta: variaveis CCIH_HOST e CCIH_PORTA no ccih.service (padrao 0.0.0.0 e 8090).
+
+Rede e seguranca
+----------------
+- Liberar a porta SOMENTE para a rede interna (de preferencia so os computadores da CCIH).
+  Nunca publicar na internet, nem por redirecionamento de porta, nem por tunel.
+- O servico fala HTTP simples: a senha trafega sem criptografia na rede interna. Havendo proxy
+  reverso com HTTPS, coloque-o na frente e deixe o servico em CCIH_HOST=127.0.0.1.
+- 5 senhas curtas erradas seguidas bloqueiam aquele nome por 15 minutos.
+- O servico nao faz conexoes de saida. (A funcao "analise por IA local" procura um Ollama em
+  127.0.0.1:11434; sem ele, so essa funcao fica indisponivel.)
+- O banco tem dados de pacientes: a pasta "dados" deve ser legivel so pelo usuario do servico.
+- A saida do servico (journalctl -u ccih) registra os enderecos acessados, que podem conter
+  identificadores de paciente: tratar com o mesmo cuidado dos dados.
+
+Backup
+------
+Tudo o que muda esta em /opt/ccih/CCIH-Servidor/aplicativo/servidor/dados :
+  ccih.sqlite      o banco
+  usuarios.sqlite  senhas curtas (so resumo criptografico)
+  senha.txt        senha geral do servidor
+  pasta/           anexos, arquivos importados, fichas
+Copia consistente do banco com o servico no ar (por exemplo, no cron diario do usuario ccih):
+       /opt/ccih/CCIH-Servidor/4-copia-de-seguranca.sh /caminho/do/backup
+e incluir a pasta dados/pasta no backup de arquivos. Nao copiar ccih.sqlite direto com o servico
+no ar (pode sair inconsistente).
+
+Atualizacao do programa
+-----------------------
+A CCIH traz um novo CCIH-Servidor-Linux-<data>.tar.gz:
+       sudo systemctl stop ccih
+       sudo mv /opt/ccih/CCIH-Servidor/aplicativo/servidor/dados /opt/ccih/dados-guardados
+       sudo rm -rf /opt/ccih/CCIH-Servidor && sudo tar -xzf <novo>.tar.gz -C /opt/ccih
+       sudo mv /opt/ccih/dados-guardados /opt/ccih/CCIH-Servidor/aplicativo/servidor/dados
+       sudo chown -R ccih: /opt/ccih && sudo systemctl start ccih
+
+Volta atras
+-----------
+       sudo systemctl disable --now ccih
+A pasta compartilhada que a CCIH usa hoje nao e alterada por esta instalacao; a equipe pode
+voltar a trabalhar por ela. Atencao: o que tiver sido gravado pelo servidor fica so no banco do
+servidor e nao volta sozinho para os arquivos Excel.
+
+O que tem dentro
+----------------
+python/      Python 3.12.16 portatil (python-build-standalone, conferido por SHA-256) e as
+             bibliotecas fastapi, uvicorn, orjson, python-calamine (de pypi.org)
+aplicativo/  o aplicativo (index.html, js, css, lib) e a pasta servidor (app.py, importar.py,
+             reparar_internacoes_repetidas.py, esquemas.json)

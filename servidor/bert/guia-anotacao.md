@@ -68,6 +68,26 @@ Vários valores no mesmo trecho (curva do dia): vale o mais recente ou, se não 
 13. **Tosse:** só conta em dispneia se nova, em piora ou produtiva; "tosse eficaz" descrita pela
     fisioterapia é nao.
 
+## Segunda leva de decisões (provisórias, a confirmar pela CCIH)
+
+14. **CPAP, VNI, BiPAP, cateter nasal de alto fluxo:** não são ventilação invasiva — vm nao, mesmo
+    com PEEP e FiO2 escritos.
+15. **Dispositivo com data de retirada** ("CVC [D-9] a [D-2]", "sacou SVD"): nao.
+16. **Port-a-cath / cateter totalmente implantado:** cvc sim quando puncionado ou em uso; só
+    "portador de port-a-cath" é nao.
+17. **Diagnóstico com interrogação** ("pneumonia?", "ITU?"): dx_infeccao sim (é suspeita declarada).
+    "Não descarto infecção", "afastar infecção" e "sem sinais de infecção": nao. "Choque?" sozinho
+    não é hipotensao.
+18. **insercao_cateter** vale para qualquer cateter vascular, central ou periférico (flebite com
+    hiperemia, dor ou secreção no local da punção: sim). Gastrostomia, traqueostomia e dreno não
+    são cateter vascular: nao.
+19. **ferida_purulenta, ferida_flogose, deiscencia** são só de ferida operatória, incisão ou dreno.
+    Lesão por pressão, úlcera crônica e lesão de pele sem cirurgia: nao.
+20. **consciencia:** sim quando o trecho descreve o estado alterado agora (sonolento, confuso,
+    desorientado, rebaixado, Glasgow abaixo de 15). É nao quando o trecho diz que é o basal do
+    paciente, ou que é por sedação em curso.
+21. **atb_novo:** antibiótico iniciado como profilaxia (cirúrgica, de parto) é nao.
+
 ## Trechos sobre outra pessoa
 
 "Pai faleceu de pneumonia", "filha com febre em casa", história familiar: tudo **nao**. Só conta

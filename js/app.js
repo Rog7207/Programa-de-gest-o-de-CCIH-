@@ -1283,7 +1283,7 @@ function montarRepararCodigoPessoa() {
       'A coluna "Prontuário" do relatório 2536 não é o prontuário: é outro identificador do Tasy (código da pessoa). Até 06/12/2026 o app a tratou como prontuário — '
       + 'criou cadastros com o número errado e, pela foto 2396, internações, culturas e prescrições ligadas a eles. Este reparo move o código para a coluna própria das passagens, '
       + 'religa cada registro ao prontuário verdadeiro (pelo atendimento no censo), funde as internações duplicadas e remove os cadastros errados. '
-      + 'O que ainda não tem censo fica pendente: importe o 50023 por período e o 391 e rode de novo.'),
+      + 'O que ainda não tem censo fica pendente: importe o 2655 por período e o 391 e rode de novo.'),
     el('div', { class: 'linha-botoes' }, el('button', { class: 'botao-secundario', onclick: simular }, 'Simular')), area);
   const resumo = r => `${fmtInt(r.codigos)} código(s) do 2536 · ${fmtInt(r.passagensMovidas)} passagem(ns) corrigida(s) · internações: ${fmtInt(r.internacoesFundidas)} fundida(s), ${fmtInt(r.internacoesRenumeradas)} renumerada(s), ${fmtInt(r.internacoesProvisorias)} provisória(s) AT- · `
     + `cadastro: ${fmtInt(r.cadastrosRemovidos)} removido(s), ${fmtInt(r.cadastrosRenumerados)} renumerado(s), ${fmtInt(r.cadastrosSemUso || 0)} sem uso retirado(s), ${fmtInt(r.cadastrosPendentes)} pendente(s) · registros religados: ${Object.entries(r.registros).map(([k, v]) => k + ' ' + fmtInt(v)).join(', ') || 'nenhum'} · ${fmtInt(r.registrosPendentes)} pendente(s)`;

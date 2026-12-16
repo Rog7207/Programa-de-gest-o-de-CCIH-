@@ -913,7 +913,7 @@ async function telaChecklistsTasy(arquivo, leitura) {
           imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
             el('h2', {}, 'Importado'),
             el('p', {}, `${fmtInt(resumo.novas)} avaliações novas (${fmtInt(leitura.linhas.length - resumo.novas)} já estavam no banco); ${fmtInt(resumo.linhas.length)} no total.`),
-            resumo.semProntuario ? el('p', { class: 'texto-suave' }, `${fmtInt(resumo.semProntuario)} avaliação(ões) sem prontuário: o atendimento não está no censo — importe o censo (50023) e elas se resolvem na próxima carga.`) : null,
+            resumo.semProntuario ? el('p', { class: 'texto-suave' }, `${fmtInt(resumo.semProntuario)} avaliação(ões) sem prontuário: o atendimento não está no censo — importe o censo (2655) e elas se resolvem na próxima carga.`) : null,
             el('p', { class: 'texto-suave' }, 'As avaliações aparecem na ficha do paciente (linha do tempo) e no cartão de checklists da aba UTI.')));
         } catch (e) {
           imp.detalhes.replaceChildren(el('div', { class: 'cartao aviso-erro' }, 'Erro ao gravar: ' + e.message));

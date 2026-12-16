@@ -177,7 +177,7 @@ arquivo → tipo e cabeçalho → mapeamento de colunas → prévia e validaçã
 atendimento com o censo de internações**. Se o censo não foi importado antes, o
 prontuário fica em branco e o registro aparece **sem paciente** (é o que acontece com a
 *análise de antibióticos*, que vem por atendimento). Por isso: **o censo de internações
-(50023) entra sempre primeiro**, e a análise de antibióticos **depois** dele.
+(2655, que substituiu o 50023 em 16/12/2026) entra sempre primeiro**, e a análise de antibióticos **depois** dele.
 
 A aba Importar abre com a **Conferência das cargas**: cada relatório da rotina, na ordem
 abaixo, com a data da última carga e a situação (✓ feita · ○ falta hoje · ⚠ atrasada). Toda
@@ -187,7 +187,7 @@ semanal).
 
 **Todo dia, nesta ordem:**
 
-1. **Internações — censo (Tasy 50023)** — cria a identidade atendimento ↔ prontuário ↔ nome ↔ setor.
+1. **Internações — censo (Tasy 2655, antigo 50023)** — cria a identidade atendimento ↔ código da pessoa ↔ prontuário ↔ nome ↔ setor.
 2. **Movimentação de pacientes / passagens entre setores (Tasy 2536)** — cada passagem por unidade com entrada e saída; completa a identidade (atendimento ↔ prontuário ↔ nome), inclusive de quem só passou pelo ambulatório. **De segunda a sexta**; na segunda, o período de sábado a segunda. É mais preciso que a foto (entrada e saída com hora): no período que ele cobre, as passagens da foto saem; a passagem que estava aberta no relatório anterior recebe a saída; passagens abertas esquecidas são fechadas.
 3. **Internados hoje, com leito (Tasy 2396)** — atualiza setor/leito atuais e registra a passagem por setores dia a dia. *Reimporte antes de cada visita ao setor, não só uma vez ao dia.*
 4. **Culturas** — do laboratório (ou do Tasy, se tiver prontuário).
@@ -221,8 +221,8 @@ semanal).
 - **Consumo de antimicrobianos da farmácia (Tasy 2381)** — base do DDD por dispensação.
 - **SINAN — export NINDINET** (.dbf).
 
-> Resumindo a dependência: **50023 → 2536 → 2396 → (tudo que se liga ao paciente)**. O 3066 e
-> o 2381 não dependem de ninguém. Internação só nasce do censo (50023/391): a foto e o 2536 não
+> Resumindo a dependência: **2655 → 2536 → 2396 → (tudo que se liga ao paciente)**. O 3066 e
+> o 2381 não dependem de ninguém. Internação só nasce do censo (2655/391): a foto e o 2536 não
 > criam internação; setores de outro estabelecimento do mesmo Tasy são ignorados na entrada.
 
 ### Atualizações e reimportação — pode repetir sem medo

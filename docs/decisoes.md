@@ -634,7 +634,16 @@ Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três
   com o número do 2536 nos atendimentos comuns;
 - o 2655 passa a ser o censo a importar no lugar do 50023 (mesma ordem: censo primeiro).
 
-Nada foi alterado no importador ainda: falta o arquivo de exemplo.
+**Conferido com os arquivos em 16/12/2026** (2655 de 01/01 a 16/12/2026, 20.492 atendimentos):
+a chave `Prontuario` do banco é o código da pessoa física (bate em todos os 20.248 atendimentos em
+comum) e o número que o 2536 trazia é o prontuário verdadeiro (11.658 atendimentos). No 2655 as
+colunas já vêm com o nome certo. O importador passou a: usar "Código Pessoa Física" como chave do
+paciente quando a coluna existe; gravar "Número do prontuário" na coluna nova `NumeroProntuario` da
+internação (completada também nas internações que já existiam); tratar o mesmo atendimento do
+mesmo paciente como uma internação só, mesmo com data de entrada diferente (226 entrariam em
+dobro). Sem a coluna do código da pessoa (50023 antigo, 391) nada muda. **O 2655 não pode ser
+importado por versão anterior a esta**: o prontuário verdadeiro iria para a chave. Na lista de
+cargas o censo passa a aparecer como 2655 (o identificador interno `censo_50023` fica).
 
 ## Pasta de dados inalcançável não é "pasta nova" (15/12/2026)
 

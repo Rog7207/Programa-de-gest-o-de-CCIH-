@@ -130,7 +130,8 @@ def main():
             for q, pr in r.items(): resp.setdefault(t, {})[q] = max(pr, resp.get(t, {}).get(q, 0))        # dois modelos: basta um
         del b
     for c in casos:
-        c['adm'] = {f for t in c['adm_evol'] if resp[t].get('dx_infeccao', 0) >= a.corte for f in G.foco_do_texto(t)}
+        c['adm'] = {f for t in c['adm_evol'] if resp[t].get('dx_infeccao', 0) >= a.corte for f in G.foco_do_texto(t) if f in G.FOCO_ADMISSAO}     # suspeita em D1–D2
+        c['adm'] |= {f for L in list(c['evol'].values()) + [c['adm_evol']] for t in L for f in G.foco_de_internacao(t)}                             # "internação por…", em qualquer dia
         for d, L in c['evol'].items():
             for t in dict.fromkeys(L):
                 for q, pr in resp[t].items():
@@ -138,7 +139,7 @@ def main():
     # ---- regras, referência e carga ----
     REGRAS = ('um', 'dois', 'especifico'); resumo = {r: collections.Counter() for r in REGRAS}; fora = []
     for c in casos:
-        c['ep'] = {r: G.episodios(G.decidir(c['dias'], c['culturas'], c['cirurgias'], r, c['adm'] if a.admissao else ())) for r in REGRAS}
+        c['ep'] = {r: G.episodios(G.decidir(c['dias'], c['culturas'], c['cirurgias'], r, {f: c['chegada'] + timedelta(days=G.JANELA_ADMISSAO - 1) for f in c['adm']} if a.admissao else None)) for r in REGRAS}
         for r in REGRAS:
             if c['amostra']:
                 resumo[r]['amostra'] += 1; resumo[r]['amostra com episódio'] += bool(c['ep'][r]); resumo[r]['episódios na amostra'] += len(c['ep'][r])
@@ -177,6 +178,7 @@ def main():
                     t = next((x[1] for x in L if x[0] == 'bert'), None)
                     if t and s not in G.CONTEXTO: f.write(f'- {D(c, d)} **{s}**: {t[:260]}\n')
     for r in REGRAS: print(r, dict(resumo[r]))
+    print('casos com foco de internação:', collections.Counter(f for c in casos for f in c['adm']), 'de', len(casos))
     print('fora do alcance:', len(fora), '| leitura:', os.path.join(SAIDA, 'casos.md'))
 
 if __name__ == '__main__': main()

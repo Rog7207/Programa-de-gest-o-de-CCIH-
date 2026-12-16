@@ -15,10 +15,11 @@ Passos, por internação e por dia:
        'dois'       dois sinais diferentes (ou cultura, antibiótico novo, suspeita escrita);
        'especifico' sinal do sítio + sinal sistêmico do MESMO fluxograma (ou cultura, antibiótico
                     novo, suspeita escrita; ISC: um sinal local com cirurgia recente basta).
-     Presente na admissão: foco de infecção escrito em D1–D2 (pneumonia, ITU, pele/ferida…). A suspeita
-     escrita desse mesmo foco, depois, NÃO abre caso sozinha (é a infecção da chegada sendo repetida
-     na lista de problemas); antibiótico novo, cultura ou sítio + sistêmico continuam abrindo, com a
-     etiqueta "foco presente na admissão" para o 9B.
+     Presente na admissão: a infecção que motivou a internação, escrita em qualquer dia ("D5 de
+     internação por pneumonia", "motivo de internação: ITU") ou como suspeita em D1–D2. Enquanto durar
+     o prazo desse foco (JANELA_ADMISSAO dias da chegada), suspeita escrita, antibiótico novo e sinais
+     do MESMO fluxograma são descartados; só cultura positiva continua indo ao 9B, com a etiqueta.
+     Depois do prazo o foco volta a abrir caso, com a etiqueta "foco presente na admissão".
      O fluxograma sai do sítio dos sinais; suspeita escrita e antibiótico novo usam o foco dito no
      trecho ("pneumonia", "ITU"…) e, sem foco, os sinais de sítio da janela; se nada, 'indefinido'.
 
@@ -29,6 +30,7 @@ import re
 from datetime import date, timedelta
 
 ATE_DIA = 3; CIRURGIA_DIAS = 30; READMISSAO_DIAS = 3; JANELA = 1
+JANELA_ADMISSAO = 14            # dias, da chegada, em que o foco da internação não abre caso de novo (a confirmar pela CCIH)
 
 SISTEMICOS = ['febre', 'hipotermia', 'hipotensao', 'leuco', 'leuco_ped', 'calafrio', 'consciencia', 'apneia', 'fc_lactente']
 CONTEXTO = ['vm', 'svd', 'cvc', 'outra_causa', 'taquicardia']         # não abrem suspeita sozinhos
@@ -69,6 +71,22 @@ def foco_do_texto(trecho):
     achados = [f for f, d in FLUXOS.items() if re.search(d['foco'], t) or re.search(d['foco'], t.translate(SEM_ACENTO))]
     return achados
 
+INTERNACAO_POR = re.compile(r"(?:motivo d[ae] (?:interna[cç][aã]o|admiss[aã]o|baixa|vinda)|causa d[ae] interna[cç][aã]o|d\d{1,2} (?:de )?(?:interna[cç][aã]o|dih) (?:por|com)"
+                            r"|interna(?:[cç][aã]o|d[oa]|ndo|) (?:hospitalar )?(?:por|com|devido a|para tratamento de)|admitid[oa] (?:por|com)|admiss[aã]o (?:por|com)"
+                            r"|baix(?:a|ou) (?:por|com)|deu entrada (?:por|com)|veio (?:por|com|para tratamento de))\W{0,6}(.{0,90})", re.I)
+FOCO_ADMISSAO = {'respiratoria': r'pneumon|\bpnm\b|\bbcp\b|\bpac\b|broncopneum|traqueobronq|bronquiolit',
+                 'itu': r'\bitu\b|infec\w+ (?:do trato )?urin|pielonef|cistite|urosseps',
+                 'pele': r'celulite|erisipela|p[eé] diab[eé]tico infect|infec\w+ de pele|abscesso cut'}       # 'pele' ainda não tem fluxograma: só informa
+
+def foco_de_internacao(trecho):
+    """Infecção escrita como MOTIVO da internação ("D5 de internação por pneumonia", "motivo de internação: ITU")."""
+    achados = set()
+    for t in (str(trecho or ''), str(trecho or '').translate(SEM_ACENTO)):
+        for m in INTERNACAO_POR.finditer(t):
+            alvo = re.split(r'\b(?:evolu|complic|apresent|desenvolv|no momento|agora)', m.group(1), flags=re.I)[0]      # o que vem depois já não é o motivo
+            achados |= {f for f, r in FOCO_ADMISSAO.items() if re.search(r, alvo, re.I)}
+    return sorted(achados)
+
 def sinais_vitais(medida, faixa='adulto'):
     """Passo 3: uma medida do 2411 → sinais, com os limites das marcas (marcas.py)."""
     from marcas import _temp, _fc, _fr, _sat
@@ -89,13 +107,14 @@ def sinais_vitais(medida, faixa='adulto'):
         s['hipotensao'] = f'PAS {pas:.0f}' if pas is not None and pas < 90 else f'PAM {pam:.0f}'
     return s
 
-def decidir(dias, culturas=(), cirurgias=(), regra='especifico', admissao=()):
+def decidir(dias, culturas=(), cirurgias=(), regra='especifico', admissao=None):
     """Passo 5. `dias`: {date: {sinal: [(fonte, evidência)]}} só dos dias elegíveis.
     `culturas`: [(date, material, germe)] positivas em dia elegível. Devolve os encaminhamentos
     [{dia, fluxo, motivo, sinais}] — um por dia e fluxograma (rodar_grafo junta dias seguidos em episódios)."""
     saida = []
+    admissao = admissao or {}                                       # {fluxo: último dia do prazo do foco da internação}
     def manda(d, fluxo, motivo, sinais):
-        if fluxo in admissao and motivo == 'suspeita escrita': return
+        if fluxo in admissao and d <= admissao[fluxo] and not motivo.startswith('cultura'): return
         saida.append({'dia': d, 'fluxo': fluxo, 'motivo': motivo + (' (foco presente na admissão)' if fluxo in admissao else ''), 'sinais': sorted(sinais)})
     for d, material, germe in culturas:
         f = fluxo_da_cultura(material)
@@ -170,10 +189,13 @@ def _testes():
     assert f({d(3): {'dx_infeccao': ev('HD: pneumonia nosocomial')}}) == [(d(3), 'respiratoria')]
     assert f({d(3): {'dx_infeccao': ev('sepse?'), 'urinario': ev()}}) == [(d(3), 'itu')]
     assert f({d(3): {'atb_novo': [('prescrição', 'Meropenem')]}}) == [(d(3), 'indefinido')]
-    # foco já presente na admissão: a suspeita escrita não abre; antibiótico novo abre, com a etiqueta
-    pn = {d(3): {'dx_infeccao': ev('pneumonia comunitária')}}
-    assert f(pn, admissao=['respiratoria']) == [] and f(pn, admissao=['itu']) == [(d(3), 'respiratoria')]
-    assert decidir({d(5): {'atb_novo': ev('escalono para meropenem por piora da pneumonia')}}, admissao=['respiratoria'])[0]['motivo'] == 'antibiótico novo (foco presente na admissão)'
+    # foco da internação: dentro do prazo só a cultura passa; depois do prazo abre com a etiqueta
+    assert foco_de_internacao('D5 de internação por pneumonia comunitária') == ['respiratoria'] and foco_de_internacao('Motivo de internação - ITU complicada') == ['itu']
+    assert foco_de_internacao('internado por AVC; evoluiu com pneumonia') == [] and foco_de_internacao('interna para tratamento de pielonefrite') == ['itu']
+    pn = {d(3): {'dx_infeccao': ev('pneumonia'), 'atb_novo': ev('escalono por piora da pneumonia')}}
+    assert f(pn, admissao={'respiratoria': d(13)}) == [] and f(pn, admissao={'itu': d(13)}) == [(d(3), 'respiratoria')]
+    assert f(pn, admissao={'respiratoria': d(13)}, culturas=[(d(3), 'Secreção traqueal', 'Klebsiella')]) == [(d(3), 'respiratoria')]
+    assert decidir({d(20): {'dx_infeccao': ev('nova pneumonia')}}, admissao={'respiratoria': d(13)})[0]['motivo'] == 'suspeita escrita (foco presente na admissão)'
     # cultura positiva vai direto, em qualquer regra
     assert f({}, culturas=[(d(4), 'Hemocultura', 'E. coli')], regra='dois') == [(d(4), 'ipcs')]
     e = episodios(decidir({d(3): {'febre': ev(), 'secrecao_resp': ev()}, d(4): {'febre': ev(), 'ausculta': ev()}, d(9): {'febre': ev(), 'ausculta': ev()}}))

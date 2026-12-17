@@ -628,6 +628,19 @@ o servidor (igual para todos), a curta identifica a pessoa; conferida pelo servi
 cookie, toda a API exige), 5 erros bloqueiam 15 min, redefinição exige a senha longa. No modo de
 pasta de dados não se aplica. Próximo passo: perfis de acesso por profissão (adiado em 10/12).
 
+## Servidor: contas, administrador e registro (17/12/2026, ramo de teste)
+
+Servidor instalado no Linux da TI em 16–17/12/2026 e funcionando. Pedido dele: começar o controle de
+acessos e perfis, para o pacote de **janeiro/2027**. Primeira etapa feita (detalhes em
+`servidor/LEIA-ME.md`): página `/admin` com as contas, liberar/redefinir/bloquear/remover, nomear
+administrador e registro das ações; depois do primeiro administrador só entra quem ele liberou e a
+senha longa deixa de redefinir senhas. Cada conta já tem **perfil**, por ora só "Equipe da CCIH
+(acesso completo)". **A decidir com ele:** quais perfis existem e o que cada um vê (médico
+assistente: perfil micro + decisão ATB; enfermeiro: página do setor + sepse — ideia de 10/12).
+**Princípio:** perfil restrito é conferido pelo SERVIDOR (o que a conta não pode ver não é enviado
+ao navegador); esconder aba não é controle. Também para janeiro: importar todos os relatórios de
+uma pasta de uma vez, mantendo a importação atual.
+
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 
 Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três números lado a lado —

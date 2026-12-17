@@ -24,7 +24,11 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import Response
 
 AQUI = Path(__file__).resolve().parent
-DB = AQUI / "dados" / "ccih.sqlite"
+# Pasta de dados: por padrão servidor/dados; CCIH_DADOS aponta outra (17/12/2026 — usada pelos
+# testes automáticos, que não podem tocar no banco nem nas contas de verdade).
+import os
+DADOS = Path(os.environ.get("CCIH_DADOS") or (DADOS))
+DB = DADOS / "ccih.sqlite"
 ESQUEMAS = json.loads((AQUI / "esquemas.json").read_text(encoding="utf-8"))
 
 app = FastAPI(title="CCIH — servidor de teste", version="0.1")
@@ -43,7 +47,7 @@ import secrets
 from fastapi import Request
 from fastapi.responses import PlainTextResponse
 
-ARQ_SENHA = AQUI / "dados" / "senha.txt"
+ARQ_SENHA = DADOS / "senha.txt"
 if not ARQ_SENHA.exists():
     ARQ_SENHA.parent.mkdir(parents=True, exist_ok=True)
     ARQ_SENHA.write_text(secrets.token_urlsafe(18) + "\n", encoding="utf-8")
@@ -71,9 +75,25 @@ SEM_SENHA = os.environ.get("CCIH_SEM_SENHA") == "1"
 import hashlib
 import unicodedata
 
-ARQ_USUARIOS = AQUI / "dados" / "usuarios.sqlite"
+ARQ_USUARIOS = DADOS / "usuarios.sqlite"
 SESSOES: dict[str, tuple[str, float]] = {}      # token → (nome, validade)
 SESSAO_HORAS, MAX_ERROS, BLOQUEIO_MIN, PBKDF2_VOLTAS = 12, 5, 15, 200_000
+
+
+# ---- Contas, administrador e registro (17/12/2026) ----
+# Primeiro passo do controle de acesso por perfil. Cada conta tem perfil, situação (ativa ou
+# bloqueada) e a marca de administrador. Enquanto NÃO há administrador vale a regra de 15/12
+# (qualquer nome cria a própria senha; "esqueci" pede a senha longa). Depois que o primeiro
+# administrador é definido:
+# - só entra quem o administrador liberou (a pessoa continua criando a PRÓPRIA senha no 1º acesso);
+# - esqueceu a senha: o administrador redefine (a senha longa deixa de servir para isso);
+# - bloquear ou remover derruba a sessão da pessoa na hora;
+# - tudo o que o administrador faz fica na tabela `registro` (quem, quando, o quê, em quem).
+# O primeiro administrador nasce de quem está logado E sabe a senha longa; se ele se perder, a TI
+# roda administrador.py no servidor. Os perfis que restringem telas e bancos entram em PERFIS.
+PERFIS = {"ccih": "Equipe da CCIH (acesso completo)"}
+COLUNAS_NOVAS_USUARIOS = (("perfil", "TEXT DEFAULT 'ccih'"), ("ativo", "INTEGER DEFAULT 1"), ("admin", "INTEGER DEFAULT 0"),
+                          ("ultimo_acesso", "TEXT DEFAULT ''"), ("liberado_por", "TEXT DEFAULT ''"))
 
 
 def _con_usuarios() -> sqlite3.Connection:
@@ -81,7 +101,25 @@ def _con_usuarios() -> sqlite3.Connection:
     con = sqlite3.connect(ARQ_USUARIOS)
     con.execute("CREATE TABLE IF NOT EXISTS usuarios (chave TEXT PRIMARY KEY, nome TEXT, sal TEXT, hash TEXT, "
                 "criado TEXT, erros INTEGER DEFAULT 0, bloqueado_ate REAL DEFAULT 0)")
+    tem = {r[1] for r in con.execute("PRAGMA table_info(usuarios)")}
+    for col, tipo in COLUNAS_NOVAS_USUARIOS:
+        if col not in tem:
+            con.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
+    con.execute("CREATE TABLE IF NOT EXISTS registro (quando TEXT, quem TEXT, acao TEXT, alvo TEXT, detalhe TEXT)")
     return con
+
+
+def _ha_admin(con) -> bool:
+    return bool(con.execute("SELECT 1 FROM usuarios WHERE admin = 1 LIMIT 1").fetchone())
+
+
+def _registrar(con, quem: str, acao: str, alvo: str = "", detalhe: str = ""):
+    con.execute("INSERT INTO registro VALUES (?, ?, ?, ?, ?)", (time.strftime("%Y-%m-%d %H:%M:%S"), quem or "", acao, alvo or "", detalhe or ""))
+
+
+def _derrubar_sessoes(chave: str):
+    for token in [t for t, s in SESSOES.items() if chave_usuario(s[0]) == chave]:
+        SESSOES.pop(token, None)
 
 
 def chave_usuario(nome: str) -> str:
@@ -141,7 +179,10 @@ async def exigir_senha(request: Request, call_next):
 
 @app.get("/api/usuarios/eu")
 def usuario_eu(request: Request):
-    return {"nome": usuario_da_sessao(request)}
+    nome = usuario_da_sessao(request)
+    con = _con_usuarios()
+    l = con.execute("SELECT perfil, admin FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone() if nome else None
+    return {"nome": nome, "perfil": l[0] if l else None, "admin": bool(l and l[1]), "haAdmin": _ha_admin(con)}
 
 
 @app.get("/api/usuarios/equipe")
@@ -158,8 +199,10 @@ def usuario_equipe():
 @app.get("/api/usuarios/situacao")
 def usuario_situacao(nome: str):
     con = _con_usuarios()
-    l = con.execute("SELECT bloqueado_ate FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
-    return {"existe": bool(l), "bloqueadoPorMin": max(0, round((l[0] - time.time()) / 60 + 0.5)) if l and l[0] > time.time() else 0}
+    l = con.execute("SELECT bloqueado_ate, hash, ativo FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
+    ha = _ha_admin(con)
+    return {"existe": bool(l and l[1]), "haAdmin": ha, "liberado": bool(l and l[2]) if ha else not (l and not l[2]),
+            "bloqueadoPorMin": max(0, round((l[0] - time.time()) / 60 + 0.5)) if l and l[0] > time.time() else 0}
 
 
 @app.post("/api/usuarios/criar")
@@ -172,11 +215,22 @@ def usuario_criar(corpo: dict = Body(...)):
         raise HTTPException(400, "A senha precisa ter pelo menos 4 caracteres.")
     con = _con_usuarios()
     with con:
-        if con.execute("SELECT 1 FROM usuarios WHERE chave = ?", (chave,)).fetchone():
+        l = con.execute("SELECT nome, hash, ativo FROM usuarios WHERE chave = ?", (chave,)).fetchone()
+        if l and l[1]:
             raise HTTPException(409, "Esse nome já tem senha.")
-        sal = secrets.token_hex(16)
-        con.execute("INSERT INTO usuarios (chave, nome, sal, hash, criado) VALUES (?, ?, ?, ?, ?)",
-                    (chave, nome, sal, _hash_senha(senha, sal), time.strftime("%Y-%m-%d %H:%M")))
+        if l and not l[2]:
+            raise HTTPException(403, "Essa conta está bloqueada. Fale com o administrador.")
+        if not l and _ha_admin(con):
+            raise HTTPException(403, "Esse nome ainda não foi liberado. Peça ao administrador do aplicativo.")
+        sal, agora = secrets.token_hex(16), time.strftime("%Y-%m-%d %H:%M")
+        if l:      # liberado pelo administrador (ou senha redefinida): a pessoa cria a própria senha
+            nome = l[0] or nome
+            con.execute("UPDATE usuarios SET sal = ?, hash = ?, erros = 0, bloqueado_ate = 0, ultimo_acesso = ? WHERE chave = ?",
+                        (sal, _hash_senha(senha, sal), agora, chave))
+        else:
+            con.execute("INSERT INTO usuarios (chave, nome, sal, hash, criado, ultimo_acesso) VALUES (?, ?, ?, ?, ?, ?)",
+                        (chave, nome, sal, _hash_senha(senha, sal), agora, agora))
+        _registrar(con, nome, "criou a própria senha", nome)
     return _abrir_sessao(nome)
 
 
@@ -186,35 +240,172 @@ def usuario_entrar(corpo: dict = Body(...)):
     chave = chave_usuario(nome)
     con = _con_usuarios()
     with con:
-        l = con.execute("SELECT nome, sal, hash, erros, bloqueado_ate FROM usuarios WHERE chave = ?", (chave,)).fetchone()
-        if not l:
+        l = con.execute("SELECT nome, sal, hash, erros, bloqueado_ate, ativo FROM usuarios WHERE chave = ?", (chave,)).fetchone()
+        if not l or not l[2]:
             raise HTTPException(404, "Esse nome ainda não tem senha.")
+        if not l[5]:
+            raise HTTPException(403, "Essa conta está bloqueada. Fale com o administrador.")
         if l[4] > time.time():
             raise HTTPException(429, f"Muitas tentativas erradas. Tente de novo em {round((l[4] - time.time()) / 60 + 0.5)} min.")
         if not secrets.compare_digest(_hash_senha(senha, l[1]), l[2]):
             erros = l[3] + 1
             if erros >= MAX_ERROS:
                 con.execute("UPDATE usuarios SET erros = 0, bloqueado_ate = ? WHERE chave = ?", (time.time() + BLOQUEIO_MIN * 60, chave))
+                _registrar(con, l[0], f"errou a senha {MAX_ERROS} vezes (bloqueio de {BLOQUEIO_MIN} min)", l[0])
                 con.commit()
                 raise HTTPException(429, f"Senha errada {MAX_ERROS} vezes: esse nome fica bloqueado por {BLOQUEIO_MIN} minutos.")
             con.execute("UPDATE usuarios SET erros = ? WHERE chave = ?", (erros, chave))
             con.commit()
             raise HTTPException(403, f"Senha errada ({MAX_ERROS - erros} tentativa(s) antes do bloqueio).")
-        con.execute("UPDATE usuarios SET erros = 0, bloqueado_ate = 0 WHERE chave = ?", (chave,))
+        con.execute("UPDATE usuarios SET erros = 0, bloqueado_ate = 0, ultimo_acesso = ? WHERE chave = ?", (time.strftime("%Y-%m-%d %H:%M"), chave))
     return _abrir_sessao(l[0])
+
+
+@app.post("/api/usuarios/trocar-senha")
+def usuario_trocar_senha(request: Request, corpo: dict = Body(...)):
+    """A própria pessoa, já dentro, troca a senha curta (confere a atual)."""
+    nome = usuario_da_sessao(request)
+    if not nome:
+        raise HTTPException(401, "Identifique-se com a sua senha.")
+    atual, nova = str(corpo.get("senhaAtual") or ""), str(corpo.get("senhaNova") or "")
+    if len(nova) < 4:
+        raise HTTPException(400, "A senha precisa ter pelo menos 4 caracteres.")
+    con = _con_usuarios()
+    with con:
+        l = con.execute("SELECT sal, hash FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
+        if not l or not l[1] or not secrets.compare_digest(_hash_senha(atual, l[0]), l[1]):
+            time.sleep(1)
+            raise HTTPException(403, "A senha atual não confere.")
+        sal = secrets.token_hex(16)
+        con.execute("UPDATE usuarios SET sal = ?, hash = ? WHERE chave = ?", (sal, _hash_senha(nova, sal), chave_usuario(nome)))
+        _registrar(con, nome, "trocou a própria senha", nome)
+    return {"ok": True}
 
 
 @app.post("/api/usuarios/redefinir")
 def usuario_redefinir(corpo: dict = Body(...)):
-    """Esqueceu a senha curta: quem sabe a senha LONGA do servidor apaga a senha daquele nome,
-    e a pessoa cria outra no próximo acesso."""
+    """Esqueceu a senha curta, e AINDA não há administrador: quem sabe a senha LONGA do servidor
+    apaga a senha daquele nome. Com administrador definido, só ele redefine (página /admin)."""
+    con = _con_usuarios()
+    if _ha_admin(con):
+        raise HTTPException(403, "Quem redefine senhas agora é o administrador do aplicativo.")
     if not secrets.compare_digest(str(corpo.get("senhaServidor") or ""), SENHA):
         time.sleep(1)
         raise HTTPException(403, "A senha do servidor não confere.")
-    con = _con_usuarios()
     with con:
         n = con.execute("DELETE FROM usuarios WHERE chave = ?", (chave_usuario(corpo.get("nome")),)).rowcount
+        _registrar(con, "(senha do servidor)", "apagou a senha", str(corpo.get("nome") or ""))
     return {"apagado": bool(n)}
+
+
+@app.post("/api/usuarios/primeiro-admin")
+def usuario_primeiro_admin(request: Request, corpo: dict = Body(...)):
+    """Define o PRIMEIRO administrador: a pessoa logada, se souber a senha longa do servidor.
+    Só funciona enquanto não existe nenhum; os seguintes são nomeados por um administrador."""
+    nome = usuario_da_sessao(request)
+    if not nome:
+        raise HTTPException(401, "Entre no aplicativo com o seu nome e a sua senha antes.")
+    con = _con_usuarios()
+    if _ha_admin(con):
+        raise HTTPException(409, "Já existe administrador. Peça a ele.")
+    if not secrets.compare_digest(str(corpo.get("senhaServidor") or ""), SENHA):
+        time.sleep(1)
+        raise HTTPException(403, "A senha do servidor não confere.")
+    with con:
+        con.execute("UPDATE usuarios SET admin = 1 WHERE chave = ?", (chave_usuario(nome),))
+        _registrar(con, nome, "tornou-se o primeiro administrador", nome, "conferido pela senha do servidor")
+    return {"ok": True}
+
+
+def _administrador(request: Request) -> str:
+    nome = usuario_da_sessao(request)
+    if not nome:
+        raise HTTPException(401, "Identifique-se com a sua senha.")
+    con = _con_usuarios()
+    l = con.execute("SELECT admin, ativo FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
+    if not l or not l[0] or not l[1]:
+        raise HTTPException(403, "Só o administrador do aplicativo.")
+    return nome
+
+
+@app.get("/api/admin/contas")
+def admin_contas(request: Request):
+    _administrador(request)
+    con = _con_usuarios()
+    contas = [{"nome": r[0], "perfil": r[1] or "ccih", "admin": bool(r[2]), "ativa": bool(r[3]), "temSenha": bool(r[4]),
+               "criada": r[5] or "", "ultimoAcesso": r[6] or "", "liberadaPor": r[7] or "",
+               "bloqueioPorMin": max(0, round((r[8] - time.time()) / 60 + 0.5)) if r[8] and r[8] > time.time() else 0}
+              for r in con.execute("SELECT nome, perfil, admin, ativo, hash, criado, ultimo_acesso, liberado_por, bloqueado_ate "
+                                   "FROM usuarios ORDER BY chave")]
+    com_conta = {chave_usuario(c["nome"]) for c in contas}
+    sem_conta = [n for n in usuario_equipe()["nomes"] if chave_usuario(n) not in com_conta]
+    registro = [dict(zip(("quando", "quem", "acao", "alvo", "detalhe"), r))
+                for r in con.execute("SELECT * FROM registro ORDER BY rowid DESC LIMIT 200")]
+    return {"contas": contas, "equipeSemConta": sem_conta, "perfis": PERFIS, "registro": registro}
+
+
+@app.post("/api/admin/contas")
+def admin_acao(request: Request, corpo: dict = Body(...)):
+    """Ações do administrador numa conta: liberar, redefinir, bloquear, desbloquear, remover,
+    perfil, dar_admin, tirar_admin. Cada uma vai para o registro."""
+    quem = _administrador(request)
+    acao, nome = str(corpo.get("acao") or ""), " ".join(str(corpo.get("nome") or "").split())
+    chave = chave_usuario(nome)
+    if not chave:
+        raise HTTPException(400, "Informe o nome.")
+    eu = chave == chave_usuario(quem)
+    con = _con_usuarios()
+    with con:
+        l = con.execute("SELECT nome, admin FROM usuarios WHERE chave = ?", (chave,)).fetchone()
+        if acao == "liberar":
+            perfil = str(corpo.get("perfil") or "ccih")
+            if perfil not in PERFIS:
+                raise HTTPException(400, "Perfil desconhecido.")
+            if l:
+                raise HTTPException(409, "Esse nome já tem conta.")
+            con.execute("INSERT INTO usuarios (chave, nome, sal, hash, criado, perfil, liberado_por) VALUES (?, ?, '', '', ?, ?, ?)",
+                        (chave, nome, time.strftime("%Y-%m-%d %H:%M"), perfil, quem))
+            _registrar(con, quem, "liberou o acesso", nome, PERFIS[perfil])
+            return {"ok": True}
+        if not l:
+            raise HTTPException(404, "Conta não encontrada.")
+        nome = l[0]
+        outros_admins = con.execute("SELECT COUNT(*) FROM usuarios WHERE admin = 1 AND ativo = 1 AND chave <> ?", (chave,)).fetchone()[0]
+        if acao == "redefinir":
+            con.execute("UPDATE usuarios SET sal = '', hash = '', erros = 0, bloqueado_ate = 0 WHERE chave = ?", (chave,))
+            _derrubar_sessoes(chave)
+            _registrar(con, quem, "redefiniu a senha", nome, "a pessoa cria outra no próximo acesso")
+        elif acao == "desbloquear":
+            con.execute("UPDATE usuarios SET ativo = 1, erros = 0, bloqueado_ate = 0 WHERE chave = ?", (chave,))
+            _registrar(con, quem, "desbloqueou a conta", nome)
+        elif acao in ("bloquear", "remover", "tirar_admin"):
+            if eu:
+                raise HTTPException(400, "Isso não pode ser feito na própria conta: peça a outro administrador.")
+            if l[1] and not outros_admins:
+                raise HTTPException(400, "É o único administrador: nomeie outro antes.")
+            if acao == "bloquear":
+                con.execute("UPDATE usuarios SET ativo = 0 WHERE chave = ?", (chave,))
+                _derrubar_sessoes(chave)
+                _registrar(con, quem, "bloqueou a conta", nome)
+            elif acao == "remover":
+                con.execute("DELETE FROM usuarios WHERE chave = ?", (chave,))
+                _derrubar_sessoes(chave)
+                _registrar(con, quem, "removeu a conta", nome)
+            else:
+                con.execute("UPDATE usuarios SET admin = 0 WHERE chave = ?", (chave,))
+                _registrar(con, quem, "retirou a administração", nome)
+        elif acao == "dar_admin":
+            con.execute("UPDATE usuarios SET admin = 1 WHERE chave = ?", (chave,))
+            _registrar(con, quem, "nomeou administrador", nome)
+        elif acao == "perfil":
+            perfil = str(corpo.get("perfil") or "")
+            if perfil not in PERFIS:
+                raise HTTPException(400, "Perfil desconhecido.")
+            con.execute("UPDATE usuarios SET perfil = ? WHERE chave = ?", (perfil, chave))
+            _registrar(con, quem, "mudou o perfil", nome, PERFIS[perfil])
+        else:
+            raise HTTPException(400, "Ação desconhecida.")
+    return {"ok": True}
 
 
 @app.post("/api/usuarios/sair")
@@ -409,7 +600,7 @@ def gravar_banco(banco: str, abas: dict = Body(...)):
 
 # ---- Pasta virtual (02/12/2026): os arquivos que o app grava na pasta de dados além dos bancos
 # (travas, originais importados, fichas, anexos de surto, backups) ficam em dados/pasta/.
-PASTA_VIRTUAL = AQUI / "dados" / "pasta"
+PASTA_VIRTUAL = DADOS / "pasta"
 
 
 def caminho_seguro(rel: str) -> Path:
@@ -527,6 +718,93 @@ input{width:100%;padding:8px;margin:6px 0 14px;font-size:16px;box-sizing:border-
 <p><a href="/">Voltar ao aplicativo</a></p>"""
 
 
+# ---- Página do administrador (17/12/2026): contas, perfis e registro. A página em si não traz
+# dado nenhum; tudo vem de /api/admin/ (que exige sessão de administrador).
+PAGINA_ADMIN = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Contas e acessos</title><style>
+body{font-family:system-ui,sans-serif;max-width:980px;margin:28px auto;padding:0 16px;color:#1f2933}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px}.suave{color:#5b6875;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #e3e8ee;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#5b6875}.rolar{overflow-x:auto}
+button,select,input{font:inherit;padding:5px 9px;border:1px solid #c0c9d3;border-radius:6px;background:#fff}
+button{cursor:pointer;margin:0 4px 4px 0}button.perigo{border-color:#c9837f;color:#8c2f29}
+.selo{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#e8eef5;margin-right:4px}
+.selo.adm{background:#dcebdc}.selo.blq{background:#f6dedc}.selo.pend{background:#fbefcf}
+.msg{padding:10px 12px;border-radius:6px;background:#eef6ee;margin:12px 0}.msg.erro{background:#fbeaea}
+.linha{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+</style>
+<h1>Contas e acessos</h1><p class=suave>Quem pode entrar no aplicativo, com qual perfil, e o que o administrador fez. <a href="/">Voltar ao aplicativo</a></p>
+<div id=aviso></div><div id=corpo></div>
+<script>
+const $ = (t, a, ...f) => { const e = document.createElement(t); for (const k in (a || {})) { if (k === 'onclick') e.onclick = a[k]; else if (k === 'class') e.className = a[k]; else e[k] = a[k]; } for (const x of f) e.append(x); return e; };
+const aviso = (texto, erro) => { const a = document.getElementById('aviso'); a.replaceChildren(texto ? $('p', { class: 'msg' + (erro ? ' erro' : '') }, texto) : ''); };
+const pedir = async (rota, corpo) => { const r = await fetch(rota, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {}); let d = {}; try { d = await r.json(); } catch (e) {} return { ok: r.ok, status: r.status, d, erro: d.detail || '' }; };
+const corpo = document.getElementById('corpo');
+let confirmando = null;   /* confirmação dentro da página (segundo clique), sem caixas do navegador */
+
+async function acao(tipo, nome, extra, pergunta) {
+  const chave = tipo + '|' + nome;
+  if (pergunta && confirmando !== chave) { confirmando = chave; aviso(pergunta + ' Clique de novo no mesmo botão para confirmar.'); return; }
+  confirmando = null;
+  const r = await pedir('/api/admin/contas', Object.assign({ acao: tipo, nome }, extra || {}));
+  if (!r.ok) return aviso(r.erro || 'Não foi possível.', true);
+  aviso('Feito.'); montar();
+}
+
+async function montar() {
+  const eu = (await pedir('/api/usuarios/eu')).d;
+  corpo.replaceChildren();
+  if (!eu.nome) return corpo.append($('p', { class: 'msg erro' }, 'Entre primeiro no aplicativo com o seu nome e a sua senha, e volte a esta página.'));
+  if (!eu.haAdmin) {
+    const campo = $('input', { type: 'password', placeholder: 'senha geral do servidor', autocomplete: 'off' });
+    return corpo.append(
+      $('h2', {}, 'Ainda não há administrador'),
+      $('p', {}, 'Você entrou como ', $('b', {}, eu.nome), '. Para se tornar o primeiro administrador, confirme com a senha geral do servidor (a longa, do usuário ccih). Depois disso só entra quem o administrador liberar, e é ele quem redefine senhas esquecidas.'),
+      $('div', { class: 'linha' }, campo, $('button', { onclick: async () => { const r = await pedir('/api/usuarios/primeiro-admin', { senhaServidor: campo.value }); if (!r.ok) return aviso(r.erro, true); aviso('Você agora é o administrador.'); montar(); } }, 'Tornar-me administrador')));
+  }
+  if (!eu.admin) return corpo.append($('p', { class: 'msg erro' }, 'Esta página é só do administrador do aplicativo.'));
+  const r = await pedir('/api/admin/contas');
+  if (!r.ok) return aviso(r.erro || 'Não foi possível ler as contas.', true);
+  const { contas, equipeSemConta, perfis, registro } = r.d;
+  const escolha = (valor) => { const s = $('select'); for (const k in perfis) s.append($('option', { value: k, textContent: perfis[k], selected: k === valor })); return s; };
+  corpo.append($('h2', {}, 'Contas'), $('div', { class: 'rolar' }, $('table', {},
+    $('thead', {}, $('tr', {}, ...['Nome', 'Situação', 'Perfil', 'Último acesso', 'Ações'].map(t => $('th', {}, t)))),
+    $('tbody', {}, ...contas.map(c => {
+      const sel = escolha(c.perfil); sel.onchange = () => acao('perfil', c.nome, { perfil: sel.value });
+      const selos = [];
+      if (c.admin) selos.push($('span', { class: 'selo adm' }, 'administrador'));
+      if (!c.ativa) selos.push($('span', { class: 'selo blq' }, 'bloqueada'));
+      else if (!c.temSenha) selos.push($('span', { class: 'selo pend' }, 'liberada, senha a criar'));
+      else selos.push($('span', { class: 'selo' }, 'ativa'));
+      if (c.bloqueioPorMin) selos.push($('span', { class: 'selo blq' }, 'errou a senha: ' + c.bloqueioPorMin + ' min'));
+      const eEu = c.nome === eu.nome;
+      return $('tr', {}, $('td', {}, c.nome), $('td', {}, ...selos), $('td', {}, sel), $('td', {}, c.ultimoAcesso || '—'), $('td', {},
+        $('button', { onclick: () => acao('redefinir', c.nome, null, 'Apagar a senha de ' + c.nome + '? A pessoa cria outra no próximo acesso.') }, 'Redefinir senha'),
+        c.ativa ? (eEu ? '' : $('button', { onclick: () => acao('bloquear', c.nome, null, 'Bloquear ' + c.nome + '? A sessão dela cai na hora.') }, 'Bloquear'))
+                : $('button', { onclick: () => acao('desbloquear', c.nome) }, 'Desbloquear'),
+        c.admin ? (eEu ? '' : $('button', { onclick: () => acao('tirar_admin', c.nome, null, 'Retirar a administração de ' + c.nome + '?') }, 'Retirar administração'))
+                : $('button', { onclick: () => acao('dar_admin', c.nome, null, 'Nomear ' + c.nome + ' administrador?') }, 'Tornar administrador'),
+        eEu ? '' : $('button', { class: 'perigo', onclick: () => acao('remover', c.nome, null, 'Remover a conta de ' + c.nome + '? O nome deixa de entrar até ser liberado de novo.') }, 'Remover')));
+    })))));
+  const nomeNovo = $('input', { placeholder: 'nome como aparece no aplicativo', size: 34 }), perfilNovo = escolha('ccih');
+  corpo.append($('h2', {}, 'Liberar acesso a mais alguém'),
+    $('p', { class: 'suave' }, 'A pessoa liberada cria a própria senha no primeiro acesso. Você não fica sabendo a senha de ninguém.'),
+    $('div', { class: 'linha' }, nomeNovo, perfilNovo, $('button', { onclick: () => acao('liberar', nomeNovo.value, { perfil: perfilNovo.value }) }, 'Liberar')));
+  if (equipeSemConta.length) corpo.append($('p', { class: 'suave' }, 'Cadastrados na equipe e ainda sem acesso: '),
+    $('div', { class: 'linha' }, ...equipeSemConta.map(n => $('button', { onclick: () => { nomeNovo.value = n; nomeNovo.focus(); } }, n))));
+  corpo.append($('h2', {}, 'Registro'), $('div', { class: 'rolar' }, $('table', {},
+    $('thead', {}, $('tr', {}, ...['Quando', 'Quem', 'O quê', 'Em quem', 'Detalhe'].map(t => $('th', {}, t)))),
+    $('tbody', {}, ...registro.map(l => $('tr', {}, ...[l.quando, l.quem, l.acao, l.alvo, l.detalhe].map(t => $('td', {}, t || ''))))))));
+}
+montar();
+</script>"""
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def pagina_admin():
+    return PAGINA_ADMIN
+
+
 @app.get("/senha", response_class=HTMLResponse)
 def pagina_senha():
     return PAGINA_SENHA.replace("{msg}", "")
@@ -560,7 +838,7 @@ def manual(manual: str):
 # ---- Configurar a análise noturna pelo navegador (03/12/2026): URL do Apps Script, segredo e a
 # FRASE do lote chegam pelo túnel Tailscale (com a senha do servidor) e vão direto para
 # dados/ia-lote.env (só o dono lê) — sem passar por chat ou e-mail. A frase nunca é mostrada.
-ARQ_LOTE_ENV = AQUI / "dados" / "ia-lote.env"
+ARQ_LOTE_ENV = DADOS / "ia-lote.env"
 PAGINA_LOTE = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Análise noturna — consultório</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1f2933}
 input{width:100%;padding:8px;margin:6px 0 14px;font-size:16px;box-sizing:border-box}button{padding:10px 18px;font-size:16px}
@@ -683,7 +961,7 @@ async def receber_banco(lote: str, rel: str, request: Request):
         raise HTTPException(400, "lote ou caminho inválido")
     if not re.fullmatch(r"(?:[^/]+\.xlsx|arquivo/[^/]+\.xlsx|ia/[^/]+\.json)", rel, re.I):
         raise HTTPException(400, "só .xlsx do banco, arquivo/*.xlsx e ia/*.json")
-    destino = AQUI / "dados" / ("recebido-" + lote) / rel
+    destino = DADOS / ("recebido-" + lote) / rel
     destino.parent.mkdir(parents=True, exist_ok=True)
     tmp = destino.with_name(destino.name + ".gravando")
     with open(tmp, "wb") as saida:

@@ -121,3 +121,24 @@ node servidor/ia-lote.js --vigiar   # fica no ar e roda todo dia na hora de IA_L
 Nada é gravado aqui (só o log com códigos opacos e tempos). De manhã, no hospital, "Buscar
 respostas" traz as análises para os cartões. Testado ponta a ponta com uma caixa de correio falsa
 local (44 casos: 24 IRAS, 20 antibióticos; pacote de 824 KB).
+
+## Contas, administrador e registro (17/12/2026)
+
+Primeiro passo do controle de acesso por perfil. Página **`/admin`** ("Contas e acessos", atalho no
+menu do aplicativo para o administrador).
+
+- **Primeiro administrador**: quem está logado e confirma com a senha longa do servidor (só enquanto
+  não existe nenhum). Os seguintes são nomeados por um administrador.
+- **Depois que há administrador**: só entra o nome que ele **liberou** (a pessoa continua criando a
+  própria senha no primeiro acesso — o administrador não conhece a senha de ninguém); senha
+  esquecida é ele quem redefine (a senha longa deixa de servir para isso); bloquear ou remover
+  derruba a sessão na hora; não se bloqueia/remove a própria conta nem o único administrador.
+- **Registro**: cada ação fica em `usuarios.sqlite`, tabela `registro` (quando, quem, o quê, em quem).
+- **Perfil**: cada conta tem um (`PERFIS` em `app.py`); por ora só "Equipe da CCIH (acesso
+  completo)". Os perfis restritos entram aqui, com a regra conferida pelo SERVIDOR.
+- **Socorro da TI** (único administrador saiu ou esqueceu a senha): `administrador.py --listar |
+  --nomear "Nome" | --redefinir "Nome"` (no pacote Linux: `5-administrador.sh`).
+- **Testes**: `.venv/bin/python testar_contas.py` — sobe o servidor numa pasta temporária
+  (`CCIH_DADOS`) e não toca no banco nem nas contas de verdade.
+- Contas já existentes (criadas antes desta versão) continuam valendo, com perfil "ccih".
+

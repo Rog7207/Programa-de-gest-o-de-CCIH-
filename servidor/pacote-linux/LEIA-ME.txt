@@ -94,3 +94,13 @@ python/      Python 3.12.16 portatil (python-build-standalone, conferido por SHA
              bibliotecas fastapi, uvicorn, orjson, python-calamine (de pypi.org)
 aplicativo/  o aplicativo (index.html, js, css, lib) e a pasta servidor (app.py, importar.py,
              reparar_internacoes_repetidas.py, esquemas.json)
+
+CONTAS DO APLICATIVO (administrador)
+------------------------------------
+Quem administra as contas das pessoas e a CCIH, pela pagina /admin do proprio aplicativo
+("Contas e acessos"). A TI so entra se o unico administrador sair ou esquecer a senha:
+       sudo -u ccih /opt/ccih/CCIH-Servidor/5-administrador.sh --listar
+       sudo -u ccih /opt/ccih/CCIH-Servidor/5-administrador.sh --nomear "Nome da Pessoa"
+       sudo -u ccih /opt/ccih/CCIH-Servidor/5-administrador.sh --redefinir "Nome da Pessoa"
+Nao e preciso parar o servico.
+

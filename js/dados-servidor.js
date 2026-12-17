@@ -53,8 +53,17 @@
   /* Pede a senha curta de `nome` (ou cria, no primeiro acesso). Resolve com o nome cadastrado
      quando o servidor abriu a sessão; false se a pessoa desistiu. */
   window.autenticarUsuarioServidor = async function (nome) {
-    let existe = false;
-    try { existe = !!(await (await fetchOriginal('/api/usuarios/situacao?nome=' + encodeURIComponent(nome))).json()).existe; } catch (e) { /* trata como novo */ }
+    let existe = false, haAdmin = false, liberado = true;
+    try {
+      const sit = await (await fetchOriginal('/api/usuarios/situacao?nome=' + encodeURIComponent(nome))).json();
+      existe = !!sit.existe; haAdmin = !!sit.haAdmin; liberado = sit.liberado !== false;
+    } catch (e) { /* trata como novo */ }
+    /* Com administrador definido (17/12/2026), só entra quem ele liberou ou não bloqueou. */
+    if (!liberado) {
+      alert(existe ? `A conta de ${nome} está bloqueada. Fale com o administrador do aplicativo.`
+        : `${nome} ainda não tem acesso liberado. Peça ao administrador do aplicativo (página "Contas e acessos").`);
+      return false;
+    }
     return new Promise(resolver => {
       const fundo = document.createElement('div');
       fundo.style.cssText = 'position:fixed;inset:0;background:rgba(15,30,50,.55);display:flex;align-items:center;justify-content:center;z-index:9999';
@@ -81,6 +90,7 @@
       const fechar = v => { fundo.remove(); resolver(v); };
       cancelar.onclick = () => fechar(false);
       esqueci.onclick = async () => {
+        if (haAdmin) { erro.textContent = 'Peça ao administrador do aplicativo para redefinir a sua senha (página "Contas e acessos"). Depois você cria outra aqui.'; return; }
         const longa = prompt(`Para apagar a senha de ${nome}, digite a senha LONGA do servidor (a do arquivo senha.txt).\nDepois ${nome} cria uma senha nova.`);
         if (!longa) return;
         const r = await postar('redefinir', { nome, senhaServidor: longa });
@@ -99,6 +109,27 @@
       };
     });
   };
+
+  /* Atalho "Contas e acessos" no menu (17/12/2026): aparece para o administrador — e para todos
+     enquanto ainda não há administrador, para alguém poder assumir. O menu é redesenhado pelo
+     app; o observador recoloca o atalho antes do botão de trocar usuário. */
+  let mostrarContas = null;
+  const porAtalhoDeContas = async () => {
+    const rodape = document.querySelector('.menu-rodape');
+    if (!rodape || document.getElementById('menu-contas')) return;
+    if (mostrarContas === null) {
+      mostrarContas = false;
+      try { const eu = await (await fetchOriginal('/api/usuarios/eu')).json(); mostrarContas = !!eu.nome && (!!eu.admin || !eu.haAdmin); } catch (e) { /* sem atalho */ }
+    }
+    if (!mostrarContas || document.getElementById('menu-contas') || !rodape.isConnected) return;
+    const a = document.createElement('a');
+    a.id = 'menu-contas'; a.className = 'menu-item'; a.href = '/admin'; a.textContent = 'Contas e acessos';
+    a.title = 'Quem pode entrar, perfis e registro (administrador)';
+    rodape.before(a);
+  };
+  if (typeof MutationObserver !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', () => { new MutationObserver(porAtalhoDeContas).observe(document.body, { childList: true, subtree: true }); porAtalhoDeContas(); });
+  }
 
   const json = async (r) => { if (!r.ok) throw new Error(`servidor: ${r.status} ${(await r.text()).slice(0, 200)}`); return r.json(); };
   const enc = caminho => caminho.split('/').filter(Boolean).map(encodeURIComponent).join('/');

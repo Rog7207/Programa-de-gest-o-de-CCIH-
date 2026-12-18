@@ -8656,6 +8656,34 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('só o mecanismo preenchido já conta como registrado', imp.temResultadoLacen({ LacenMecanismoGenotipico: 'blaNDM' }) && imp.resumoLacen({ LacenMecanismoGenotipico: 'blaNDM' }) === 'LACEN: mecanismo genotípico: blaNDM');
   }
 
+  console.log('\n== 149. Surto de germe resistente que atravessa a chegada do antibiograma não perde os casos antigos ==');
+  {
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    /* Seis pacientes de CRAb no mesmo setor, um a cada 7 dias: os três primeiros sem painel S/I/R
+       (como no banco antes de jun/2026), os três últimos com o mesmo painel. */
+    const cs = [], sens = [];
+    ['2026-05-04', '2026-05-11', '2026-05-18', '2026-05-25', '2026-06-01', '2026-06-08'].forEach((d, i) => {
+      cs.push({ ID_Cultura: 'CRAB' + i, Prontuario: '77' + i, DataColeta: d, Setor: 'CTI', Material: 'Secreção traqueal',
+        Microrganismo: 'Acinetobacter spp', MecanismoResistencia: 'CRAb', StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS' });
+      if (i >= 3) for (const [a, r] of [['Meropenem', 'R'], ['Amicacina', 'R'], ['Ciprofloxacino', 'R'], ['Polimixina B', 'S']])
+        sens.push({ ID_Cultura: 'CRAB' + i, Antibiotico: a, Resultado: r });
+    });
+    const s = al.detectarSurtos(cs, { sensibilidade: sens });
+    verificar('é UMA suspeita com os seis pacientes, começando no primeiro caso (antes eram só os três com painel)',
+      s.length === 1 && s[0].Pacientes === 6 && s[0].Inicio === '2026-05-04' && s[0].Fim === '2026-06-08', s.map(x => [x.Inicio, x.Fim, x.Pacientes]));
+    /* O painel continua separando perfis diferentes dentro do grupo resistente. */
+    const outro = { ID_Cultura: 'CRABX', Prontuario: '779', DataColeta: '2026-06-09', Setor: 'CTI', Material: 'Secreção traqueal',
+      Microrganismo: 'Acinetobacter spp', MecanismoResistencia: 'CRAb', StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS' };
+    const sensX = [['Meropenem', 'R'], ['Amicacina', 'S'], ['Ciprofloxacino', 'S'], ['Polimixina B', 'R']].map(([a, r]) => ({ ID_Cultura: 'CRABX', Antibiotico: a, Resultado: r }));
+    const s2 = al.detectarSurtos(cs.concat(outro), { sensibilidade: sens.concat(sensX) });
+    verificar('cultura com painel discordante continua fora do grupo', s2.length === 1 && s2[0].Pacientes === 6 && !s2[0].Prontuarios.includes('779'), s2.map(x => x.Prontuarios));
+    /* Germe sensível (sem marcador) segue exigindo o mesmo perfil: sem painel não entra junto. */
+    const sensiveis = cs.map(c => ({ ...c, MecanismoResistencia: '', Microrganismo: 'Serratia marcescens' }));
+    const sensS = sens.map(x => ({ ...x, Resultado: 'S' }));
+    const s3 = al.detectarSurtos(sensiveis, { sensibilidade: sensS, historicoDias: 0 });
+    verificar('germe sensível: a regra do mesmo perfil não mudou (só os três com painel)', s3.length === 1 && s3[0].Pacientes === 3, s3.map(x => [x.Inicio, x.Pacientes, x.Mecanismo]));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

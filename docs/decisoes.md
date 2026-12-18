@@ -641,6 +641,16 @@ assistente: perfil micro + decisão ATB; enfermeiro: página do setor + sepse �
 ao navegador); esconder aba não é controle. Também para janeiro: importar todos os relatórios de
 uma pasta de uma vez, mantendo a importação atual.
 
+## Servidor: pasta de relatórios (18/12/2026, ramo de teste)
+
+Decisão dele: a pasta dos relatórios do Tasy fica **no servidor**, definida em **Configurações**
+(busca automática), e o importador também deixa escolher uma pasta. Feito: cartão em Configurações
+(só o administrador define), cartão na tela Importar com os arquivos novos e "Importar os N novos,
+na ordem certa", e o lote de pasta do computador mantido (agora também ordenado). O servidor só lê a
+pasta e anota o que já entrou. **Limite atual:** só entra sozinho o que tem perfil salvo; 2396,
+evoluções e sinais vitais (telas próprias) ainda pedem o botão "Abrir no importador". Detalhes em
+`servidor/LEIA-ME.md`.
+
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 
 Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três números lado a lado —

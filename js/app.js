@@ -1002,6 +1002,8 @@ async function montarConfiguracoes(conteudo) {
           el('td', {}, p.CriadoPor), el('td', {}, p.CriadoEm)))))
     : el('p', { class: 'texto-suave' }, 'Nenhum perfil ainda — o primeiro é criado ao importar um relatório novo.');
   conteudo.append(el('div', { class: 'cartao' }, el('h2', {}, 'Perfis de importação'), listaPerfis));
+  /* modo servidor: pasta onde o servidor procura os relatórios (18/12/2026) */
+  if (typeof cartaoPastaRelatoriosServidor === 'function') conteudo.append(cartaoPastaRelatoriosServidor());
 
   /* ---- Auditoria de vocabulário ----
      Varre vocabulários + dados gravados atrás de termos quase iguais. Pares descartados

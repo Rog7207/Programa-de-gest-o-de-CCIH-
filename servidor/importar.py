@@ -20,7 +20,8 @@ from pathlib import Path
 from python_calamine import CalamineWorkbook
 
 AQUI = Path(__file__).resolve().parent
-DADOS = AQUI / "dados"
+import os
+DADOS = Path(os.environ.get("CCIH_DADOS") or (AQUI / "dados"))   # CCIH_DADOS: pasta alternativa (testes)
 
 
 def _texto(v) -> str:

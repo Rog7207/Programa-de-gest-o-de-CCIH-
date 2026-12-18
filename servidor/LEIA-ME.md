@@ -142,3 +142,21 @@ menu do aplicativo para o administrador).
   (`CCIH_DADOS`) e não toca no banco nem nas contas de verdade.
 - Contas já existentes (criadas antes desta versão) continuam valendo, com perfil "ccih".
 
+## Pasta de relatórios no servidor (18/12/2026)
+
+Os relatórios do Tasy ficam numa pasta DO SERVIDOR; a tela Importar lista o que há de novo e importa
+tudo de uma vez, na ordem do procedimento (censo primeiro — `ordenarParaImportar`, em `js/alertas.js`).
+
+- **Onde se define**: Configurações → "Pasta de relatórios no servidor" (só o administrador; fica em
+  `dados/servidor.json` e no registro). Recusadas: a raiz, caminho relativo, pasta inexistente e
+  qualquer pasta que contenha ou esteja dentro da pasta de dados do servidor.
+- **O servidor só lê**: primeiro nível da pasta, só arquivos comuns .xlsx/.xls/.csv/.txt/.dbf/.pdf;
+  atalho (link) e nome com barra são recusados. Nada é movido nem apagado; o que já entrou fica
+  anotado por nome + tamanho + data (arquivo reenviado com outro conteúdo volta a aparecer como novo).
+- **O que entra sozinho**: arquivo com perfil de importação salvo (ou pacote de miniapp). O resto
+  (relatório novo, ou os que têm tela própria: 2396, evoluções, sinais vitais…) aparece com o botão
+  "Abrir no importador"; depois de importado assim, marcar com "já importei".
+- "Importar uma pasta deste computador" continua; servido por http, o navegador usa o seletor
+  antigo de pasta (`webkitdirectory`), porque o moderno só existe em https/localhost.
+- O usuário do serviço (`ccih`) precisa de permissão de LEITURA na pasta.
+

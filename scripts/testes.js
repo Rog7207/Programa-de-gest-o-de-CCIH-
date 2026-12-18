@@ -6881,6 +6881,16 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const ordemDiaria = al.CATALOGO_CARGAS.filter(c => c.frequencia === 'diaria').sort((a, b) => a.ordem - b.ordem).map(c => c.tasy || c.id);
     verificar('a ordem diária começa no censo 2655 e termina no 2365 (o 2485 é semanal)',
       ordemDiaria[0] === '2655' && ordemDiaria[ordemDiaria.length - 1] === '2365' && !ordemDiaria.includes('2485'), ordemDiaria.join(' → '));
+    {
+      const fila = al.ordenarParaImportar([
+        { nome: 'prescricoes.xls', tipo: 'antibioticos' }, { nome: 'pacote.csv', tipo: '' }, { nome: 'cirurgias.xls', tipo: 'cirurgias' },
+        { nome: 'censo-17.xls', tipo: 'internacoes' }, { nome: 'iras.xls', tipo: 'iras_tasy' }, { nome: 'culturas.xls', tipo: 'culturas' },
+        { nome: 'censo-16.xls', tipo: 'internacoes' }, { nome: 'passagens.xls', tipo: 'passagem_setor' }]).map(x => x.nome);
+      verificar('pasta de relatórios: censo primeiro (o mais antigo antes), diárias na ordem do catálogo, semanais, fora do catálogo e sem tipo por último',
+        fila.join(' ') === 'censo-16.xls censo-17.xls passagens.xls culturas.xls prescricoes.xls cirurgias.xls iras.xls pacote.csv', fila.join(' '));
+      verificar('ordem da carga: censo antes dos antibióticos; tipo desconhecido depois das semanais',
+        al.ordemDaCarga('internacoes') < al.ordemDaCarga('antibioticos') && al.ordemDaCarga('cirurgias') < al.ordemDaCarga('qualquer') && al.ordemDaCarga('') > al.ordemDaCarga('qualquer'));
+    }
     /* terça 10/11/2026 */
     const cargas = [
       { Data: '2026-11-10', Relatorio: 'censo_50023' }, { Data: '2026-11-09', Relatorio: 'censo_50023' },

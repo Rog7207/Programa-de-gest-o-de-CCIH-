@@ -894,8 +894,24 @@ function situacaoDasCargas(cargas, hoje) {
   }).sort((a, b) => a.frequencia.localeCompare(b.frequencia) || a.ordem - b.ordem);
 }
 
+/* Ordem em que os relatórios de uma pasta devem entrar (18/12/2026): a do procedimento. O censo
+   (2655) primeiro, porque cria a identidade atendimento ↔ paciente; as diárias na ordem do
+   catálogo; as semanais depois; tipo fora do catálogo (altas, IRAS do Tasy…) em seguida; o que
+   não tem tipo (pacote de miniapp, arquivo sem perfil) por último. Empate: nome do arquivo —
+   os nomes costumam trazer a data, então o mais antigo entra antes. */
+function ordemDaCarga(tipo) {
+  if (!tipo) return 900;
+  const c = CATALOGO_CARGAS.filter(x => x.tipos.includes(tipo)).sort((a, b) => (a.frequencia === 'diaria' ? 0 : 100) + a.ordem - ((b.frequencia === 'diaria' ? 0 : 100) + b.ordem))[0];
+  if (!c) return 500;
+  return (c.frequencia === 'diaria' ? 0 : 100) + c.ordem;
+}
+function ordenarParaImportar(itens) {
+  return itens.map((x, i) => ({ x, i })).sort((a, b) =>
+    (ordemDaCarga(a.x.tipo) - ordemDaCarga(b.x.tipo)) || String(a.x.nome || '').localeCompare(String(b.x.nome || ''), 'pt-BR', { numeric: true }) || a.i - b.i).map(o => o.x);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

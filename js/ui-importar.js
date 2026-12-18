@@ -71,37 +71,101 @@ function renderPasso1() {
   });
   imp.area.append(zona);
   imp.area.append(el('div', { class: 'linha-botoes' },
-    el('button', { class: 'botao-secundario', onclick: importarLote }, 'Importar pasta inteira (lote)'),
-    el('span', { class: 'texto-suave' }, 'para os anexos diários do laboratório: cada arquivo com perfil salvo entra sozinho')));
+    el('button', { class: 'botao-secundario', onclick: importarLote }, 'Importar uma pasta deste computador (lote)'),
+    el('span', { class: 'texto-suave' }, 'cada arquivo com perfil salvo entra sozinho, na ordem do procedimento')));
+  /* modo servidor: a pasta de relatórios definida em Configurações (dados-servidor.js) */
+  if (typeof cartaoRelatoriosDoServidor === 'function') imp.area.append(cartaoRelatoriosDoServidor());
   imp.detalhes = el('div', {});
   imp.area.append(imp.detalhes);
   if (imp.arquivo) renderDetalhesArquivo();
   else imp.area.append(cartaoConferenciaCargas());
 }
 
-/* ---- Importação em lote: varre uma pasta e importa tudo que tem perfil salvo ---- */
+/* ---- Importação em lote: varre uma pasta e importa tudo que tem perfil salvo ----
+   18/12/2026: a pasta pode ser a do SERVIDOR (definida em Configurações; ver dados-servidor.js)
+   ou uma deste computador. Nos dois casos os arquivos são reconhecidos ANTES e entram na ordem
+   do procedimento (censo primeiro — ordenarParaImportar); o que não entra sozinho (sem perfil,
+   ou relatório com tela própria) ganha o botão "Abrir no importador". */
 
 async function importarLote() {
-  let dir;
-  try { dir = await window.showDirectoryPicker(); } catch (e) { return; }
-  imp.detalhes.replaceChildren(el('div', { class: 'cartao' }, el('h2', {}, 'Importando pasta…')));
-  const resultados = [];
-  for await (const entrada of dir.values()) {
-    if (entrada.kind !== 'file' || !/\.(xlsx|xls|csv|txt|dbf|pdf)$/i.test(entrada.name)) continue;
-    try {
-      resultados.push(await importarArquivoAutomatico(await entrada.getFile()));
-    } catch (e) {
-      resultados.push({ nome: entrada.name, situacao: 'erro: ' + e.message });
+  let itens = [];
+  if (window.showDirectoryPicker) {
+    let dir;
+    try { dir = await window.showDirectoryPicker(); } catch (e) { return; }
+    for await (const entrada of dir.values()) {
+      if (entrada.kind === 'file') itens.push({ nome: entrada.name, obter: () => entrada.getFile() });
     }
+  } else {
+    /* Página servida por http (servidor na rede interna): o navegador não oferece o seletor de
+       pasta moderno; o campo de arquivo com "webkitdirectory" faz o mesmo papel. */
+    const arquivos = await new Promise(resolver => {
+      const campo = el('input', { type: 'file', multiple: true, style: 'display:none' });
+      campo.webkitdirectory = true;
+      campo.addEventListener('change', () => resolver(Array.from(campo.files || [])));
+      campo.addEventListener('cancel', () => resolver([]));
+      document.body.append(campo); campo.click(); setTimeout(() => campo.remove(), 60000);
+    });
+    /* só o primeiro nível da pasta escolhida, como no seletor moderno */
+    itens = arquivos.filter(a => String(a.webkitRelativePath || a.name).split('/').length <= 2).map(a => ({ nome: a.name, obter: async () => a }));
+    if (!arquivos.length) return;
+  }
+  await importarListaDeArquivos(itens, 'Pasta deste computador');
+}
+
+/* Reconhece o arquivo sem gravar nada: de que tipo é e se entra sozinho. */
+async function reconhecerArquivoAutomatico(arquivo) {
+  const buffer = new Uint8Array(await arquivo.arrayBuffer());
+  if (/\.(csv|txt)$/i.test(arquivo.name) && analisarPacoteCSV(decodificarTexto(buffer, 'auto').texto)) return { tipo: '', automatico: true };
+  let bruto, linhaCab;
+  if (/\.pdf$/i.test(arquivo.name)) {
+    const doPDF = await tabelaDePDF(buffer);
+    if (!doPDF) return { tipo: '', automatico: false };
+    bruto = { linhas: doPDF.linhas }; linhaCab = 0;
+  } else {
+    bruto = lerBruto(buffer, arquivo.name, 'auto');
+    const tabelaInvasivos = analisarInvasivos(bruto.linhas);
+    if (tabelaInvasivos) { bruto = { linhas: tabelaInvasivos }; linhaCab = 0; }
+    else linhaCab = detectarCabecalho(bruto.linhas);
+  }
+  const perfil = config.perfilPorFingerprint(calcularFingerprint((bruto.linhas[linhaCab] || []).map(String)));
+  return { tipo: perfil ? perfil.Tipo : '', automatico: !!perfil };
+}
+
+/* itens: [{ nome, obter: async () => File, aoImportar?: async (resultado) => {} }] */
+async function importarListaDeArquivos(itens, titulo) {
+  itens = itens.filter(x => /\.(xlsx|xls|csv|txt|dbf|pdf)$/i.test(x.nome));
+  const quadro = el('div', { class: 'cartao' }, el('h2', {}, titulo + ': reconhecendo os arquivos…'));
+  imp.detalhes.replaceChildren(quadro);
+  for (const item of itens) {
+    try { item.arquivo = await item.obter(); Object.assign(item, await reconhecerArquivoAutomatico(item.arquivo)); }
+    catch (e) { item.erro = e.message; item.tipo = ''; }
+  }
+  const fila = ordenarParaImportar(itens);
+  const resultados = [];
+  for (const [n, item] of fila.entries()) {
+    quadro.replaceChildren(el('h2', {}, `${titulo}: importando ${n + 1} de ${fila.length}…`), el('p', { class: 'texto-suave' }, item.nome));
+    let r;
+    if (item.erro) r = { nome: item.nome, situacao: 'erro: ' + item.erro, falhou: true };
+    else if (!item.automatico) r = { nome: item.nome, situacao: 'não entra sozinho (sem perfil salvo, ou relatório com tela própria)', manual: true };
+    else {
+      try { r = await importarArquivoAutomatico(item.arquivo); }
+      catch (e) { r = { nome: item.nome, situacao: 'erro: ' + e.message, falhou: true }; }
+    }
+    r.item = item;
+    resultados.push(r);
+    if (item.aoImportar && !r.falhou && !r.manual) { try { await item.aoImportar(r); } catch (e) { /* a marca é só conveniência */ } }
   }
   imp.detalhes.replaceChildren(el('div', { class: 'cartao' },
-    el('h2', {}, 'Importação em lote concluída'),
+    el('h2', {}, titulo + ': importação concluída'),
     resultados.length ? el('table', { class: 'tabela' },
-      el('thead', {}, el('tr', {}, ['Arquivo', 'Resultado'].map(c => el('th', {}, c)))),
+      el('thead', {}, el('tr', {}, ['Arquivo', 'Resultado', ''].map(c => el('th', {}, c)))),
       el('tbody', {}, resultados.map(r => el('tr', {},
-        el('td', {}, r.nome), el('td', {}, r.situacao)))))
+        el('td', {}, r.nome), el('td', {}, r.situacao),
+        el('td', {}, r.manual && r.item.arquivo
+          ? el('button', { class: 'botao-secundario', onclick: () => processarArquivo(r.item.arquivo, 'auto') }, 'Abrir no importador') : '')))))
       : el('p', { class: 'texto-suave' }, 'Nenhum arquivo compatível na pasta.'),
-    el('p', { class: 'texto-suave' }, 'Arquivos "sem perfil" precisam ser importados manualmente uma vez — nas próximas o lote os reconhece.')));
+    el('p', { class: 'texto-suave' }, 'Os arquivos entraram na ordem do procedimento (censo primeiro). O que não entra sozinho é importado pelo botão ao lado — relatório novo, uma vez só: nas próximas o lote o reconhece.')));
+  return resultados;
 }
 
 async function importarArquivoAutomatico(arquivo) {

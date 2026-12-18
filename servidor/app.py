@@ -718,6 +718,135 @@ input{width:100%;padding:8px;margin:6px 0 14px;font-size:16px;box-sizing:border-
 <p><a href="/">Voltar ao aplicativo</a></p>"""
 
 
+# ---- Pasta de relatórios no servidor (18/12/2026) ----
+# A TI (ou a CCIH) deixa os relatórios do Tasy numa pasta DO SERVIDOR; o importador do aplicativo
+# lista o que há de novo e importa tudo de uma vez (a importação arquivo a arquivo continua).
+# Cuidados, porque isto dá ao navegador leitura de uma pasta do servidor:
+# - só o ADMINISTRADOR define a pasta (fica em dados/servidor.json e vai para o registro);
+# - a pasta não pode ser a de dados do servidor (nem conter, nem estar dentro dela), nem a raiz;
+# - só o primeiro nível, só arquivos comuns com extensão de relatório; o nome pedido não pode
+#   ter barra, e o caminho resolvido tem de continuar dentro da pasta (atalho para fora é recusado);
+# - o servidor SÓ LÊ a pasta: o que já foi importado fica anotado aqui (nome + tamanho + data),
+#   os arquivos não são movidos nem apagados.
+ARQ_CONFIG_SERVIDOR = DADOS / "servidor.json"
+EXT_RELATORIOS = (".xlsx", ".xls", ".csv", ".txt", ".dbf", ".pdf")
+
+
+def _config_servidor() -> dict:
+    try:
+        return json.loads(ARQ_CONFIG_SERVIDOR.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _pasta_relatorios() -> Path | None:
+    p = str(_config_servidor().get("pasta_relatorios") or "").strip()
+    return Path(p) if p else None
+
+
+def _con_relatorios() -> sqlite3.Connection:
+    con = _con_usuarios()
+    con.execute("CREATE TABLE IF NOT EXISTS relatorios_importados (nome TEXT, tamanho INTEGER, modificado INTEGER, "
+                "quando TEXT, quem TEXT, resultado TEXT, PRIMARY KEY (nome, tamanho, modificado))")
+    return con
+
+
+def _arquivo_de_relatorio(nome: str) -> Path:
+    pasta = _pasta_relatorios()
+    if not pasta or not pasta.is_dir():
+        raise HTTPException(404, "A pasta de relatórios não está definida (Configurações) ou não existe no servidor.")
+    if not nome or "/" in nome or "\\" in nome or nome in (".", "..") or not nome.lower().endswith(EXT_RELATORIOS):
+        raise HTTPException(400, "Nome de arquivo inválido.")
+    arq = (pasta / nome).resolve()
+    if arq.parent != pasta.resolve() or not arq.is_file():
+        raise HTTPException(404, "Arquivo não encontrado na pasta de relatórios.")
+    return arq
+
+
+@app.get("/api/relatorios/pasta")
+def relatorios_pasta(request: Request):
+    pasta = _pasta_relatorios()
+    nome = usuario_da_sessao(request)
+    l = _con_usuarios().execute("SELECT admin FROM usuarios WHERE chave = ?", (chave_usuario(nome),)).fetchone()
+    return {"pasta": str(pasta) if pasta else "", "existe": bool(pasta and pasta.is_dir()), "admin": bool(l and l[0])}
+
+
+@app.post("/api/relatorios/pasta")
+def relatorios_definir_pasta(request: Request, corpo: dict = Body(...)):
+    quem = _administrador(request)
+    texto = str(corpo.get("pasta") or "").strip()
+    if texto:
+        pasta = Path(texto)
+        if not pasta.is_absolute():
+            raise HTTPException(400, "Informe o caminho completo da pasta no servidor (começando por /).")
+        real, dados = pasta.resolve(), DADOS.resolve()
+        if real == Path(real.anchor):
+            raise HTTPException(400, "A raiz do servidor não pode ser a pasta de relatórios.")
+        if real == dados or dados in real.parents or real in dados.parents:
+            raise HTTPException(400, "Essa pasta se confunde com a pasta de dados do servidor. Use uma pasta só para os relatórios.")
+        if not real.is_dir():
+            raise HTTPException(400, "Essa pasta não existe no servidor (ou o serviço não tem permissão para vê-la).")
+        try:
+            next(os.scandir(real), None)
+        except OSError:
+            raise HTTPException(400, "O serviço não tem permissão de leitura nessa pasta. Peça à TI para liberar.")
+        texto = str(real)
+    cfg = _config_servidor()
+    cfg["pasta_relatorios"] = texto
+    tmp = ARQ_CONFIG_SERVIDOR.with_name("servidor.json.novo")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(ARQ_CONFIG_SERVIDOR)
+    con = _con_usuarios()
+    with con:
+        _registrar(con, quem, "definiu a pasta de relatórios", "", texto or "(nenhuma)")
+    return {"pasta": texto}
+
+
+@app.get("/api/relatorios")
+def relatorios_listar():
+    pasta = _pasta_relatorios()
+    if not pasta:
+        return {"pasta": "", "existe": False, "arquivos": []}
+    if not pasta.is_dir():
+        return {"pasta": str(pasta), "existe": False, "arquivos": []}
+    vistos = {(r[0], r[1], r[2]): (r[3], r[4], r[5]) for r in _con_relatorios().execute("SELECT * FROM relatorios_importados")}
+    arquivos = []
+    try:
+        for e in os.scandir(pasta):
+            if not e.name.lower().endswith(EXT_RELATORIOS) or e.name.startswith("~$") or not e.is_file(follow_symlinks=False):
+                continue
+            st = e.stat()
+            v = vistos.get((e.name, st.st_size, int(st.st_mtime)))
+            arquivos.append({"nome": e.name, "tamanho": st.st_size, "modificado": int(st.st_mtime),
+                             "importadoEm": v[0] if v else "", "importadoPor": v[1] if v else "", "resultado": v[2] if v else ""})
+    except OSError:
+        raise HTTPException(500, "O serviço não conseguiu ler a pasta de relatórios (permissão?).")
+    arquivos.sort(key=lambda a: a["nome"].lower())
+    return {"pasta": str(pasta), "existe": True, "arquivos": arquivos}
+
+
+@app.get("/api/relatorios/arquivo/{nome}")
+def relatorios_baixar(nome: str):
+    arq = _arquivo_de_relatorio(nome)
+    return Response(arq.read_bytes(), media_type="application/octet-stream",
+                    headers={"X-Modificado": str(int(arq.stat().st_mtime * 1000)), "Cache-Control": "no-store"})
+
+
+@app.post("/api/relatorios/marcar")
+def relatorios_marcar(request: Request, corpo: dict = Body(...)):
+    """Anota que um arquivo da pasta já foi importado (ou desfaz a marca, com importado=false)."""
+    arq = _arquivo_de_relatorio(str(corpo.get("nome") or ""))
+    st = arq.stat()
+    con = _con_relatorios()
+    with con:
+        con.execute("DELETE FROM relatorios_importados WHERE nome = ?", (arq.name,))
+        if corpo.get("importado", True):
+            con.execute("INSERT INTO relatorios_importados VALUES (?, ?, ?, ?, ?, ?)",
+                        (arq.name, st.st_size, int(st.st_mtime), time.strftime("%Y-%m-%d %H:%M"), usuario_da_sessao(request) or "", str(corpo.get("resultado") or "")[:500]))
+    return {"ok": True}
+
+
 # ---- Página do administrador (17/12/2026): contas, perfis e registro. A página em si não traz
 # dado nenhum; tudo vem de /api/admin/ (que exige sessão de administrador).
 PAGINA_ADMIN = """<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">

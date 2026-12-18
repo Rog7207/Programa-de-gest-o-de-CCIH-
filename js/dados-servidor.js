@@ -131,6 +131,89 @@
     document.addEventListener('DOMContentLoaded', () => { new MutationObserver(porAtalhoDeContas).observe(document.body, { childList: true, subtree: true }); porAtalhoDeContas(); });
   }
 
+  /* ---- Pasta de relatórios no servidor (18/12/2026) ----
+     Configurações: o administrador diz em que pasta DO SERVIDOR ficam os relatórios do Tasy.
+     Importar: o cartão lista o que há de novo nela e importa tudo na ordem do procedimento
+     (importarListaDeArquivos, em ui-importar.js). O servidor só lê a pasta; o que já entrou
+     fica anotado lá (nome + tamanho + data), sem mover nem apagar arquivo. */
+  const pedirJSON = async (rota, corpo) => {
+    const r = await fetchOriginal(rota, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {});
+    let d = {}; try { d = await r.json(); } catch (e) { /* sem corpo */ }
+    return { ok: r.ok, status: r.status, d, erro: d.detail || '' };
+  };
+  const tamanhoLegivel = n => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' kB';
+  const dataLegivel = seg => { const d = new Date(seg * 1000), z = x => String(x).padStart(2, '0'); return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+
+  window.cartaoPastaRelatoriosServidor = function () {
+    const campo = el('input', { type: 'text', placeholder: '/caminho/da/pasta/no/servidor', style: 'width:min(520px,100%)' });
+    const estado = el('p', { class: 'texto-suave' }, 'Lendo…');
+    const salvar = el('button', { class: 'botao-primario' }, 'Salvar pasta');
+    const mostrar = d => {
+      campo.value = d.pasta || '';
+      campo.disabled = salvar.disabled = !d.admin;
+      estado.className = d.pasta && !d.existe ? 'aviso-erro-texto' : 'texto-suave';
+      estado.textContent = !d.pasta ? (d.admin ? 'Nenhuma pasta definida ainda.' : 'Nenhuma pasta definida. Só o administrador do aplicativo pode definir.')
+        : !d.existe ? 'Essa pasta não existe no servidor, ou o serviço não tem permissão para lê-la.'
+          : d.admin ? 'O importador procura os relatórios nessa pasta.' : 'O importador procura os relatórios nessa pasta. Só o administrador pode mudar.';
+    };
+    pedirJSON('/api/relatorios/pasta').then(r => mostrar(r.d));
+    salvar.onclick = async () => {
+      const r = await pedirJSON('/api/relatorios/pasta', { pasta: campo.value.trim() });
+      if (!r.ok) { estado.className = 'aviso-erro-texto'; estado.textContent = r.erro || 'Não foi possível salvar.'; return; }
+      mostrar((await pedirJSON('/api/relatorios/pasta')).d);
+    };
+    return el('div', { class: 'cartao' },
+      el('h2', {}, 'Pasta de relatórios no servidor'),
+      el('p', { class: 'texto-suave' }, 'Pasta do servidor onde ficam os relatórios do Tasy. A tela Importar lista o que há de novo nela e importa tudo de uma vez, na ordem certa. O servidor só lê essa pasta: nada é movido nem apagado.'),
+      el('div', { class: 'linha-botoes' }, campo, salvar), estado);
+  };
+
+  window.cartaoRelatoriosDoServidor = function () {
+    const corpo = el('div', {}, el('p', { class: 'texto-suave' }, 'Procurando relatórios na pasta do servidor…'));
+    const cartao = el('div', { class: 'cartao' }, el('h2', {}, 'Relatórios na pasta do servidor'), corpo);
+    const montar = async () => {
+      const r = await pedirJSON('/api/relatorios');
+      if (!r.ok) return corpo.replaceChildren(el('p', { class: 'aviso-erro-texto' }, r.erro || 'Não foi possível ler a pasta.'));
+      const d = r.d;
+      if (!d.pasta) return corpo.replaceChildren(el('p', { class: 'texto-suave' }, 'Nenhuma pasta definida. O administrador escolhe a pasta em Configurações → Pasta de relatórios no servidor.'));
+      if (!d.existe) return corpo.replaceChildren(el('p', { class: 'aviso-erro-texto' }, `A pasta ${d.pasta} não existe no servidor, ou o serviço não tem permissão para lê-la.`));
+      const novos = d.arquivos.filter(a => !a.importadoEm), feitos = d.arquivos.filter(a => a.importadoEm);
+      const item = a => ({
+        nome: a.nome,
+        obter: async () => {
+          const resp = await fetchOriginal('/api/relatorios/arquivo/' + encodeURIComponent(a.nome));
+          if (!resp.ok) throw new Error('o servidor não entregou o arquivo (' + resp.status + ')');
+          return new File([await resp.arrayBuffer()], a.nome, { lastModified: a.modificado * 1000 });
+        },
+        aoImportar: res => pedirJSON('/api/relatorios/marcar', { nome: a.nome, resultado: res.situacao })
+      });
+      const importar = async lista => { await importarListaDeArquivos(lista.map(item), 'Pasta do servidor'); montar(); };
+      const linha = (a, feito) => el('tr', {},
+        el('td', {}, a.nome), el('td', {}, dataLegivel(a.modificado)), el('td', {}, tamanhoLegivel(a.tamanho)),
+        el('td', {}, feito ? `importado em ${a.importadoEm}${a.importadoPor ? ' por ' + a.importadoPor : ''}` : 'novo'),
+        el('td', {}, feito
+          ? el('button', { class: 'botao-link', title: 'Volta a aparecer como novo', onclick: async () => { await pedirJSON('/api/relatorios/marcar', { nome: a.nome, importado: false }); montar(); } }, 'importar de novo')
+          : el('button', { class: 'botao-link', title: 'Para o que já foi importado por outro caminho', onclick: async () => { await pedirJSON('/api/relatorios/marcar', { nome: a.nome, resultado: 'marcado à mão' }); montar(); } }, 'já importei')));
+      const tabela = (lista, feito) => el('table', { class: 'tabela' },
+        el('thead', {}, el('tr', {}, ['Arquivo', 'Data do arquivo', 'Tamanho', 'Situação', ''].map(c => el('th', {}, c)))),
+        el('tbody', {}, lista.map(a => linha(a, feito))));
+      const partes = [el('p', { class: 'texto-suave' }, `Pasta: ${d.pasta}`)];
+      if (novos.length) partes.push(
+        el('div', { class: 'linha-botoes' },
+          el('button', { class: 'botao-primario', onclick: () => importar(novos) }, `Importar os ${novos.length} novo(s), na ordem certa`),
+          el('button', { class: 'botao-secundario', onclick: montar }, 'Atualizar lista')),
+        tabela(novos, false));
+      else partes.push(el('div', { class: 'linha-botoes' }, el('span', {}, 'Nada novo na pasta.'), el('button', { class: 'botao-secundario', onclick: montar }, 'Atualizar lista')));
+      if (feitos.length) {
+        const det = el('details', {}, el('summary', {}, `Já importados (${feitos.length})`), tabela(feitos, true));
+        partes.push(det);
+      }
+      corpo.replaceChildren(...partes);
+    };
+    montar();
+    return cartao;
+  };
+
   const json = async (r) => { if (!r.ok) throw new Error(`servidor: ${r.status} ${(await r.text()).slice(0, 200)}`); return r.json(); };
   const enc = caminho => caminho.split('/').filter(Boolean).map(encodeURIComponent).join('/');
   const juntar = (a, b) => [a, b].filter(Boolean).join('/');

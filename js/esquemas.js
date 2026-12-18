@@ -15,6 +15,10 @@ const ESQUEMAS = {
     arquivoMorto: true,
     abas: {
       culturas: ['ID_Cultura', 'IDOrigem', 'Prontuario', 'DataColeta', 'DataResultado', 'Setor', 'Material', 'Sitio', 'Resultado', 'Microrganismo', 'MecanismoResistencia', 'Antibiograma', 'StatusRevisao', 'AvaliacaoCCIH', 'CriadoPor', 'CriadoEm', 'ID_IRAS',
+        /* Resultado do LACEN (18/12/2026): a cultura enviada ao laboratório de referência volta
+           com a identificação e a resistência confirmadas e o mecanismo (teste fenotípico e, quando
+           feito, o gene). Registrado à mão na aba Culturas; NÃO substitui o laudo do hospital. */
+        'LacenDataLaudo', 'LacenMicrorganismo', 'LacenResistencia', 'LacenMecanismoFenotipico', 'LacenMecanismoGenotipico', 'LacenObservacao',
         /* Regra automática que classificou (ou mandou avaliar por exceção) — 16/10/2026. */
         'TriagemRegra', 'SitioSwab', 'VigilanciaVistoPor', 'VigilanciaVistoEm', 'DescolonizacaoEm', 'DescolonizacaoObs',
         /* Recado de quem classificou a cultura para quem vai confirmar a IRAS (09/11/2026); quando

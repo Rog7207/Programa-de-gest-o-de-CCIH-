@@ -186,7 +186,7 @@ async function montarPaciente(conteudo) {
       [c.Material, c.Setor, c.MecanismoResistencia, c.AvaliacaoCCIH,
         /* Várias amostras da MESMA infecção mostram o mesmo caso — não são várias IRAS. */
         c.ID_IRAS ? `caso ${c.ID_IRAS}` : '',
-        resistentes.length ? 'R: ' + resistentes.join(', ') : ''].filter(Boolean).join(' · '), { tipo: 'cultura', registro: c });
+        resistentes.length ? 'R: ' + resistentes.join(', ') : '', resumoLacen(c)].filter(Boolean).join(' · '), { tipo: 'cultura', registro: c });
   });
   /* Um evento por CURSO, não por renovação: o extrato traz janelas de prescrição
      renovadas a cada 1-3 dias, e mostrar cada uma faria parecer que o antibiótico foi

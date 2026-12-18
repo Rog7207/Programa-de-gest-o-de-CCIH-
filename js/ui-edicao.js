@@ -52,6 +52,19 @@ const EDICAO_TIPOS = {
             });
             return { ID_IRAS: '' };
           } }] : [] },
+  /* Resultado do LACEN (18/12/2026): mesma linha da cultura, só os campos do laudo de referência.
+     Passa pelo mesmo caminho da correção — fica no histórico quem registrou e o que mudou. */
+  lacen: { banco: 'culturas', aba: 'culturas', rotulo: 'Cultura', titulo: 'Resultado do LACEN', rotuloSalvar: 'Salvar resultado do LACEN',
+    dicaNota: 'observação para o histórico (opcional)',
+    chaveDe: r => ({ ID_Cultura: r.ID_Cultura }),
+    campos: r => [
+      { id: 'LacenDataLaudo', rotulo: 'Data do laudo do LACEN', tipo: 'date' },
+      { id: 'LacenMicrorganismo', rotulo: 'Microrganismo (LACEN)', tipo: 'select', opcoes: ['', ...[r.Microrganismo, ..._opcoesVocab('microrganismos', r.LacenMicrorganismo)].filter((v, i, l) => v && l.indexOf(v) === i)] },
+      { id: 'LacenResistencia', rotulo: 'Resistência confirmada (LACEN)', tipo: 'text' },
+      { id: 'LacenMecanismoFenotipico', rotulo: 'Mecanismo fenotípico', tipo: 'text' },
+      { id: 'LacenMecanismoGenotipico', rotulo: 'Mecanismo genotípico (gene)', tipo: 'text' },
+      { id: 'LacenObservacao', rotulo: 'Observação do laudo', tipo: 'textarea' }
+    ] },
   iras: { banco: 'iras', aba: 'casos', rotulo: 'Caso de IRAS',
     chaveDe: r => ({ ID_IRAS: r.ID_IRAS }),
     campos: r => [
@@ -215,7 +228,7 @@ function abrirEdicaoRegistro(tipo, registro, ancora, aoSalvar) {
     entradas[c.id] = campo;
     return el('label', {}, c.rotulo, campo);
   }));
-  const campoNota = el('input', { type: 'text', placeholder: 'motivo da correção (opcional, fica no histórico)', style: 'width:100%' });
+  const campoNota = el('input', { type: 'text', placeholder: def.dicaNota || 'motivo da correção (opcional, fica no histórico)', style: 'width:100%' });
   const areaEfeitos = el('div', {});
   const msg = el('p', { class: 'aviso-erro-texto' });
   const lerForm = () => { const d = {}; campos.forEach(c => { d[c.id] = entradas[c.id].value; }); return d; };
@@ -229,7 +242,7 @@ function abrirEdicaoRegistro(tipo, registro, ancora, aoSalvar) {
   Object.values(entradas).forEach(e => e.addEventListener('change', atualizarEfeitos));
   atualizarEfeitos();
   const cartao = el('div', { class: 'cartao cartao-detalhe cartao-edicao', 'data-ancora': ancora.dataset.edicaoId },
-    el('h3', {}, 'Corrigir — ' + def.rotulo),
+    el('h3', {}, def.titulo || ('Corrigir — ' + def.rotulo)),
     grade, campoNota, areaEfeitos,
     el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-primario', onclick: async () => {
@@ -250,7 +263,7 @@ function abrirEdicaoRegistro(tipo, registro, ancora, aoSalvar) {
           if (!resultado.alteracoes.length && !marcados.length) { msg.textContent = 'Nada mudou.'; return; }
           if (typeof aoSalvar === 'function') aoSalvar(resultado);
         } catch (e) { msg.textContent = e.message; }
-      } }, 'Salvar correção'),
+      } }, def.rotuloSalvar || 'Salvar correção'),
       el('button', { class: 'botao-secundario', onclick: () => cartao.remove() }, 'Cancelar')),
     msg,
     String(registro.HistoricoEdicao || '').trim() ? el('div', { class: 'edicao-historico' }, 'Histórico de correções:\n' + registro.HistoricoEdicao) : null);

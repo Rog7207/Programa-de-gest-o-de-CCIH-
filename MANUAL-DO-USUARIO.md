@@ -293,6 +293,15 @@ completos) e exporta para Excel.
 
 ---
 
+
+### Resultado do LACEN
+
+Quando a cultura enviada ao LACEN volta, abra-a na aba **Culturas** e clique em **Registrar resultado
+do LACEN**. Preencha o que o laudo trouxer: data do laudo, microrganismo, resistência confirmada,
+mecanismo fenotípico, mecanismo genotípico (gene) e observação. O resultado aparece no cartão da
+cultura e na ficha do paciente, e fica no histórico quem registrou. O laudo do hospital não é
+alterado: os alertas continuam usando o microrganismo e o mecanismo do laudo original.
+
 ## 5. Antibióticos
 
 O extrato do hospital traz *janelas de prescrição* renovadas a cada 1–3 dias. O app funde

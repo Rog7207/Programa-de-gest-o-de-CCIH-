@@ -651,6 +651,17 @@ pasta e anota o que já entrou. **Limite atual:** só entra sozinho o que tem pe
 evoluções e sinais vitais (telas próprias) ainda pedem o botão "Abrir no importador". Detalhes em
 `servidor/LEIA-ME.md`.
 
+## Resultado do LACEN na cultura (18/12/2026)
+
+Pedido dele: registrar o que o LACEN confirma nas culturas enviadas. Colunas novas na aba de
+culturas: `LacenDataLaudo`, `LacenMicrorganismo`, `LacenResistencia`, `LacenMecanismoFenotipico`,
+`LacenMecanismoGenotipico`, `LacenObservacao` (o pedido escrito repetiu "fenotípico" duas vezes;
+entendido como fenotípico + genotípico — a confirmar). Registro à mão no cartão da cultura (aba
+Culturas, botão "Registrar resultado do LACEN"), pelo mesmo caminho da correção de registros (fica
+no histórico). Aparece no cartão e na ficha do paciente. **Só descreve:** alertas de
+multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospital
+(`Microrganismo`/`MecanismoResistencia`) — se o LACEN deve passar a valer neles, é decisão dele.
+
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 
 Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três números lado a lado —

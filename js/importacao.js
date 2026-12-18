@@ -2956,6 +2956,30 @@ function avaliacaoDaPrescricao(registro, idPrescricao, agora) {
   };
 }
 
+/* Resultado do LACEN em uma linha, para o cartão da cultura e a ficha do paciente (18/12/2026).
+   Vazio quando nada foi registrado. Só descreve: os alertas e o perfil continuam usando o laudo
+   do hospital (Microrganismo / MecanismoResistencia). */
+const CAMPOS_LACEN = ['LacenDataLaudo', 'LacenMicrorganismo', 'LacenResistencia', 'LacenMecanismoFenotipico', 'LacenMecanismoGenotipico', 'LacenObservacao'];
+function temResultadoLacen(cultura) {
+  return CAMPOS_LACEN.some(c => String((cultura || {})[c] || '').trim());
+}
+function resumoLacen(cultura) {
+  if (!temResultadoLacen(cultura)) return '';
+  const v = c => String(cultura[c] || '').trim();
+  const data = v('LacenDataLaudo').slice(0, 10).split('-').reverse().join('/');
+  const partes = [
+    v('LacenMicrorganismo'),
+    v('LacenResistencia') ? 'resistência: ' + v('LacenResistencia') : '',
+    v('LacenMecanismoFenotipico') ? 'mecanismo fenotípico: ' + v('LacenMecanismoFenotipico') : '',
+    v('LacenMecanismoGenotipico') ? 'mecanismo genotípico: ' + v('LacenMecanismoGenotipico') : '',
+    v('LacenObservacao')].filter(Boolean);
+  /* identificação do LACEN diferente da do hospital merece ser vista */
+  const difere = v('LacenMicrorganismo') && String(cultura.Microrganismo || '').trim()
+    && normalizarTexto(v('LacenMicrorganismo')) !== normalizarTexto(cultura.Microrganismo);
+  return 'LACEN' + (data ? ' (laudo de ' + data + ')' : '') + ': ' + (partes.join(' · ') || 'registrado')
+    + (difere ? ' — identificação diferente da do hospital (' + String(cultura.Microrganismo).trim() + ')' : '');
+}
+
 /* O campo de mecanismo/gene também carrega o resultado NEGATIVO da pesquisa ("negativo",
    "não detectável", "NA"). Guardar isso como mecanismo faria a cultura contar como
    multirresistente no painel e nas pendências de isolamento — o oposto do que o laudo diz. */
@@ -6102,7 +6126,7 @@ if (typeof module !== 'undefined' && module.exports) {
     descartarRegistroProvisorio, reverterDescarteProvisorio,
     analisarInvasivos, categoriaDispositivo, aplicarAltas, atualizarInternacoesExistentes, NAO_CIRURGIA, NAO_CULTURA, pareceNaoCirurgia, repararCirurgiasSemIdentificacao, resolverProntuarioPorAtendimento, resolverProntuarioPorNome, resolverProntuarioPorNomeEData, NAO_ANTIMICROBIANO, pareceNomeTruncado,
     enriquecerCirurgia, classificarProcedimentoNHSN, NHSN_CATEGORIAS, categoriasDeProcedimento, categoriaDoProcedimento, CATEGORIA_SEM_CLASSIFICACAO, contaminacaoPresumida, normalizarDispositivo, extrairAntibiogramaTexto, sugerirEquivalente,
-    textoAntibiograma, classificacaoCanonica, mecanismoCanonico, condutaDoInfectologista, avaliacaoDaPrescricao, competenciaDoNome, ehLinhaDeTotais, analisarPDFCirurgias, cirurgiaDoPDF, agruparLinhasProximas, partirNasBordas, analisarPDFInternacoes, internacaoDoPDF, analisarPDFTransferencias, passagemDoPDF, bordasDoCabecalho, fatiarPorBordas, lerDispositivosDia, lerCensoNISS, lerImasOcorrencias, topografiaCanonicaImas, statusDaClassificacaoImas, lerMovimentacaoPacientes, ehAcomodacaoInternacao, lerEvolucoesTasy, filtrarEvolucoesRetidas, mesclarEvolucoes, sinaisDeInfeccaoNaEvolucao, extrairTemplateEvolucao, topografiaSugeridaPorSinais, EVOLUCAO_SILENCIO_DIAS, sinaisVitaisNaEvolucao, EVOLUCAO_UTI_HORAS, LIMITES_VITAIS, lerSinaisVitaisTasy, alteracoesDaMedida, mesclarSinaisVitais, SINAIS_VITAIS_RETENCAO_DIAS, SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS, temperaturaCritica, internadosAgora, lerFotoInternados, aplicarFotoInternados, reconciliarPassagens, internacaoNaColeta, buscarPacientes, setorPadraoISC, dispositivoCanonico, estratoCanonico, mesDoNome, diaDaLinha, caminhosDasColunas, montarLinhaImportada, separarMecanismoDoNome, melhorGrafia,
+    textoAntibiograma, classificacaoCanonica, mecanismoCanonico, CAMPOS_LACEN, temResultadoLacen, resumoLacen, condutaDoInfectologista, avaliacaoDaPrescricao, competenciaDoNome, ehLinhaDeTotais, analisarPDFCirurgias, cirurgiaDoPDF, agruparLinhasProximas, partirNasBordas, analisarPDFInternacoes, internacaoDoPDF, analisarPDFTransferencias, passagemDoPDF, bordasDoCabecalho, fatiarPorBordas, lerDispositivosDia, lerCensoNISS, lerImasOcorrencias, topografiaCanonicaImas, statusDaClassificacaoImas, lerMovimentacaoPacientes, ehAcomodacaoInternacao, lerEvolucoesTasy, filtrarEvolucoesRetidas, mesclarEvolucoes, sinaisDeInfeccaoNaEvolucao, extrairTemplateEvolucao, topografiaSugeridaPorSinais, EVOLUCAO_SILENCIO_DIAS, sinaisVitaisNaEvolucao, EVOLUCAO_UTI_HORAS, LIMITES_VITAIS, lerSinaisVitaisTasy, alteracoesDaMedida, mesclarSinaisVitais, SINAIS_VITAIS_RETENCAO_DIAS, SINAIS_VITAIS_RETENCAO_TEMPERATURA_DIAS, temperaturaCritica, internadosAgora, lerFotoInternados, aplicarFotoInternados, reconciliarPassagens, internacaoNaColeta, buscarPacientes, setorPadraoISC, dispositivoCanonico, estratoCanonico, mesDoNome, diaDaLinha, caminhosDasColunas, montarLinhaImportada, separarMecanismoDoNome, melhorGrafia,
     respostaSimNao, regraAtbJaEmUso, horaDeFracao, minutosEntre, setorDeSepse, desfechoDeSepse, focoDeSepse, enriquecerSepse,
     internacoesNaData, resolverPorNomeEData, indicePorNome, indiceDeIdentificacao, identificarPaciente,
     situacaoAntibiotico,

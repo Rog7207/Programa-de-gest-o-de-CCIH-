@@ -246,7 +246,11 @@ function maiorGrupoSemelhante(itens, exigirPerfil) {
   let melhor = [];
   let melhorPacientes = 0;
   for (const semente of sementes) {
-    const grupo = itens.filter(it => antibiogramasSemelhantes(semente.perfil, it.perfil));
+    /* Grupo de fenótipo resistente (exigirPerfil falso): cultura SEM antibiograma fica no grupo —
+       o marcador de resistência já a pôs ali. Sem isso, o surto que atravessa a chegada do painel
+       S/I/R (jun/2026) perdia todos os casos anteriores: no CTI, abr–mai/2026 sumiam da suspeita
+       de Acinetobacter resistente a carbapenêmicos assim que ela se estendia até junho. */
+    const grupo = itens.filter(it => antibiogramasSemelhantes(semente.perfil, it.perfil) || (!exigirPerfil && !it.perfil));
     /* Conta paciente REAL (identidade), não prontuário — o mesmo paciente com dois números
        de prontuário/atendimento não pode virar dois "pacientes". */
     const pacientes = new Set(grupo.map(g => g.identidade)).size;

@@ -241,9 +241,22 @@ async function montarCulturas(conteudo) {
           contextoDaColeta(c),
           ...tabelaAntibiograma(c));
 
-    cartao.append(el('div', { class: 'linha-botoes' },
+    /* Resultado do LACEN (18/12/2026): registrado à mão; aparece aqui e na ficha do paciente. */
+    const linhaLacen = el('p', { class: 'texto-suave', style: 'border-left:3px solid #7a5ea8;padding-left:8px' });
+    const mostrarLacen = () => { const t = resumoLacen(c); linhaLacen.textContent = t; linhaLacen.hidden = !t; };
+    mostrarLacen();
+    const botaoLacen = el('button', { class: 'botao-secundario' }, temResultadoLacen(c) ? 'Corrigir resultado do LACEN' : 'Registrar resultado do LACEN');
+    botaoLacen.onclick = e => {
+      e.stopPropagation();
+      abrirEdicaoRegistro('lacen', c, botaoLacen.parentElement, r => {
+        Object.assign(c, r.registro);
+        mostrarLacen(); botaoLacen.textContent = temResultadoLacen(c) ? 'Corrigir resultado do LACEN' : 'Registrar resultado do LACEN';
+        const aberto = cartao.querySelector('.cartao-edicao'); if (aberto) aberto.remove();
+      });
+    };
+    cartao.append(linhaLacen, el('div', { class: 'linha-botoes' },
       el('button', { class: 'botao-secundario', onclick: e => { e.stopPropagation(); abrirPaciente(c.Prontuario); } },
-        'Ver ficha do paciente')));
+        'Ver ficha do paciente'), botaoLacen));
     if (culturaDeProtocoloSepse(c, indiceSepseUI)) {
       cartao.append(el('p', { class: 'texto-suave' },
         '🩸 Colhida em torno da abertura de um protocolo de sepse — aparece no relatório mesmo se a triagem a classificar.'));

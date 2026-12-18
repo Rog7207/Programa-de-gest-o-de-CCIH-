@@ -5543,6 +5543,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       indiceSepse: imp.indiceSepse, culturaDeProtocoloSepse: imp.culturaDeProtocoloSepse, internacaoNaColeta: imp.internacaoNaColeta,
       CLASSIFICACOES_CULTURA: esquemas.CLASSIFICACOES_CULTURA, registrarCasoIras: imp.registrarCasoIras,
       verificarTrava: async () => null, criarTrava: async () => {}, confirmarTrava: async () => true, liberarTrava: async () => {},
+      resumoLacen: imp.resumoLacen, temResultadoLacen: imp.temResultadoLacen,
       ESQUEMAS: esquemas.ESQUEMAS
     });
     try {
@@ -8593,6 +8594,22 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const cab2 = ['Data da entrada', 'Número do atendimento', 'Número do prontuário'];
     const r2 = imp.normalizarLinhas([cab2, ['01/12/2026', '9000003', '700003']], 0, imp.sugerirMapeamento(cab2, [], 'internacoes'), 'internacoes', []).registros;
     verificar('50023/391 (sem a coluna do código da pessoa): o prontuário do relatório continua sendo a chave', r2[0].Prontuario === '700003' && !r2[0].NumeroProntuario, r2[0]);
+  }
+
+  console.log('\n== 148. Resultado do LACEN na cultura (18/12/2026) ==');
+  {
+    const c = { ID_Cultura: 'CUL-1', Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'KPC' };
+    verificar('sem nada registrado: sem resumo', imp.resumoLacen(c) === '' && !imp.temResultadoLacen(c));
+    verificar('esquema: as colunas do LACEN existem na aba de culturas (migram na primeira abertura)',
+      imp.CAMPOS_LACEN.every(k => esquemas.ESQUEMAS.culturas.abas.culturas.includes(k)));
+    const r = imp.editarRegistro([c], { ID_Cultura: 'CUL-1' }, { LacenDataLaudo: '2026-12-10', LacenMicrorganismo: 'Klebsiella pneumoniae', LacenResistencia: 'carbapenêmicos', LacenMecanismoFenotipico: 'carbapenemase (serino)', LacenMecanismoGenotipico: 'blaKPC' }, { quem: 'teste', quando: '2026-12-18 10:00' });
+    verificar('registrar pelo caminho da correção deixa o rastro no histórico e não toca no laudo do hospital',
+      r.alteracoes.length === 5 && /LacenMecanismoGenotipico "" → "blaKPC"/.test(c.HistoricoEdicao) && c.MecanismoResistencia === 'KPC' && c.Microrganismo === 'Klebsiella pneumoniae', c.HistoricoEdicao);
+    verificar('resumo: data do laudo, germe, resistência e os dois mecanismos',
+      imp.resumoLacen(c) === 'LACEN (laudo de 10/12/2026): Klebsiella pneumoniae · resistência: carbapenêmicos · mecanismo fenotípico: carbapenemase (serino) · mecanismo genotípico: blaKPC', imp.resumoLacen(c));
+    verificar('identificação do LACEN diferente da do hospital é apontada',
+      / — identificação diferente da do hospital \(Klebsiella pneumoniae\)$/.test(imp.resumoLacen({ Microrganismo: 'Klebsiella pneumoniae', LacenMicrorganismo: 'Klebsiella oxytoca' })));
+    verificar('só o mecanismo preenchido já conta como registrado', imp.temResultadoLacen({ LacenMecanismoGenotipico: 'blaNDM' }) && imp.resumoLacen({ LacenMecanismoGenotipico: 'blaNDM' }) === 'LACEN: mecanismo genotípico: blaNDM');
   }
 
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);

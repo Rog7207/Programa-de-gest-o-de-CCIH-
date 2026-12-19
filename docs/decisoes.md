@@ -654,6 +654,13 @@ enquanto o grafo não for validado.
   isolado sensível in vitro ao antibiótico indicado (regra mecânica); "antibiótico adequado" = dois avaliadores
   independentes sem ver a cultura + consenso; relatar cobertura e espectro juntos, comparados com a prescrição
   real. As respostas clínicas do grafo vêm do prontuário (não estão no banco).
+- **Critério "acertou a bactéria" (decidido em 19/12/2026):** por agente, S = coberto, R = não coberto;
+  **intermediário = inconclusivo**, contado à parte (leitura do assistente para "a 3ª regra" — a confirmar);
+  **droga não testada = inconclusivo**, salvo quando outro resultado do antibiograma permite inferir (ex.:
+  ceftriaxona S vale para cefotaxima) — a tabela de equivalências aceitas ainda precisa do aval da CCIH;
+  **cultura com mais de um agente** só está correta se o antibiótico cobrir todos. Combinação: qualquer agente
+  não coberto → erro; senão, qualquer inconclusivo → inconclusivo; senão, acerto. Os inconclusivos são
+  relatados em separado e não entram no denominador da proporção de acerto.
 - **Limites conhecidos:** 60 casos dão margem de ~10 pontos na proporção global e não validam ramos raros nem a
   comparação com a prescrição real — para isso, conjunto dirigido à parte e validação temporal com os casos de
   jan–mar/2027. Antes de jun/2026 não há antibiograma; antes de jan/2026 não há prescrições no banco. ITU sem

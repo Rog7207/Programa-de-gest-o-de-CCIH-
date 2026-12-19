@@ -1523,6 +1523,15 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
   verificar('a tela diz o limite e que a suspeita voltou a disparar', /limite do setor: 3 \(regra geral \(base curta\)\) · 2 disparos — voltou a disparar em 16\/04/.test(al.notaDoLimite(cortado[0])), al.notaDoLimite(cortado[0]));
   /* Vigilância sistemática começa em jan/2027: as telas pedem só suspeita com caso desde então. */
   verificar('opção desde: suspeita que terminou antes da data não aparece', al.detectarSurtos(depois, { desde: '2027-01-01' }).length === 0 && al.SURTO_VIGILANCIA_DESDE === '2027-01-01');
+  {
+    const antes = global.config;
+    global.config = { surtosDesde: '2021-01-01' };
+    const comMeta = al.surtosDesdeConfigurado();
+    global.config = { surtosDesde: '' };
+    const semMeta = al.surtosDesdeConfigurado();
+    global.config = antes;
+    verificar('a data de início vem da configuração do banco (surtos_desde) e, sem ela, é 01/01/2027', comMeta === '2021-01-01' && semMeta === '2027-01-01', [comMeta, semMeta]);
+  }
   verificar('surto que atravessa a data aparece inteiro, com os casos desde o início',
     (() => { const s0 = al.detectarSurtos(depois, { desde: dia('2026-04-01', 30) }); return s0.length === 1 && s0[0].Inicio === dia('2026-04-01', 0) && s0[0].Pacientes === 7; })());
   verificar('o descarte antigo não cala o surto que voltou', cortado.length === 1 && !al.mesmaSuspeita(cortado[0], descarte[0]));

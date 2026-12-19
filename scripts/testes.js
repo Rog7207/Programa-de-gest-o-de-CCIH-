@@ -1485,14 +1485,16 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
   const cons = (id, pront, data, extras) => cultura(id, pront, data, { Microrganismo: 'Staphylococcus coagulase-negativo', StatusRevisao: 'pendente', AvaliacaoCCIH: '', ...extras });
   const trioCons = [cons('S1', 'S1', '2026-03-01'), cons('S2', 'S2', '2026-03-03'), cons('S3', 'S3', '2026-03-05')];
   verificar('CoNS pendente NÃO alerta', al.detectarSurtos(trioCons).length === 0);
-  verificar('CoNS classificado como IRAS alerta',
-    al.detectarSurtos(trioCons.map(c => ({ ...c, StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS — ICS' }))).length === 1);
+  /* 19/12/2026: coagulase-negativo fica FORA da detecção por enquanto, mesmo classificado como IRAS. */
+  verificar('CoNS classificado como IRAS não alerta mais (fora por enquanto)', al.detectarSurtos(trioCons.map(c => ({ ...c, StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS — ICS' }))).length === 0);
+  verificar('com incluirCoagulaseNegativo, o classificado como IRAS volta a alertar e o pendente não',
+    al.detectarSurtos(trioCons.map(c => ({ ...c, StatusRevisao: 'avaliada', AvaliacaoCCIH: 'IRAS — ICS' })), { incluirCoagulaseNegativo: true }).length === 1 && al.detectarSurtos(trioCons, { incluirCoagulaseNegativo: true }).length === 0);
   verificar('CoNS classificado como contaminação não alerta',
     al.detectarSurtos(trioCons.map(c => ({ ...c, StatusRevisao: 'avaliada', AvaliacaoCCIH: 'Contaminação' }))).length === 0);
   verificar('"Coco Gram positivo" e "BGN não identificado" também esperam',
     al.detectarSurtos(trioCons.map(c => ({ ...c, Microrganismo: 'Coco Gram positivo' }))).length === 0
     && al.detectarSurtos(trioCons.map(c => ({ ...c, Microrganismo: 'Bacilo Gram negativo (não identificado)' }))).length === 0);
-  verificar('esperarClassificacao: false volta ao antigo', al.detectarSurtos(trioCons, { esperarClassificacao: false }).length === 1);
+  verificar('esperarClassificacao: false volta ao antigo', al.detectarSurtos(trioCons, { esperarClassificacao: false, incluirCoagulaseNegativo: true }).length === 1);
 
   /* (4) Continuidade: caso novo em até 14 dias do anterior estende o mesmo surto; um
      descarte da CCIH corta a cadeia. */
@@ -1519,6 +1521,10 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
     cortado.length === 1 && cortado[0].Pacientes === 7 && cortado[0].Inicio === dia('2026-04-01', 0) && cortado[0].Disparos.length === 2
     && cortado[0].Disparos[1].Inicio === dia('2026-04-01', 15), JSON.stringify(cortado.map(s => [s.Inicio, s.Fim, s.Pacientes, s.Disparos])));
   verificar('a tela diz o limite e que a suspeita voltou a disparar', /limite do setor: 3 \(regra geral \(base curta\)\) · 2 disparos — voltou a disparar em 16\/04/.test(al.notaDoLimite(cortado[0])), al.notaDoLimite(cortado[0]));
+  /* Vigilância sistemática começa em jan/2027: as telas pedem só suspeita com caso desde então. */
+  verificar('opção desde: suspeita que terminou antes da data não aparece', al.detectarSurtos(depois, { desde: '2027-01-01' }).length === 0 && al.SURTO_VIGILANCIA_DESDE === '2027-01-01');
+  verificar('surto que atravessa a data aparece inteiro, com os casos desde o início',
+    (() => { const s0 = al.detectarSurtos(depois, { desde: dia('2026-04-01', 30) }); return s0.length === 1 && s0[0].Inicio === dia('2026-04-01', 0) && s0[0].Pacientes === 7; })());
   verificar('o descarte antigo não cala o surto que voltou', cortado.length === 1 && !al.mesmaSuspeita(cortado[0], descarte[0]));
   verificar('sem novo disparo depois do descarte, o descarte continua valendo',
     (() => { const s0 = al.detectarSurtos(depois.slice(0, 4), { investigacoes: descarte }); return s0.length === 1 && s0[0].Disparos.length === 1 && al.mesmaSuspeita(s0[0], descarte[0]); })());

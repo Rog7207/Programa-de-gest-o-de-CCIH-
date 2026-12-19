@@ -686,8 +686,13 @@ multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospit
   da base do limite, para o surto não elevar a própria régua.
 - Simulado no banco de 16/12: suspeitas com fim em 2026 de 32 para 38; no Painel de 3 para 7; Acinetobacter
   carbapenem-R do CTI vira 21/02–01/03 (4) e 08/04–17/08 (26 pacientes, 2 disparos).
-- Pendentes: intervalo de continuidade dentro do disparo (14 d), swab como ligação, coagulase-negativo por
-  gênero, regras de surto em cirurgia.
+- **Coagulase-negativo fora da detecção por enquanto (19/12/2026)**; `incluirCoagulaseNegativo` religa.
+- **Vigilância sistemática começa em 01/01/2027** (`SURTO_VIGILANCIA_DESDE`): até então a CCIH não usava esse
+  dado de forma sistemática, então os surtos de 2026 não entram — Painel, aba Surtos e rotina só mostram
+  suspeita com caso a partir dessa data. As culturas anteriores continuam sendo a base dos limites, e o surto
+  que atravessa a virada aparece com os casos desde o início. As investigações já gravadas não foram apagadas.
+- Pendentes: intervalo de continuidade dentro do disparo (14 d), swab como ligação, regras de surto em
+  cirurgia, passar a marcar "confirmado" nas investigações.
 
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 

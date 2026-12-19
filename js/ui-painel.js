@@ -209,7 +209,7 @@ function calcularBasePainel(B) {
   /* ---- 1. Surtos sem investigação aberta ---- */
   const nomeNorm = new Map(pacientes.map(p => [normalizarProntuario(p.Prontuario), normalizarTexto(p.Nome)]));
   const investigacoes = B.surtos.investigacoes || [];
-  const todosSurtos = detectarSurtos(culturas, { sensibilidade: B.culturas.sensibilidade || [], cirurgias: [],
+  const todosSurtos = detectarSurtos(culturas, { desde: SURTO_VIGILANCIA_DESDE, sensibilidade: B.culturas.sensibilidade || [], cirurgias: [],
     identidadeDe: pr => nomeNorm.get(pr) || pr, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia });
   const surtosAbertos = todosSurtos.filter(s => !investigacoes.find(i => mesmaSuspeita(s, i)) && !ehSurtoAntigo(s, hoje));
   const cSurto = resumoCartao(surtosAbertos.map(s => ({ inicio: s.Fim, setor: s.Setor, internado: true,

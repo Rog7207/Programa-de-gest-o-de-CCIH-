@@ -1452,7 +1452,7 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
   verificar('sem história (germe esporádico), 3 pacientes bastam',
     al.detectarSurtos(quinzenaNormal.slice(0, 3)).length === 1);
   verificar('historicoDias: 0 desliga a linha de base (comportamento antigo)',
-    al.detectarSurtos(historia.concat(quinzenaNormal), { historicoDias: 0 }).filter(s => s.Inicio >= '2026-02-01').length === 1);
+    al.detectarSurtos(historia.concat(quinzenaNormal), { historicoDias: 0, limitesEpidemicos: false }).filter(s => s.Inicio >= '2026-02-01').length === 1);
 
   /* (2) Clone resistente é grupo próprio e nunca usa a base: 3 K. pneumoniae ERC alertam
      mesmo com Klebsiella sensível endêmica; laudo "KPC" e antibiograma inferido somam. */
@@ -1468,8 +1468,8 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
   const sens = [{ ID_Cultura: 'R3', Antibiotico: 'Meropenem', Resultado: 'R' }];
   const mdr = al.detectarSurtos(klebHist.concat(resistentes), { sensibilidade: sens }).filter(s => s.Inicio >= '2026-02-01');
   verificar('3 Klebsiella carbapenem-R alertam apesar da Klebsiella sensível endêmica',
-    mdr.length === 1 && mdr[0].Pacientes === 3 && mdr[0].Mecanismo === 'Resistente a carbapenêmicos' && mdr[0].Limiar === 3, JSON.stringify(mdr));
-  verificar('Microrganismo do alerta fica puro (o fenótipo vai em Mecanismo)', mdr[0].Microrganismo === 'Klebsiella pneumoniae');
+    mdr.length === 1 && mdr[0].Pacientes === 3 && mdr[0].Mecanismo === 'Resistente a carbapenêmicos' && mdr[0].Limiar <= 3, JSON.stringify(mdr));
+  verificar('Microrganismo do alerta fica puro (o fenótipo vai em Mecanismo)', mdr[0].Microrganismo === 'Klebsiella');   /* agrupado pelo gênero desde 19/12/2026 */
   const invSens = { Setor: 'CTI', Microrganismo: 'Klebsiella pneumoniae', Mecanismo: '', DataInicio: '2026-02-10', DataFim: '2026-02-14' };
   const invRes = { ...invSens, Mecanismo: 'KPC' };
   verificar('investigação com mecanismo só casa com a suspeita do mesmo fenótipo',
@@ -1500,15 +1500,30 @@ console.log('\n== 80c. Surtos em hospital grande: linha de base endêmica, clone
   const um = al.detectarSurtos(seq);
   verificar('sequência com intervalos ≤ 14 d é UM surto de 6 pacientes', um.length === 1 && um[0].Pacientes === 6 && um[0].Fim === dia('2026-04-01', 37), JSON.stringify(um));
   const comBuraco = seq.concat([cultura('Q9', 'Q9', dia('2026-04-01', 60)), cultura('Q10', 'Q10', dia('2026-04-01', 62)), cultura('Q11', 'Q11', dia('2026-04-01', 64))]);
-  verificar('intervalo > 14 d separa: dois surtos', al.detectarSurtos(comBuraco).length === 2);
+  /* 19/12/2026: disparo a até 2 períodos (28 d) do anterior é o MESMO surto; além disso, separa. */
+  const junto = al.detectarSurtos(comBuraco);
+  verificar('novo disparo 23 dias depois do anterior: um surto só, com os dois disparos e todos os pacientes',
+    junto.length === 1 && junto[0].Disparos.length === 2 && junto[0].Pacientes === 9 && junto[0].Inicio === dia('2026-04-01', 0) && junto[0].Fim === dia('2026-04-01', 64), JSON.stringify(junto.map(s => [s.Inicio, s.Fim, s.Pacientes])));
+  const longe = seq.concat([70, 72, 74].map((d, i) => cultura('L' + i, 'L' + i, dia('2026-04-01', d))));
+  verificar('novo disparo 33 dias depois: dois surtos', al.detectarSurtos(longe).length === 2);
+  verificar('pela regra anterior (sem limites), o intervalo > 14 d já separava', al.detectarSurtos(comBuraco, { limitesEpidemicos: false }).length === 2);
   /* Depois do descarte (encerrado no dia 10) vêm 4 casos: 3 em 14 dias reabrem a suspeita
      e o 4º, em até 14 d do anterior, estende — sem o corte, seriam todos o surto antigo. */
   const descarte = [{ Setor: 'CTI', Microrganismo: 'Enterococcus faecalis', Situacao: 'descartado', DataInicio: dia('2026-04-01', 0), DataFim: dia('2026-04-01', 4), DataEncerramento: dia('2026-04-01', 10) }];
   const depois = [0, 2, 4, 15, 20, 26, 37].map((d, i) => cultura('D' + i, 'D' + i, dia('2026-04-01', d)));
   verificar('sem descarte, a sequência inteira é um surto só', al.detectarSurtos(depois).length === 1);
   const cortado = al.detectarSurtos(depois, { investigacoes: descarte });
-  verificar('descarte da CCIH corta a cadeia: o que vem depois é suspeita nova',
-    cortado.length === 2 && cortado.some(s => s.Inicio === dia('2026-04-01', 15) && s.Pacientes === 4), JSON.stringify(cortado.map(s => [s.Inicio, s.Fim, s.Pacientes])));
+  /* 19/12/2026: depois do descarte a bactéria precisa disparar de novo sozinha (o corte continua);
+     quando dispara, o surto volta inteiro — os 7 pacientes desde o início — e o descarte já não o cala. */
+  verificar('descartado que volta a disparar: um surto só, com os casos desde o início',
+    cortado.length === 1 && cortado[0].Pacientes === 7 && cortado[0].Inicio === dia('2026-04-01', 0) && cortado[0].Disparos.length === 2
+    && cortado[0].Disparos[1].Inicio === dia('2026-04-01', 15), JSON.stringify(cortado.map(s => [s.Inicio, s.Fim, s.Pacientes, s.Disparos])));
+  verificar('a tela diz o limite e que a suspeita voltou a disparar', /limite do setor: 3 \(regra geral \(base curta\)\) · 2 disparos — voltou a disparar em 16\/04/.test(al.notaDoLimite(cortado[0])), al.notaDoLimite(cortado[0]));
+  verificar('o descarte antigo não cala o surto que voltou', cortado.length === 1 && !al.mesmaSuspeita(cortado[0], descarte[0]));
+  verificar('sem novo disparo depois do descarte, o descarte continua valendo',
+    (() => { const s0 = al.detectarSurtos(depois.slice(0, 4), { investigacoes: descarte }); return s0.length === 1 && s0[0].Disparos.length === 1 && al.mesmaSuspeita(s0[0], descarte[0]); })());
+  verificar('pela regra anterior (sem limites), eram duas suspeitas',
+    al.detectarSurtos(depois, { investigacoes: descarte, limitesEpidemicos: false }).length === 2);
 
   /* (5) Germe MUITO FREQUENTE (E. coli) só suspeita com marcador de resistência (06/10/2026). */
   const ecoli = (id, pr, d, extras) => cultura(id, pr, d, { Microrganismo: 'Escherichia coli', ...extras });
@@ -4955,7 +4970,7 @@ console.log('\n== 78. Detecção de surtos: grafias spp, janelas múltiplas e de
      sem encadear, vale o comportamento antigo de janelas sucessivas. */
   verificar('surto contínuo de 28 dias é UM surto que se estende', surtos2.length === 1
     && surtos2[0].Pacientes === 28 && surtos2[0].Fim === '2026-06-28', JSON.stringify(surtos2.map(s => s.Inicio + '..' + s.Fim)));
-  const surtos2b = al.detectarSurtos(contínuo, { encadear: false });
+  const surtos2b = al.detectarSurtos(contínuo, { encadear: false, limitesEpidemicos: false });
   verificar('sem encadear: 28 dias viram 2 janelas de 14', surtos2b.length === 2, JSON.stringify(surtos2b.map(s => s.Inicio + '..' + s.Fim)));
 
   /* Descarte só silencia o que veio ANTES do encerramento. */
@@ -8669,7 +8684,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       al.detectarSurtos(noCC.map(c => ({ ...c, Setor: 'Unidade 5 - Clínica Cirúrgica' })), { historicoDias: 0 }).length === 1);
   }
 
-  console.log('\n== 151. Limite epidêmico por setor × gênero × perfil (opção limitesEpidemicos, ainda desligada nas telas) ==');
+  console.log('\n== 151. Limite epidêmico por setor × gênero × perfil (opção limitesEpidemicos, ligada por padrão desde 19/12/2026) ==');
   {
     const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
     verificar('gênero: espécie e spp caem juntos; S. aureus à parte do coagulase-negativo',
@@ -8700,7 +8715,7 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     const novo = al.detectarSurtos(hist.concat(dois), { limitesEpidemicos: true });
     verificar('2 Klebsiella resistentes (espécie e spp) em setor onde é rara: uma suspeita, limite 2, pelo gênero',
       novo.length === 1 && novo[0].Pacientes === 2 && novo[0].Limiar === 2 && novo[0].Classe === 'esporádico' && novo[0].Microrganismo === 'Klebsiella' && novo[0].PorGenero === true, novo);
-    verificar('sem a opção, a regra atual não muda (2 não alertam)', al.detectarSurtos(hist.concat(dois)).length === 0);
+    verificar('com a opção desligada vale a regra anterior (2 não alertam)', al.detectarSurtos(hist.concat(dois), { limitesEpidemicos: false }).length === 0);
     verificar('2 sensíveis do mesmo gênero não alertam (regra dos 2 é só para perfil resistente)',
       al.detectarSurtos(hist.concat(dois.map(c => ({ ...c, MecanismoResistencia: '' }))), { limitesEpidemicos: true }).length === 0);
     verificar('setor com poucos meses de cultura: 2 resistentes não alertam (regra geral de 3)',

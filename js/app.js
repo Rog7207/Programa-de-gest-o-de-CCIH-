@@ -520,7 +520,7 @@ async function montarPainel(conteudo, opcoes) {
             app.surtoParaAbrir = { Setor: s.Setor, Microrganismo: s.Microrganismo, Mecanismo: s.Mecanismo || '', Inicio: s.Inicio };
             navegar('surtos');
           } }, `${s.Setor}: ${s.Microrganismo}${s.Mecanismo ? ' (' + s.Mecanismo + ')' : ''} — ${s.Pacientes} pacientes entre ${s.Inicio} e ${s.Fim}`
-            + (s.Limiar > SURTO_MINIMO_PACIENTES ? ` · limiar do setor: ${s.Limiar}` : '')
+            + (notaDoLimite(s) ? ' · ' + notaDoLimite(s) : '')
             + composicaoSurto(s)),
           el('button', { class: 'botao-secundario', title: 'Ver as culturas deste germe no setor', onclick: () => {
             /* Alerta por procedimento não tem setor para filtrar — vai só pelo germe. */

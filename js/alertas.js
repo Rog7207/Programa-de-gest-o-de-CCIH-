@@ -154,7 +154,7 @@ function casosNovos(itens) {
 }
 /* Limite da janela para um grupo. datasNovos: datas ISO dos casos novos; opcoes: { dataRef (início da
    janela), mesInicioBase ('AAAA-MM' — antes disso não há dado do setor/perfil), resistente,
-   janelaDias }. Devolve { limite, limiteMes, classe, meses, media, mediana, total }. */
+   janelaDias, mesesFora (lista de 'AAAA-MM' que não contam na base) }. Devolve { limite, limiteMes, classe, meses, media, mediana, total }. */
 function limiteEpidemico(datasNovos, opcoes) {
   const op = opcoes || {};
   const janelaDias = op.janelaDias || SURTO_JANELA_DIAS;
@@ -165,6 +165,8 @@ function limiteEpidemico(datasNovos, opcoes) {
     mes--; if (mes < 1) { mes = 12; ano--; }
     const k = ano + '-' + String(mes).padStart(2, '0');
     if (op.mesInicioBase && k < op.mesInicioBase) break;
+    /* meses do próprio surto em curso não entram na base (senão o surto eleva a própria régua) */
+    if (op.mesesFora && op.mesesFora.includes(k)) continue;
     meses.push(k);
   }
   const porMes = {};
@@ -208,7 +210,10 @@ function mesmaSuspeita(surto, investigacao, toleranciaDias) {
      12/06/2026 silenciou a continuação de julho (visto no banco real em 16/09/2026). */
   if (normalizarTexto(investigacao.Situacao) === 'descartado') {
     const encerramento = Date.parse(String(investigacao.DataEncerramento || investigacao.DataFim) + 'T00:00:00Z');
-    if (isFinite(encerramento) && isFinite(inicioA) && inicioA > encerramento) return false;
+    /* Suspeita que junta vários disparos (regra de 19/12/2026): vale o início do ÚLTIMO — se a
+       bactéria voltou a disparar depois do descarte, o surto volta à tela inteiro, desde o começo. */
+    const ultimo = surto.Disparos && surto.Disparos.length ? Date.parse(String(surto.Disparos[surto.Disparos.length - 1].Inicio) + 'T00:00:00Z') : inicioA;
+    if (isFinite(encerramento) && isFinite(ultimo) && ultimo > encerramento) return false;
   }
   const folga = tolerancia * 86400000;
   return inicioA <= fimB + folga && inicioB <= fimA + folga;
@@ -481,6 +486,20 @@ function curvaSemanalDoSurto(culturas, surto, opcoes) {
   return { semanas: saida, media, limiar: media === null ? null : media + 2 * (dp || 0), semanasBase: antes.length, comMecanismo: !!mecSurto };
 }
 
+/* Texto curto do limite que disparou a suspeita e dos disparos que ela junta (telas e impressão). */
+function notaDoLimite(surto) {
+  if (!surto) return '';
+  const partes = [];
+  if (surto.Classe) partes.push(`limite do setor: ${surto.Limiar} (${surto.Classe})`);
+  else if (surto.Limiar > SURTO_MINIMO_PACIENTES) partes.push(`limiar do setor: ${surto.Limiar}`);
+  const d = surto.Disparos || [];
+  if (d.length > 1) {
+    const br = iso => String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7);
+    partes.push(`${d.length} disparos — voltou a disparar em ${br(d[d.length - 1].Inicio)}`);
+  }
+  return partes.join(' · ');
+}
+
 function ehSurtoAntigo(surto, hoje, dias) {
   const limite = dias === undefined ? SURTO_ANTIGO_DIAS : dias;
   const d = diasEntre(surto.Fim, hoje);
@@ -519,7 +538,7 @@ function detectarSurtos(culturas, opcoes) {
   /* opcoes.limitesEpidemicos (19/12/2026): agrupa pelo GÊNERO e usa o limite epidêmico do setor
      (limiteEpidemico) no lugar do "3 para todos" / linha de base por percentil. Vale para o eixo
      setor; o eixo procedimento segue na regra anterior até a leva das cirurgias. */
-  const porLimites = opcoes.limitesEpidemicos === true;
+  const porLimites = opcoes.limitesEpidemicos !== false;
   const chaveMicro = porLimites ? generoDoGerme : (m => normalizarTexto(m).replace(/spp?$/, ''));
   const primeiroMesDoSetor = {};
   if (porLimites) for (const c of culturas) {
@@ -602,6 +621,8 @@ function detectarSurtos(culturas, opcoes) {
     const novosDoGrupo = pelaTabela ? casosNovos(todos) : null;
     const mesInicio = pelaTabela ? [primeiroMesDoSetor[normalizarTexto(grupo.rotulo)] || '', grupo.mecanismo === 'ESBL' ? LIMITE_ESBL_DESDE : ''].sort().pop() : '';
     const limitesPorMes = {};
+    const doGrupo = [];   /* disparos deste grupo, em ordem de data */
+    const itensDe = new Map();
     let classeDaJanela = '';
     if (!pelaTabela && historicoDias > 0 && !grupo.mdr) {
       for (let i = 0; i < todos.length; i++) {
@@ -613,7 +634,18 @@ function detectarSurtos(culturas, opcoes) {
     const limiarEm = data => {
       if (pelaTabela) {
         const k = String(data).slice(0, 7);
-        const l = limitesPorMes[k] || (limitesPorMes[k] = limiteEpidemico(novosDoGrupo, { dataRef: data, mesInicioBase: mesInicio, resistente: grupo.mdr, janelaDias }));
+        /* Disparo anterior do mesmo grupo a até 2 períodos: é o mesmo surto continuando — os meses
+           dele saem da base desta janela. */
+        const anterior = doGrupo.length ? doGrupo[doGrupo.length - 1] : null;
+        let l;
+        if (anterior && anterior.Fim <= data && diasEntre(anterior.Fim, data) <= 2 * janelaDias) {
+          const fora = [];
+          let ini = anterior.Inicio;
+          for (let q = doGrupo.length - 1; q > 0 && diasEntre(doGrupo[q - 1].Fim, doGrupo[q].Inicio) <= 2 * janelaDias; q--) ini = doGrupo[q - 1].Inicio;
+          let [a, m] = String(ini).slice(0, 7).split('-').map(Number);
+          for (let x = a + '-' + String(m).padStart(2, '0'); x <= k; x = a + '-' + String(m).padStart(2, '0')) { fora.push(x); m++; if (m > 12) { m = 1; a++; } }
+          l = limiteEpidemico(novosDoGrupo, { dataRef: data, mesInicioBase: mesInicio, resistente: grupo.mdr, janelaDias, mesesFora: fora });
+        } else l = limitesPorMes[k] || (limitesPorMes[k] = limiteEpidemico(novosDoGrupo, { dataRef: data, mesInicioBase: mesInicio, resistente: grupo.mdr, janelaDias }));
         classeDaJanela = l.classe;
         return l.limite;
       }
@@ -658,18 +690,50 @@ function detectarSurtos(culturas, opcoes) {
             if (fim > j) semelhantes = maiorGrupoSemelhante(itens.slice(i, fim), !grupo.mdr);
           }
           const pacientes = new Set(semelhantes.map(s => s.identidade));
-          alertas.push({
+          const alerta = {
             Setor: grupo.rotulo, Criterio: grupo.criterio, Microrganismo: grupo.micro, Mecanismo: grupo.mecanismo || '',
             Pacientes: pacientes.size, Limiar: limiar, ...(pelaTabela ? { Classe: classeDaJanela } : {}), ...(porLimites ? { PorGenero: true } : {}), Prontuarios: [...new Set(semelhantes.map(s => s.prontuario))],
             Culturas: semelhantes.map(s => ({ ID_Cultura: s.cultura, Prontuario: s.prontuario, DataColeta: s.data })),
             Inicio: semelhantes[0].data, Fim: semelhantes[semelhantes.length - 1].data
-          });
+          };
+          itensDe.set(alerta, semelhantes);
+          doGrupo.push(alerta);
           i = fim;   /* surto emitido: a próxima janela começa depois dele */
         } else {
           i++;
         }
       }
     }
+    /* Disparos próximos são UM surto (CCIH, 19/12/2026): se a mesma bactéria já disparou no período
+       anterior ou dois antes (até 2 × janela entre o fim de um e o início do outro), a suspeita é
+       uma só, com os casos desde o início — mesmo que a primeira parte tenha sido descartada. A
+       maior parte dos surtos que importam dura mais de um mês. Só na detecção por limites. */
+    if (porLimites) {
+      const juntos = [];
+      for (const a of doGrupo) {
+        const u = juntos[juntos.length - 1];
+        if (u && diasEntre(u.Fim, a.Inicio) <= 2 * janelaDias) {
+          const vistos = new Set(itensDe.get(u).map(x => x.cultura));
+          let itens = itensDe.get(u).concat(itensDe.get(a).filter(x => !vistos.has(x.cultura)));
+          /* em grupo resistente, os casos soltos entre os dois disparos também são do surto */
+          if (grupo.mdr) {
+            const tem = new Set(itens.map(x => x.cultura));
+            itens = itens.concat(todos.filter(x => x.data > u.Fim && x.data < a.Inicio && !tem.has(x.cultura)));
+          }
+          itens.sort((x, y) => x.data.localeCompare(y.data));
+          itensDe.set(u, itens);
+          u.Disparos.push({ Inicio: a.Inicio, Fim: a.Fim, Pacientes: a.Pacientes });
+          u.Pacientes = new Set(itens.map(x => x.identidade)).size;
+          u.Prontuarios = [...new Set(itens.map(x => x.prontuario))];
+          u.Culturas = itens.map(x => ({ ID_Cultura: x.cultura, Prontuario: x.prontuario, DataColeta: x.data }));
+          u.Fim = itens[itens.length - 1].data;
+        } else {
+          a.Disparos = [{ Inicio: a.Inicio, Fim: a.Fim, Pacientes: a.Pacientes }];
+          juntos.push(a);
+        }
+      }
+      alertas.push(...juntos);
+    } else alertas.push(...doGrupo);
   }
   /* O mesmo grupo de pacientes alertando pelo setor E pelo procedimento é UM sinal: fica
      o alerta do setor — o cruzamento da investigação mostra o procedimento em comum. */
@@ -1035,7 +1099,7 @@ function situacaoDasCargas(cargas, hoje) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, notaDoLimite, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

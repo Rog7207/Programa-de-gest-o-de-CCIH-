@@ -631,6 +631,21 @@ no histórico). Aparece no cartão e na ficha do paciente. **Só descreve:** ale
 multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospital
 (`Microrganismo`/`MecanismoResistencia`) — se o LACEN deve passar a valer neles, é decisão dele.
 
+## Surtos: revisão do início do processo (18–19/12/2026)
+
+- **Defeito corrigido (18/12):** em grupo de germe resistente, a cultura sem antibiograma continua no grupo.
+  O surto que atravessava a chegada do painel S/I/R (jun/2026) perdia os casos anteriores.
+- **ESBL/AmpC inferido (19/12, decisão da CCIH):** enterobactéria com cefalosporina de 3ª/4ª geração R e
+  carbapenêmico não R recebe o marcador ESBL **só na detecção de surtos** (`inferirESBL`). Alertas de
+  multirresistente, isolamento, colonização e relatórios não mudaram.
+- **Centro Cirúrgico fora do eixo setor (19/12):** é local de coleta. As culturas seguem valendo pelo eixo
+  procedimento. Regras próprias para surto em cirurgia (germe resistente, cirurgião) ficam para uma leva futura.
+- **Em desenho, ainda NÃO ligado à detecção:** tabela de limite epidêmico por setor × gênero × perfil.
+  Combinado: caso = primeiro isolado clínico do paciente (qualquer classificação; swab fora; identificação sem
+  gênero fora); separação por gênero em todo perfil; mediana mensal 0 → 2 casos; endêmico → limite calculado
+  (Poisson, piso 3); sem base suficiente → 3 casos. Pendente: se a regra dos 2 casos vale só para perfil
+  resistente, intervalo de continuidade, descarte que corta a cadeia, swab como ligação.
+
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 
 Informação trazida da TI: o **2655** é uma cópia do censo 50023 com os três números lado a lado —

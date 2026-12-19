@@ -8640,6 +8640,35 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
     verificar('germe sensível: a regra do mesmo perfil não mudou (só os três com painel)', s3.length === 1 && s3[0].Pacientes === 3, s3.map(x => [x.Inicio, x.Pacientes, x.Mecanismo]));
   }
 
+  console.log('\n== 150. Surtos: ESBL inferido do antibiograma e Centro Cirúrgico fora do eixo setor ==');
+  {
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    const S = (id, pares) => pares.map(([a, r]) => ({ ID_Cultura: id, Antibiotico: a, Resultado: r }));
+    verificar('Klebsiella com ceftriaxona R e meropenem S → ESBL/AmpC', al.inferirESBL('Klebsiella pneumoniae', S('x', [['Ceftriaxona', 'R'], ['Meropenem', 'S']])) === 'ESBL/AmpC');
+    verificar('com carbapenêmico R não é ESBL (é resistente a carbapenêmicos)', al.inferirESBL('Klebsiella pneumoniae', S('x', [['Ceftriaxona', 'R'], ['Meropenem', 'R']])) === ''
+      && al.mecanismoParaSurto({ Microrganismo: 'Klebsiella pneumoniae' }, S('x', [['Ceftriaxona', 'R'], ['Meropenem', 'R']])) === 'Resistente a carbapenêmicos');
+    verificar('Pseudomonas e S. aureus não recebem ESBL', al.inferirESBL('Pseudomonas aeruginosa', S('x', [['Cefepima', 'R']])) === '' && al.inferirESBL('Staphylococcus aureus', S('x', [['Ceftriaxona', 'R']])) === '');
+    verificar('cefalosporina sensível ou sem antibiograma: sem marcador', al.inferirESBL('Enterobacter spp', S('x', [['Cefepima', 'S']])) === '' && al.inferirESBL('Enterobacter spp', []) === '');
+    verificar('o alerta de multirresistente NÃO passa a inferir ESBL', al.inferirMecanismo('Klebsiella pneumoniae', S('x', [['Ceftriaxona', 'R'], ['Meropenem', 'S']])) === '');
+    verificar('o laudo continua valendo antes do inferido', al.mecanismoParaSurto({ Microrganismo: 'Klebsiella pneumoniae', MecanismoResistencia: 'ESBL/AmpC' }, []) === 'ESBL');
+    /* Três E. coli ESBL (inferido) no mesmo setor formam suspeita; as mesmas três sensíveis, não. */
+    const mk = (i, setor) => ({ ID_Cultura: 'EC' + i, Prontuario: '88' + i, DataColeta: '2026-09-0' + (i + 1), Setor: setor, Material: 'Urina',
+      Microrganismo: 'Escherichia coli', StatusRevisao: 'pendente' });
+    const cs = [0, 1, 2].map(i => mk(i, 'Unidade 7'));
+    const painel = r => cs.flatMap(c => S(c.ID_Cultura, [['Ceftriaxona', r], ['Cefepima', r], ['Meropenem', 'S'], ['Amicacina', 'S']]));
+    const comEsbl = al.detectarSurtos(cs, { sensibilidade: painel('R') });
+    verificar('3 E. coli ESBL inferido no mesmo setor: uma suspeita com o marcador ESBL', comEsbl.length === 1 && comEsbl[0].Mecanismo === 'ESBL' && comEsbl[0].Pacientes === 3, comEsbl);
+    verificar('as mesmas 3 E. coli sensíveis continuam sem suspeita', al.detectarSurtos(cs, { sensibilidade: painel('S') }).length === 0);
+    /* Centro Cirúrgico: local de coleta, não forma surto pelo setor; pelo procedimento continua. */
+    const noCC = [0, 1, 2].map(i => ({ ...mk(i, 'Centro Cirúrgico'), Microrganismo: 'Serratia marcescens' }));
+    verificar('3 culturas colhidas no Centro Cirúrgico não formam suspeita pelo setor', al.detectarSurtos(noCC, { historicoDias: 0 }).length === 0);
+    const cir = noCC.map(c => ({ Prontuario: c.Prontuario, DataCirurgia: '2026-08-25', ProcedimentoNHSN: 'Artroplastia de quadril' }));
+    const porProc = al.detectarSurtos(noCC, { historicoDias: 0, cirurgias: cir });
+    verificar('mas formam pelo mesmo procedimento cirúrgico', porProc.length === 1 && porProc[0].Criterio === 'procedimento', porProc.map(x => [x.Setor, x.Criterio]));
+    verificar('unidade de internação com "cirúrgica" no nome continua formando surto',
+      al.detectarSurtos(noCC.map(c => ({ ...c, Setor: 'Unidade 5 - Clínica Cirúrgica' })), { historicoDias: 0 }).length === 1);
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

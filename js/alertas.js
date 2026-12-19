@@ -91,6 +91,96 @@ function detectarMultirresistentes(culturas, sensibilidade, hoje, janelaDias, me
   return alertas.sort((a, b) => b.DataColeta.localeCompare(a.DataColeta));
 }
 
+/* ---- Limite epidêmico por setor × gênero × perfil (CCIH, 19/12/2026) ----
+   A regra de "3 pacientes em 14 dias" não serve igual para tudo: germe endêmico no setor pede um
+   limite próprio, e germe RESISTENTE que quase nunca aparece ali já preocupa com 2. Regras:
+   - caso novo = primeiro isolado clínico do paciente no grupo (repetição em até 90 dias não conta;
+     swab e identificação sem gênero ficam fora; a classificação da cultura não importa);
+   - o germe é agrupado pelo GÊNERO (S. aureus à parte do coagulase-negativo), em todo perfil;
+   - base = até 24 meses fechados antes da janela, só desde que o setor tem culturas no banco (e, no
+     ESBL, só desde jun/2026 — antes o marcador some do laudo e não havia antibiograma);
+   - base com menos de 12 meses → regra geral (3);
+   - mediana mensal 0 → esporádico: 2 casos se o perfil é resistente, 3 se não tem marcador;
+   - mediana ≥ 1 → endêmico: menor nº de casos com probabilidade < 5% pelo acaso (Poisson com o
+     esperado da janela), nunca abaixo de 3. */
+const LIMITE_BASE_MESES = 24;
+const LIMITE_BASE_MIN_MESES = 12;
+const LIMITE_REPETICAO_DIAS = 90;
+const LIMITE_ALFA = 0.05;
+const LIMITE_ESBL_DESDE = '2026-06';
+const GERME_SEM_GENERO = /^(bacilo|enterobacteria|coco|bgn|levedura|ausencia|negativo|positivo|coliformes|flora)/;
+/* Chave do gênero ('' quando o laudo não traz gênero: "Enterobactéria (não identificada)", "BGN-NF"…). */
+function generoDoGerme(microrganismo) {
+  const n = normalizarTexto(microrganismo);
+  if (!n || GERME_SEM_GENERO.test(n)) return '';
+  const primeira = normalizarTexto(String(microrganismo).trim().split(/\s+/)[0]);
+  if (primeira === 'staphylococcus') return /aureus/.test(n) ? 'staphylococcusaureus' : 'staphylococcuscoagulasenegativo';
+  return primeira;
+}
+function rotuloDoGenero(microrganismo) {
+  const g = generoDoGerme(microrganismo);
+  if (!g) return String(microrganismo || '').trim();
+  if (g === 'staphylococcusaureus') return 'Staphylococcus aureus';
+  if (g === 'staphylococcuscoagulasenegativo') return 'Staphylococcus coagulase-negativo';
+  const p = String(microrganismo).trim().split(/\s+/)[0];
+  return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+}
+/* Mesmo germe para ligar suspeita, investigação e curva: nome igual (sem spp) ou, na suspeita
+   agrupada por gênero (porGenero), mesmo gênero. */
+function mesmoGerme(a, b, porGenero) {
+  const semSpp = m => normalizarTexto(m).replace(/spp?$/, '');
+  if (semSpp(a) === semSpp(b)) return true;
+  const ga = generoDoGerme(a);
+  return !!porGenero && !!ga && ga === generoDoGerme(b);
+}
+/* Menor k com P(X ≥ k) < alfa, X ~ Poisson(media). */
+function limitePoisson(media, alfa) {
+  const a = alfa || LIMITE_ALFA;
+  let k = 0, termo = Math.exp(-media), acumulada = termo;
+  while (1 - acumulada >= a && k < 1000) { k++; termo = termo * media / k; acumulada += termo; }
+  return k + 1;
+}
+/* Dos itens { data, identidade } em ordem de data, as datas dos CASOS NOVOS (repetição do mesmo
+   paciente em até 90 dias da cultura anterior não conta). */
+function casosNovos(itens) {
+  const ultima = {}, datas = [];
+  for (const it of itens) {
+    const d = String(it.data).slice(0, 10), u = ultima[it.identidade];
+    ultima[it.identidade] = d;
+    if (u && diasEntre(u, d) <= LIMITE_REPETICAO_DIAS) continue;
+    datas.push(d);
+  }
+  return datas;
+}
+/* Limite da janela para um grupo. datasNovos: datas ISO dos casos novos; opcoes: { dataRef (início da
+   janela), mesInicioBase ('AAAA-MM' — antes disso não há dado do setor/perfil), resistente,
+   janelaDias }. Devolve { limite, limiteMes, classe, meses, media, mediana, total }. */
+function limiteEpidemico(datasNovos, opcoes) {
+  const op = opcoes || {};
+  const janelaDias = op.janelaDias || SURTO_JANELA_DIAS;
+  const ref = String(op.dataRef || '').slice(0, 7);
+  const meses = [];
+  let ano = Number(ref.slice(0, 4)), mes = Number(ref.slice(5, 7));
+  for (let i = 0; i < LIMITE_BASE_MESES && ano; i++) {
+    mes--; if (mes < 1) { mes = 12; ano--; }
+    const k = ano + '-' + String(mes).padStart(2, '0');
+    if (op.mesInicioBase && k < op.mesInicioBase) break;
+    meses.push(k);
+  }
+  const porMes = {};
+  for (const d of datasNovos || []) { const k = String(d).slice(0, 7); porMes[k] = (porMes[k] || 0) + 1; }
+  const serie = meses.map(k => porMes[k] || 0);
+  const total = serie.reduce((a, b) => a + b, 0);
+  const base = { meses: meses.length, total, media: meses.length ? total / meses.length : 0, mediana: 0, limiteMes: null };
+  if (meses.length < LIMITE_BASE_MIN_MESES) return { ...base, limite: SURTO_MINIMO_PACIENTES, classe: 'regra geral (base curta)' };
+  const ord = serie.slice().sort((a, b) => a - b), n = ord.length;
+  base.mediana = n % 2 ? ord[(n - 1) / 2] : (ord[n / 2 - 1] + ord[n / 2]) / 2;
+  if (base.mediana === 0) return { ...base, limite: op.resistente ? 2 : SURTO_MINIMO_PACIENTES, classe: 'esporádico' };
+  return { ...base, classe: 'endêmico',
+    limite: Math.max(SURTO_MINIMO_PACIENTES, limitePoisson(base.media * janelaDias / 30.4)),
+    limiteMes: Math.max(SURTO_MINIMO_PACIENTES, limitePoisson(base.media)) };
+}
+
 /* Identidade estável de uma suspeita. A detecção roda de novo a cada abertura e a janela
    escorrega alguns dias quando chegam culturas novas, então setor + germe + período próximo
    é o que reconhece "é o mesmo surto que eu já estava investigando". */
@@ -98,8 +188,7 @@ function mesmaSuspeita(surto, investigacao, toleranciaDias) {
   if (normalizarTexto(surto.Setor) !== normalizarTexto(investigacao.Setor)) return false;
   /* Mesmo strip de spp/sp da detecção: a investigação de "Acinetobacter" precisa casar
      com a suspeita do grupo "Acinetobacter spp" — é o mesmo sinal. */
-  const semSpp = m => normalizarTexto(m).replace(/spp?$/, '');
-  if (semSpp(surto.Microrganismo) !== semSpp(investigacao.Microrganismo)) return false;
+  if (!mesmoGerme(surto.Microrganismo, investigacao.Microrganismo, surto.PorGenero)) return false;
   /* Suspeita do clone RESISTENTE e do sensível são sinais diferentes; investigação antiga
      sem a coluna (ou vazia) casa com qualquer um dos dois. */
   if (String(investigacao.Mecanismo || '').trim()
@@ -357,8 +446,7 @@ function curvaSemanalDoSurto(culturas, surto, opcoes) {
   const op = opcoes || {};
   const semanas = op.semanas || 30;
   const idDe = op.identidadeDe || (p => p);
-  const chaveMicro = m => normalizarTexto(m).replace(/spp?$/, '');
-  const setor = normalizarTexto(surto.Setor), micro = chaveMicro(surto.Microrganismo);
+  const setor = normalizarTexto(surto.Setor), micro = normalizarTexto(surto.Microrganismo);
   const mecSurto = normalizarTexto(surto.Mecanismo || '');
   if (!setor || !micro || /^procedimento/.test(setor)) return null;
   const sens = {};
@@ -374,7 +462,7 @@ function curvaSemanalDoSurto(culturas, surto, opcoes) {
     if (!c.Microrganismo || !c.DataColeta || c.StatusRevisao === 'descartada') continue;
     if (['Água', 'Leite', 'Controle ambiental/alimentar'].includes(c.AvaliacaoCCIH)) continue;
     if (normalizarTexto(c.Material).includes('swab')) continue;
-    if (normalizarTexto(c.Setor) !== setor || chaveMicro(c.Microrganismo) !== micro) continue;
+    if (normalizarTexto(c.Setor) !== setor || !mesmoGerme(c.Microrganismo, surto.Microrganismo, surto.PorGenero)) continue;
     const k = Math.floor((segunda(dia(c.DataColeta)) - primeira) / (7 * 864e5));
     if (k < 0 || k >= semanas) continue;
     const quem = idDe(normalizarProntuario(c.Prontuario));
@@ -428,7 +516,17 @@ function detectarSurtos(culturas, opcoes) {
     const pront = normalizarProntuario(cir.Prontuario);
     (cirurgiasPorPaciente[pront] = cirurgiasPorPaciente[pront] || []).push(cir);
   }
-  const chaveMicro = m => normalizarTexto(m).replace(/spp?$/, '');
+  /* opcoes.limitesEpidemicos (19/12/2026): agrupa pelo GÊNERO e usa o limite epidêmico do setor
+     (limiteEpidemico) no lugar do "3 para todos" / linha de base por percentil. Vale para o eixo
+     setor; o eixo procedimento segue na regra anterior até a leva das cirurgias. */
+  const porLimites = opcoes.limitesEpidemicos === true;
+  const chaveMicro = porLimites ? generoDoGerme : (m => normalizarTexto(m).replace(/spp?$/, ''));
+  const primeiroMesDoSetor = {};
+  if (porLimites) for (const c of culturas) {
+    if (!c.Setor || !c.DataColeta) continue;
+    const k = normalizarTexto(c.Setor), m = String(c.DataColeta).slice(0, 7);
+    if (!primeiroMesDoSetor[k] || m < primeiroMesDoSetor[k]) primeiroMesDoSetor[k] = m;
+  }
   /* Germes muito frequentes (E. coli…) só suspeitam com marcador de resistência. */
   /* Lista VAZIA = padrão (convenção das listas de rotina): cai no GERMES_SO_COM_RESISTENCIA_PADRAO. */
   const soComResistencia = (opcoes.germesSoComResistencia && opcoes.germesSoComResistencia.length
@@ -446,7 +544,7 @@ function detectarSurtos(culturas, opcoes) {
   const grupos = {};
   const juntar = (chave, rotulo, criterio, c, mecanismo) => {
     const pront = normalizarProntuario(c.Prontuario);
-    const g = (grupos[chave] = grupos[chave] || { rotulo, criterio, micro: c.Microrganismo, mecanismo, mdr: !!mecanismo, itens: [] });
+    const g = (grupos[chave] = grupos[chave] || { rotulo, criterio, micro: porLimites ? rotuloDoGenero(c.Microrganismo) : c.Microrganismo, mecanismo, mdr: !!mecanismo, itens: [] });
     g.itens.push({
       data: c.DataColeta, prontuario: pront, identidade: idDe(pront), cultura: c.ID_Cultura,
       perfil: perfilAntibiograma(sensibilidadePorCultura[c.ID_Cultura])
@@ -459,7 +557,11 @@ function detectarSurtos(culturas, opcoes) {
     /* "Acinetobacter" e "Acinetobacter spp" são o MESMO sinal: o sufixo spp/sp sai da
        chave — no banco real as duas grafias dividiram o surto do CTI em grupos menores. */
     const micro = chaveMicro(c.Microrganismo);
-    if (esperar && GERME_ESPERA_CLASSIFICACAO.test(micro) && !classificadaComoInfeccao(c)) continue;
+    if (porLimites) {
+      /* laudo sem gênero ("Enterobactéria resistente a carbapenêmico", "BGN-NF"…) não conta */
+      if (!micro) continue;
+      if (esperar && micro === 'staphylococcuscoagulasenegativo' && !classificadaComoInfeccao(c)) continue;
+    } else if (esperar && GERME_ESPERA_CLASSIFICACAO.test(micro) && !classificadaComoInfeccao(c)) continue;
     /* Fenótipo resistente forma grupo próprio (e nunca usa linha de base). */
     const mecanismo = mecanismoParaSurto(c, sensibilidadePorCultura[c.ID_Cultura]);
     /* E. coli e outros comuns SEM marcador de resistência não formam suspeita (ruído). */
@@ -496,7 +598,12 @@ function detectarSurtos(culturas, opcoes) {
     /* Linha de base do grupo: nº de pacientes (antibiograma semelhante) de cada janela de
        14 dias iniciada em cada cultura da história. Calculada uma vez por grupo. */
     let base = [];
-    if (historicoDias > 0 && !grupo.mdr) {
+    const pelaTabela = porLimites && grupo.criterio === 'setor';
+    const novosDoGrupo = pelaTabela ? casosNovos(todos) : null;
+    const mesInicio = pelaTabela ? [primeiroMesDoSetor[normalizarTexto(grupo.rotulo)] || '', grupo.mecanismo === 'ESBL' ? LIMITE_ESBL_DESDE : ''].sort().pop() : '';
+    const limitesPorMes = {};
+    let classeDaJanela = '';
+    if (!pelaTabela && historicoDias > 0 && !grupo.mdr) {
       for (let i = 0; i < todos.length; i++) {
         const janela = [];
         for (let j = i; j < todos.length && diasEntre(todos[i].data, todos[j].data) <= janelaDias; j++) janela.push(todos[j]);
@@ -504,6 +611,12 @@ function detectarSurtos(culturas, opcoes) {
       }
     }
     const limiarEm = data => {
+      if (pelaTabela) {
+        const k = String(data).slice(0, 7);
+        const l = limitesPorMes[k] || (limitesPorMes[k] = limiteEpidemico(novosDoGrupo, { dataRef: data, mesInicioBase: mesInicio, resistente: grupo.mdr, janelaDias }));
+        classeDaJanela = l.classe;
+        return l.limite;
+      }
       if (!base.length) return minimoPacientes;
       const historia = base.filter(b => {
         const d = diasEntre(b.data, data);
@@ -547,7 +660,7 @@ function detectarSurtos(culturas, opcoes) {
           const pacientes = new Set(semelhantes.map(s => s.identidade));
           alertas.push({
             Setor: grupo.rotulo, Criterio: grupo.criterio, Microrganismo: grupo.micro, Mecanismo: grupo.mecanismo || '',
-            Pacientes: pacientes.size, Limiar: limiar, Prontuarios: [...new Set(semelhantes.map(s => s.prontuario))],
+            Pacientes: pacientes.size, Limiar: limiar, ...(pelaTabela ? { Classe: classeDaJanela } : {}), ...(porLimites ? { PorGenero: true } : {}), Prontuarios: [...new Set(semelhantes.map(s => s.prontuario))],
             Culturas: semelhantes.map(s => ({ ID_Cultura: s.cultura, Prontuario: s.prontuario, DataColeta: s.data })),
             Inicio: semelhantes[0].data, Fim: semelhantes[semelhantes.length - 1].data
           });
@@ -938,7 +1051,7 @@ function ordenarParaImportar(itens) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

@@ -193,8 +193,8 @@ async function montarSurtos(conteudo) {
                 item.suspeita.Mecanismo ? el('span', { class: 'aviso-erro-texto' }, ` · ${item.suspeita.Mecanismo}`) : null,
                 item.suspeita.Mecanismo ? el('span', { class: 'selo-mdr' }, 'MDR') : null),
               el('td', {}, fmtInt(item.suspeita.Pacientes)),
-              el('td', { class: 'texto-suave' }, item.suspeita.Limiar ? String(item.suspeita.Limiar) : '—'),
-              el('td', {}, `${item.suspeita.Inicio} a ${item.suspeita.Fim}`),
+              el('td', { class: 'texto-suave' }, item.suspeita.Limiar ? String(item.suspeita.Limiar) + (item.suspeita.Classe ? ' · ' + item.suspeita.Classe : '') : '—'),
+              el('td', {}, `${item.suspeita.Inicio} a ${item.suspeita.Fim}`, (item.suspeita.Disparos || []).length > 1 ? el('div', { class: 'texto-suave' }, notaDoLimite({ Disparos: item.suspeita.Disparos })) : null),
               el('td', { class: inv && inv.Situacao === 'descartado' ? 'texto-suave' : inv && inv.Situacao === 'confirmado' ? 'aviso-erro-texto' : '' },
                 situacaoDe(item)),
               el('td', {}, nDocs ? fmtInt(nDocs) + ' anexo(s)' : '—'));

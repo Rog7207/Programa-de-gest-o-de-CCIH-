@@ -671,16 +671,23 @@ multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospit
   multirresistente, isolamento, colonização e relatórios não mudaram.
 - **Centro Cirúrgico fora do eixo setor (19/12):** é local de coleta. As culturas seguem valendo pelo eixo
   procedimento. Regras próprias para surto em cirurgia (germe resistente, cirurgião) ficam para uma leva futura.
-- **Limite epidêmico por setor × gênero × perfil — implementado, DESLIGADO nas telas**
-  (`limiteEpidemico`, opção `limitesEpidemicos` de `detectarSurtos`). Decidido pela CCIH em 19/12: caso =
-  primeiro isolado clínico do paciente (qualquer classificação; swab fora; laudo sem gênero fora; repetição em
-  90 dias não conta); separação por gênero em todo perfil (S. aureus à parte do coagulase-negativo); base de
-  até 24 meses do próprio setor; menos de 12 meses → 3 casos; mediana mensal 0 → 2 casos **só em perfil
-  resistente** (sem marcador continua 3); endêmico → Poisson a 5% com piso 3; base do ESBL só desde jun/2026.
-  Simulado no banco de 16/12: suspeitas com fim em 2026 passam de 32 para 40; no Painel, de 3 para 7.
-  Falta para ligar: o OK dele e a decisão sobre o descarte que corta a cadeia (com o limite calculado, o
-  pedaço de 18/06–17/08 do Acinetobacter do CTI deixa de disparar, porque o corte de 12/06 o separa do início
-  e os meses do próprio surto elevam a base). Também pendentes: intervalo de continuidade e swab como ligação.
+- **Limite epidêmico por setor × gênero × perfil — LIGADO em 19/12/2026** (`limiteEpidemico`; a regra
+  anterior fica atrás de `limitesEpidemicos: false`). Caso = primeiro isolado clínico do paciente (qualquer
+  classificação; swab fora; laudo sem gênero fora; repetição em 90 dias não conta); separação por gênero em todo
+  perfil (S. aureus à parte do coagulase-negativo); base de até 24 meses do próprio setor; menos de 12 meses →
+  3 casos; mediana mensal 0 → 2 casos **só em perfil resistente** (sem marcador continua 3); endêmico →
+  Poisson a 5% com piso 3; base do ESBL só desde jun/2026. O nível de 5% foi mantido de propósito: cerca de 22
+  suspeitas por acaso por ano no cálculo (30–40 na prática), "3 por mês e muitas fáceis de descartar".
+- **Disparos próximos são um surto só (19/12/2026):** se a mesma bactéria (setor + gênero + perfil) já disparou
+  no período anterior ou dois antes (até 28 dias entre o fim de um e o início do outro), é a mesma suspeita, com
+  os casos desde o início. O descarte continua cortando a cadeia (depois dele a bactéria precisa disparar de
+  novo sozinha), mas, quando dispara, o surto volta à tela inteiro e o descarte antigo já não o cala
+  (`Disparos` na suspeita; `mesmaSuspeita` olha o início do último disparo). Os meses do surto em curso saem
+  da base do limite, para o surto não elevar a própria régua.
+- Simulado no banco de 16/12: suspeitas com fim em 2026 de 32 para 38; no Painel de 3 para 7; Acinetobacter
+  carbapenem-R do CTI vira 21/02–01/03 (4) e 08/04–17/08 (26 pacientes, 2 disparos).
+- Pendentes: intervalo de continuidade dentro do disparo (14 d), swab como ligação, coagulase-negativo por
+  gênero, regras de surto em cirurgia.
 
 ## Relatório 2655 e os três números do paciente (15/12/2026 — a confirmar com o arquivo)
 

@@ -691,6 +691,8 @@ multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospit
   dado de forma sistemática, então os surtos de 2026 não entram — Painel, aba Surtos e rotina só mostram
   suspeita com caso a partir dessa data. As culturas anteriores continuam sendo a base dos limites, e o surto
   que atravessa a virada aparece com os casos desde o início. As investigações já gravadas não foram apagadas.
+- A data de início é configurável por banco: meta `surtos_desde` do config (sem ela vale 01/01/2027). O banco
+  de TESTE local está com `2021-01-01`, para a CCIH ver o detector funcionando sobre o passado.
 - Pendentes: intervalo de continuidade dentro do disparo (14 d), swab como ligação, regras de surto em
   cirurgia, passar a marcar "confirmado" nas investigações.
 

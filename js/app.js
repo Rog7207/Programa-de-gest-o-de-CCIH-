@@ -469,7 +469,7 @@ async function montarPainel(conteudo, opcoes) {
   let investigacoes = [];
   try { investigacoes = (await lerBanco('surtos')).investigacoes || []; } catch (e) { /* banco novo */ }
   const todosSurtos = detectarSurtos(culturas.culturas,
-    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia, desde: SURTO_VIGILANCIA_DESDE });
+    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia, desde: surtosDesdeConfigurado() });
   /* Suspeita marcada como "não é surto" sai do painel, mas continua registrada na aba Surtos;
      suspeita ANTIGA (mais de 6 meses) sem avaliação também sai — vive na aba Surtos, com
      descarte em lote. */

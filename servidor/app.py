@@ -27,7 +27,7 @@ AQUI = Path(__file__).resolve().parent
 # Pasta de dados: por padrão servidor/dados; CCIH_DADOS aponta outra (17/12/2026 — usada pelos
 # testes automáticos, que não podem tocar no banco nem nas contas de verdade).
 import os
-DADOS = Path(os.environ.get("CCIH_DADOS") or (DADOS))
+DADOS = Path(os.environ.get("CCIH_DADOS") or (AQUI / "dados"))
 DB = DADOS / "ccih.sqlite"
 ESQUEMAS = json.loads((AQUI / "esquemas.json").read_text(encoding="utf-8"))
 

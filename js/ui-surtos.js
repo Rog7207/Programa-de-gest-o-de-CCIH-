@@ -120,7 +120,7 @@ async function montarSurtos(conteudo) {
      prontuários/atendimentos não pode virar vários "pacientes" no surto. */
   const identidadeDe = pr => normalizarTexto(nomes.get(pr)) || pr;
   const suspeitas = detectarSurtos(culturas.culturas,
-    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia, desde: SURTO_VIGILANCIA_DESDE });
+    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia, desde: surtosDesdeConfigurado() });
   const hoje = hojeISO();
 
   /* Suspeitas ativas + investigações já registradas que não aparecem mais na detecção
@@ -177,7 +177,7 @@ async function montarSurtos(conteudo) {
       + 'Não entram: swab de vigilância, laudo sem gênero definido, estafilococo coagulase-negativo, culturas colhidas no '
       + 'Centro Cirúrgico (pelo setor), pronto atendimento, emergência e ambulatórios. '
       + 'Marcar "não é surto" tira a suspeita do painel sem apagar o registro.'),
-    el('p', { class: 'texto-suave' }, `A vigilância sistemática de surtos começa em ${SURTO_VIGILANCIA_DESDE.slice(8, 10)}/${SURTO_VIGILANCIA_DESDE.slice(5, 7)}/${SURTO_VIGILANCIA_DESDE.slice(0, 4)}: `
+    el('p', { class: 'texto-suave' }, `A vigilância sistemática de surtos começa em ${surtosDesdeConfigurado().slice(8, 10)}/${surtosDesdeConfigurado().slice(5, 7)}/${surtosDesdeConfigurado().slice(0, 4)}: `
       + 'só aparece suspeita com caso a partir dessa data. As culturas anteriores servem de base para os limites.'),
     el('div', { class: 'linha-campos' }, el('label', {}, 'Situação: ', selSituacao), botaoLote), msgLote), area);
 

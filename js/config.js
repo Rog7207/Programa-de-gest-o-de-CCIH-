@@ -27,6 +27,9 @@ const config = {
      caso DIGITADO no Tasy conta nos relatórios; antes dela, o confirmado vale. Guardada na aba
      meta do config.xlsx (chave conciliacao_desde). */
   conciliacaoDesde: '2026-07-01',
+  /* Data a partir da qual as telas mostram suspeitas de surto (meta surtos_desde). Vazio = o padrão do
+     aplicativo (SURTO_VIGILANCIA_DESDE, 01/01/2027). Serve para o banco de teste enxergar o passado. */
+  surtosDesde: '',
   /* Observação da emergência (decisão de 07/12/2026): leito de observação na Emergência/PA não é
      internação para o IMAS; só conta pacientes-dia e DOT se a CCIH ligar aqui (meta vigiar_observacao). */
   vigiarObservacao: false,
@@ -53,6 +56,8 @@ const config = {
     }
     const metaConciliacao = (dados.meta || []).find(l => l.Chave === 'conciliacao_desde');
     if (metaConciliacao && /^\d{4}-\d{2}-\d{2}$/.test(String(metaConciliacao.Valor || ''))) this.conciliacaoDesde = String(metaConciliacao.Valor);
+    const metaSurtos = (dados.meta || []).find(l => l.Chave === 'surtos_desde');
+    this.surtosDesde = metaSurtos && /^\d{4}-\d{2}-\d{2}$/.test(String(metaSurtos.Valor || '')) ? String(metaSurtos.Valor) : '';
     const metaObs = (dados.meta || []).find(l => l.Chave === 'vigiar_observacao');
     this.vigiarObservacao = !!metaObs && String(metaObs.Valor || '').trim().toUpperCase() === 'S';
     this.garantirCategoriasDeProcedimento();

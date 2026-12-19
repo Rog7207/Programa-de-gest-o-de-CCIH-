@@ -107,6 +107,9 @@ function detectarMultirresistentes(culturas, sensibilidade, hoje, janelaDias, me
    só mostram suspeita com caso a partir desta data. O que veio antes continua servindo de BASE para os
    limites, e o surto que atravessa a virada aparece com os casos desde o início. */
 const SURTO_VIGILANCIA_DESDE = '2027-01-01';
+function surtosDesdeConfigurado() {
+  return (typeof config !== 'undefined' && config && config.surtosDesde) || SURTO_VIGILANCIA_DESDE;
+}
 const LIMITE_BASE_MESES = 24;
 const LIMITE_BASE_MIN_MESES = 12;
 const LIMITE_REPETICAO_DIAS = 90;
@@ -955,7 +958,7 @@ function rotinaDaEquipe(profissionais, bancos, referencia, opcoes) {
       m => m.DataColeta, 'isolamentos'),
     investigacao_surtos: () => {
       const suspeitas = detectarSurtos(bancos.culturas || [],
-        { sensibilidade: bancos.sensibilidade, cirurgias: bancos.cirurgias, germesSoComResistencia: opcoes.germesSoComResistencia, desde: SURTO_VIGILANCIA_DESDE });
+        { sensibilidade: bancos.sensibilidade, cirurgias: bancos.cirurgias, germesSoComResistencia: opcoes.germesSoComResistencia, desde: surtosDesdeConfigurado() });
       const ativas = suspeitas.filter(s => {
         const inv = (bancos.investigacoesSurto || []).find(i => mesmaSuspeita(s, i));
         return !inv || normalizarTexto(inv.Situacao) !== 'descartado';
@@ -1122,7 +1125,7 @@ function ordenarParaImportar(itens) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, notaDoLimite, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, SURTO_VIGILANCIA_DESDE, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, notaDoLimite, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, SURTO_VIGILANCIA_DESDE, surtosDesdeConfigurado, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

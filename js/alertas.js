@@ -35,6 +35,26 @@ function inferirMecanismo(microrganismo, itensSensibilidade) {
   return '';
 }
 
+/* ESBL/AmpC inferido do antibiograma (decisão da CCIH, 19/12/2026): enterobactéria resistente a
+   cefalosporina de 3ª ou 4ª geração e SEM resistência a carbapenêmico. O laudo deixou de escrever
+   "ESBL/AmpC" em meados de 2025; sem a inferência, Klebsiella e Enterobacter ESBL ficavam misturadas
+   com as sensíveis. Vale só para o agrupamento de SURTOS — alertas de multirresistente, isolamento,
+   colonização e relatórios continuam usando inferirMecanismo, sem ESBL. */
+const GENEROS_ENTEROBACTERIAS = ['klebsiella', 'escherichia', 'enterobacter', 'serratia', 'proteus',
+  'morganella', 'citrobacter', 'providencia', 'salmonella'];
+function inferirESBL(microrganismo, itensSensibilidade) {
+  const micro = normalizarTexto(microrganismo);
+  if (!GENEROS_ENTEROBACTERIAS.some(g => micro.includes(g))) return '';
+  const resistentes = new Set((itensSensibilidade || []).filter(s => s.Resultado === 'R').map(s => normalizarTexto(s.Antibiotico)));
+  if (['meropenem', 'imipenem', 'ertapenem'].some(a => resistentes.has(a))) return '';
+  return ['ceftriaxona', 'cefotaxima', 'ceftazidima', 'cefepima', 'cefepime'].some(a => resistentes.has(a)) ? 'ESBL/AmpC' : '';
+}
+/* Marcador de resistência da cultura para a detecção de surto: laudo, senão o inferido. */
+function mecanismoParaSurto(c, itensSensibilidade) {
+  return fenotipoResistencia(String(c.MecanismoResistencia || '').trim()
+    || inferirMecanismo(c.Microrganismo, itensSensibilidade || []) || inferirESBL(c.Microrganismo, itensSensibilidade || []));
+}
+
 /* Multirresistentes na janela recente: mecanismo declarado no laudo ou inferido do antibiograma. */
 function detectarMultirresistentes(culturas, sensibilidade, hoje, janelaDias, mecanismosMonitorados) {
   janelaDias = janelaDias || MDR_JANELA_DIAS;
@@ -260,6 +280,10 @@ function maiorGrupoSemelhante(itens, exigirPerfil) {
 }
 
 function setorFormaSurto(setor) {
+  /* Centro Cirúrgico é só o LOCAL DA COLETA (decisão de 19/12/2026): o paciente passa por ali, não
+     convive ali — não forma surto pelo eixo setor. Essas culturas continuam valendo pelo eixo
+     procedimento (cirurgia até 90 dias antes). */
+  if (/centrocirurgico|blococirurgico/.test(normalizarTexto(setor))) return false;
   if (typeof contaComoInternacao !== 'function') return true;
   return contaComoInternacao(setor, { vigiarObservacao: typeof vigiarObservacaoConfigurado === 'function' && vigiarObservacaoConfigurado() });
 }
@@ -355,7 +379,7 @@ function curvaSemanalDoSurto(culturas, surto, opcoes) {
     if (k < 0 || k >= semanas) continue;
     const quem = idDe(normalizarProntuario(c.Prontuario));
     lista[k].germe.add(quem);
-    const mec = normalizarTexto(fenotipoResistencia(String(c.MecanismoResistencia || '').trim() || inferirMecanismo(c.Microrganismo, sens[c.ID_Cultura] || [])) || '');
+    const mec = normalizarTexto(mecanismoParaSurto(c, sens[c.ID_Cultura]) || '');
     if (!mecSurto || mec === mecSurto) lista[k].mesmo.add(quem);
   }
   const saida = lista.map(w => {
@@ -437,8 +461,7 @@ function detectarSurtos(culturas, opcoes) {
     const micro = chaveMicro(c.Microrganismo);
     if (esperar && GERME_ESPERA_CLASSIFICACAO.test(micro) && !classificadaComoInfeccao(c)) continue;
     /* Fenótipo resistente forma grupo próprio (e nunca usa linha de base). */
-    const mecanismo = fenotipoResistencia(String(c.MecanismoResistencia || '').trim()
-      || inferirMecanismo(c.Microrganismo, sensibilidadePorCultura[c.ID_Cultura] || []));
+    const mecanismo = mecanismoParaSurto(c, sensibilidadePorCultura[c.ID_Cultura]);
     /* E. coli e outros comuns SEM marcador de resistência não formam suspeita (ruído). */
     if (!mecanismo && soComResistencia.includes(micro)) continue;
     const sufixo = mecanismo ? '|mdr:' + normalizarTexto(mecanismo) : '';
@@ -915,7 +938,7 @@ function ordenarParaImportar(itens) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { ordemDaCarga, ordenarParaImportar, juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

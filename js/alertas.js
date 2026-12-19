@@ -103,6 +103,10 @@ function detectarMultirresistentes(culturas, sensibilidade, hoje, janelaDias, me
    - mediana mensal 0 → esporádico: 2 casos se o perfil é resistente, 3 se não tem marcador;
    - mediana ≥ 1 → endêmico: menor nº de casos com probabilidade < 5% pelo acaso (Poisson com o
      esperado da janela), nunca abaixo de 3. */
+/* A CCIH passa a acompanhar surtos de forma sistemática em jan/2027 (decisão de 19/12/2026): as telas
+   só mostram suspeita com caso a partir desta data. O que veio antes continua servindo de BASE para os
+   limites, e o surto que atravessa a virada aparece com os casos desde o início. */
+const SURTO_VIGILANCIA_DESDE = '2027-01-01';
 const LIMITE_BASE_MESES = 24;
 const LIMITE_BASE_MIN_MESES = 12;
 const LIMITE_REPETICAO_DIAS = 90;
@@ -579,7 +583,9 @@ function detectarSurtos(culturas, opcoes) {
     if (porLimites) {
       /* laudo sem gênero ("Enterobactéria resistente a carbapenêmico", "BGN-NF"…) não conta */
       if (!micro) continue;
-      if (esperar && micro === 'staphylococcuscoagulasenegativo' && !classificadaComoInfeccao(c)) continue;
+      /* coagulase-negativo fora por enquanto (19/12/2026); opcoes.incluirCoagulaseNegativo religa,
+         só para culturas já classificadas como infecção */
+      if (micro === 'staphylococcuscoagulasenegativo' && (!opcoes.incluirCoagulaseNegativo || (esperar && !classificadaComoInfeccao(c)))) continue;
     } else if (esperar && GERME_ESPERA_CLASSIFICACAO.test(micro) && !classificadaComoInfeccao(c)) continue;
     /* Fenótipo resistente forma grupo próprio (e nunca usa linha de base). */
     const mecanismo = mecanismoParaSurto(c, sensibilidadePorCultura[c.ID_Cultura]);
@@ -739,6 +745,7 @@ function detectarSurtos(culturas, opcoes) {
      o alerta do setor — o cruzamento da investigação mostra o procedimento em comum. */
   const porSetor = alertas.filter(a => a.Criterio === 'setor');
   return alertas
+    .filter(a => !opcoes.desde || String(a.Fim).slice(0, 10) >= opcoes.desde)
     .filter(a => a.Criterio !== 'procedimento'
       || !porSetor.some(s => chaveMicro(s.Microrganismo) === chaveMicro(a.Microrganismo) && s.Mecanismo === a.Mecanismo
         && a.Prontuarios.every(p => s.Prontuarios.includes(p))))
@@ -948,7 +955,7 @@ function rotinaDaEquipe(profissionais, bancos, referencia, opcoes) {
       m => m.DataColeta, 'isolamentos'),
     investigacao_surtos: () => {
       const suspeitas = detectarSurtos(bancos.culturas || [],
-        { sensibilidade: bancos.sensibilidade, cirurgias: bancos.cirurgias, germesSoComResistencia: opcoes.germesSoComResistencia });
+        { sensibilidade: bancos.sensibilidade, cirurgias: bancos.cirurgias, germesSoComResistencia: opcoes.germesSoComResistencia, desde: SURTO_VIGILANCIA_DESDE });
       const ativas = suspeitas.filter(s => {
         const inv = (bancos.investigacoesSurto || []).find(i => mesmaSuspeita(s, i));
         return !inv || normalizarTexto(inv.Situacao) !== 'descartado';
@@ -1099,7 +1106,7 @@ function situacaoDasCargas(cargas, hoje) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, notaDoLimite, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
+  module.exports = { juntarPreliminaresMDR, mapaInternadosAgora, internadoAgoraDe, marcarInternados, seloInternado, detectarSurtos, inferirESBL, mecanismoParaSurto, generoDoGerme, rotuloDoGenero, mesmoGerme, limitePoisson, casosNovos, limiteEpidemico, notaDoLimite, ehSurtoAntigo, CATALOGO_CARGAS, relatorioDaCarga, situacaoDasCargas, situacaoDaSuspeita, fenotipoResistencia, GERMES_SO_COM_RESISTENCIA_PADRAO, SURTO_ANTIGO_DIAS, SURTO_HISTORICO_DIAS, SURTO_VIGILANCIA_DESDE, detectarMultirresistentes, inferirMecanismo, pendenciasIsolamento, agruparPendenciasIsolamento,
     mesmaSuspeita, correlacionarSurto, curvaSemanalDoSurto, resumoParaVisitaUTI, prepararVisitaUTI, leitoDaUTI, ehSetorDeUTI, iniciaisDe, isolamentosParaNotificar,
     ehSetorPortaDeEntrada, perfilAntibiograma, antibiogramasSemelhantes,
     rotinaDaEquipe, diasCorridos, diasUteis, dataDaUltimaCarga,

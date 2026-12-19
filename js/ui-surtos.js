@@ -120,7 +120,7 @@ async function montarSurtos(conteudo) {
      prontuários/atendimentos não pode virar vários "pacientes" no surto. */
   const identidadeDe = pr => normalizarTexto(nomes.get(pr)) || pr;
   const suspeitas = detectarSurtos(culturas.culturas,
-    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia });
+    { sensibilidade: culturas.sensibilidade, cirurgias: cirurgias.cirurgias, identidadeDe, investigacoes, germesSoComResistencia: config.rotina.germesSoComResistencia, desde: SURTO_VIGILANCIA_DESDE });
   const hoje = hojeISO();
 
   /* Suspeitas ativas + investigações já registradas que não aparecem mais na detecção
@@ -168,14 +168,17 @@ async function montarSurtos(conteudo) {
     } }, `Descartar antigos não avaliados (${fmtInt(antigos.length)})`);
   selSituacao.addEventListener('change', listar);
   conteudo.append(el('div', { class: 'cartao' },
-    el('p', { class: 'texto-suave' }, 'Suspeitas levantadas pelo painel: mesmo microrganismo com o MESMO perfil de '
-      + `resistência (antibiograma), no mesmo setor ou após o mesmo procedimento cirúrgico, em ${SURTO_JANELA_DIAS} dias — `
-      + `${SURTO_MINIMO_PACIENTES} pacientes para germe esporádico ou clone resistente; germe endêmico no setor só acima `
-      + 'da própria linha de base dos 24 meses anteriores (o limiar aparece na tabela). Germe muito frequente (ex.: E. coli) '
-      + 'só vira suspeita quando há marcador de resistência. Agregados de bactéria multirresistente aparecem destacados (selo MDR). '
-      + 'Ocorrência contínua é um surto só, que se estende. Estafilococo coagulase-negativo e identificações preliminares só entram '
-      + 'depois de classificados como infecção. Swabs de vigilância, pronto atendimento, emergência e ambulatórios não entram. '
+    el('p', { class: 'texto-suave' }, 'Suspeitas levantadas pelo painel: mesmo gênero de microrganismo com o mesmo perfil de '
+      + `resistência, no mesmo setor (ou o mesmo germe após o mesmo procedimento cirúrgico), em ${SURTO_JANELA_DIAS} dias. `
+      + 'O limite é do próprio setor (aparece na tabela): germe resistente raro ali, 2 pacientes; germe habitual no setor, '
+      + `acima do esperado pelos 24 meses anteriores; sem história suficiente, ${SURTO_MINIMO_PACIENTES} pacientes. `
+      + 'Germe muito frequente (ex.: E. coli) só vira suspeita com marcador de resistência (ESBL é inferido do antibiograma). '
+      + 'A mesma bactéria que volta a disparar em até 28 dias é o mesmo surto, com os casos desde o início — mesmo que já descartado. '
+      + 'Não entram: swab de vigilância, laudo sem gênero definido, estafilococo coagulase-negativo, culturas colhidas no '
+      + 'Centro Cirúrgico (pelo setor), pronto atendimento, emergência e ambulatórios. '
       + 'Marcar "não é surto" tira a suspeita do painel sem apagar o registro.'),
+    el('p', { class: 'texto-suave' }, `A vigilância sistemática de surtos começa em ${SURTO_VIGILANCIA_DESDE.slice(8, 10)}/${SURTO_VIGILANCIA_DESDE.slice(5, 7)}/${SURTO_VIGILANCIA_DESDE.slice(0, 4)}: `
+      + 'só aparece suspeita com caso a partir dessa data. As culturas anteriores servem de base para os limites.'),
     el('div', { class: 'linha-campos' }, el('label', {}, 'Situação: ', selSituacao), botaoLote), msgLote), area);
 
   function listar() {

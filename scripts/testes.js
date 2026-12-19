@@ -8669,6 +8669,54 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       al.detectarSurtos(noCC.map(c => ({ ...c, Setor: 'Unidade 5 - Clínica Cirúrgica' })), { historicoDias: 0 }).length === 1);
   }
 
+  console.log('\n== 151. Limite epidêmico por setor × gênero × perfil (opção limitesEpidemicos, ainda desligada nas telas) ==');
+  {
+    const al = require(path.join(__dirname, '..', 'js', 'alertas.js'));
+    verificar('gênero: espécie e spp caem juntos; S. aureus à parte do coagulase-negativo',
+      al.generoDoGerme('Klebsiella pneumoniae') === 'klebsiella' && al.generoDoGerme('Klebsiella spp') === 'klebsiella'
+      && al.generoDoGerme('Staphylococcus aureus') === 'staphylococcusaureus' && al.generoDoGerme('Staphylococcus epidermidis') === 'staphylococcuscoagulasenegativo');
+    verificar('laudo sem gênero não tem chave (e Enterobacter não se confunde com "Enterobactéria")',
+      al.generoDoGerme('Enterobactéria (não identificada)') === '' && al.generoDoGerme('BGN-NF oxidase negativa') === ''
+      && al.generoDoGerme('Bacilo Gram negativo (não identificado)') === '' && al.generoDoGerme('Enterobacter spp') === 'enterobacter');
+    verificar('Poisson: esperado 0,63 → 3; esperado 1,73 → 5', al.limitePoisson(0.63) === 3 && al.limitePoisson(1.73) === 5);
+    verificar('repetição do mesmo paciente em até 90 dias não é caso novo',
+      al.casosNovos([{ data: '2026-01-01', identidade: 'a' }, { data: '2026-02-01', identidade: 'a' }, { data: '2026-02-02', identidade: 'b' }, { data: '2026-06-01', identidade: 'a' }]).length === 3);
+    /* 24 meses de base com 1 caso em meses alternados → mediana 0,5?  Não: 12 zeros e 12 uns → mediana 0,5 ≥… */
+    const mesesDe = (ini, n) => { const v = []; let [a, m] = ini.split('-').map(Number); for (let i = 0; i < n; i++) { v.push(a + '-' + String(m).padStart(2, '0')); m++; if (m > 12) { m = 1; a++; } } return v; };
+    const raros = ['2025-03-10', '2025-09-10'];
+    const lr = al.limiteEpidemico(raros, { dataRef: '2026-11-05', mesInicioBase: '2024-01', resistente: true });
+    verificar('mediana 0 e perfil resistente → esporádico, 2 casos', lr.classe === 'esporádico' && lr.limite === 2 && lr.meses === 24, lr);
+    verificar('mediana 0 sem marcador → esporádico, continua 3', al.limiteEpidemico(raros, { dataRef: '2026-11-05', mesInicioBase: '2024-01', resistente: false }).limite === 3);
+    verificar('menos de 12 meses de base → regra geral de 3', (() => { const l = al.limiteEpidemico(raros, { dataRef: '2026-11-05', mesInicioBase: '2026-06', resistente: true }); return l.classe === 'regra geral (base curta)' && l.limite === 3 && l.meses === 5; })());
+    const endemico = mesesDe('2024-11', 24).flatMap(m => [m + '-03', m + '-09', m + '-15', m + '-21']);   /* 4 por mês */
+    const le = al.limiteEpidemico(endemico, { dataRef: '2026-11-05', mesInicioBase: '2024-01', resistente: true });
+    verificar('4 casos novos por mês → endêmico: 5 em 14 dias, 9 no mês', le.classe === 'endêmico' && le.mediana === 4 && le.limite === 5 && le.limiteMes === 9, le);
+    verificar('endêmico fraco nunca fica abaixo de 3', al.limiteEpidemico(mesesDe('2024-11', 24).map(m => m + '-10'), { dataRef: '2026-11-05', mesInicioBase: '2024-01' }).limite === 3);
+
+    /* Na detecção: setor com 2 anos de culturas; germe resistente raro ali. */
+    const hist = mesesDe('2024-10', 25).map((m, i) => ({ ID_Cultura: 'H' + i, Prontuario: 'H' + i, DataColeta: m + '-05', Setor: 'Unidade 9', Material: 'Urina', Microrganismo: 'Proteus mirabilis', StatusRevisao: 'pendente' }));
+    const kpc = (i, d, nome) => ({ ID_Cultura: 'K' + i, Prontuario: 'K' + i, DataColeta: d, Setor: 'Unidade 9', Material: 'Urina', Microrganismo: nome, MecanismoResistencia: 'KPC', StatusRevisao: 'pendente' });
+    const dois = [kpc(1, '2026-11-03', 'Klebsiella pneumoniae'), kpc(2, '2026-11-09', 'Klebsiella spp')];
+    const novo = al.detectarSurtos(hist.concat(dois), { limitesEpidemicos: true });
+    verificar('2 Klebsiella resistentes (espécie e spp) em setor onde é rara: uma suspeita, limite 2, pelo gênero',
+      novo.length === 1 && novo[0].Pacientes === 2 && novo[0].Limiar === 2 && novo[0].Classe === 'esporádico' && novo[0].Microrganismo === 'Klebsiella' && novo[0].PorGenero === true, novo);
+    verificar('sem a opção, a regra atual não muda (2 não alertam)', al.detectarSurtos(hist.concat(dois)).length === 0);
+    verificar('2 sensíveis do mesmo gênero não alertam (regra dos 2 é só para perfil resistente)',
+      al.detectarSurtos(hist.concat(dois.map(c => ({ ...c, MecanismoResistencia: '' }))), { limitesEpidemicos: true }).length === 0);
+    verificar('setor com poucos meses de cultura: 2 resistentes não alertam (regra geral de 3)',
+      al.detectarSurtos(hist.slice(-5).concat(dois), { limitesEpidemicos: true }).length === 0);
+    verificar('laudo sem gênero não entra na conta',
+      al.detectarSurtos(hist.concat(dois.map(c => ({ ...c, Microrganismo: 'Enterobactéria (não identificada)', AvaliacaoCCIH: 'IRAS', StatusRevisao: 'avaliada' }))), { limitesEpidemicos: true }).length === 0);
+    /* ESBL: a base só vale desde jun/2026 — em nov/2026 são 5 meses, então regra geral de 3. */
+    const esbl = dois.map(c => ({ ...c, MecanismoResistencia: 'ESBL/AmpC' }));
+    verificar('ESBL: base começa em jun/2026, então 2 casos ainda não alertam', al.detectarSurtos(hist.concat(esbl), { limitesEpidemicos: true }).length === 0);
+    const esbl3 = al.detectarSurtos(hist.concat(esbl, [{ ...esbl[0], ID_Cultura: 'K3', Prontuario: 'K3', DataColeta: '2026-11-12' }]), { limitesEpidemicos: true });
+    verificar('ESBL: 3 casos alertam pela regra geral', esbl3.length === 1 && esbl3[0].Classe === 'regra geral (base curta)' && esbl3[0].Limiar === 3, esbl3);
+    /* Investigação registrada com a espécie reconhece a suspeita agrupada pelo gênero. */
+    verificar('investigação de "Klebsiella pneumoniae" casa com a suspeita do gênero Klebsiella',
+      al.mesmoGerme('Klebsiella', 'Klebsiella pneumoniae', true) && !al.mesmoGerme('Klebsiella', 'Klebsiella pneumoniae', false) && !al.mesmoGerme('Klebsiella', 'Enterobacter spp', true));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

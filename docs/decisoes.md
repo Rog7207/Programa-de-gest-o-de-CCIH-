@@ -631,6 +631,34 @@ no histórico). Aparece no cartão e na ficha do paciente. **Só descreve:** ale
 multirresistente, isolamento, surtos e perfil continuam usando o laudo do hospital
 (`Microrganismo`/`MecanismoResistencia`) — se o LACEN deve passar a valer neles, é decisão dele.
 
+## Grafo de antibióticos: piloto com ITU (19/12/2026)
+
+A CCIH quer trocar o "manual" por um **grafo de decisão**: o manual só se aplica com precisão aos casos
+típicos. Piloto com uma infecção só — ITU do adulto. Nada muda no protocolo em uso (`js/protocolo-atb.js`)
+enquanto o grafo não for validado.
+
+- **Desenho combinado:** duas avenidas pela apresentação (confinada à bexiga × sinais sistêmicos ou dor lombar)
+  e modificadores aplicados como filtros em sequência — hospedeiro (gestante, homem, idoso com sintoma
+  inespecífico, transplantado/imunossuprimido, função renal, alergia), anatomia/dispositivo/procedimento
+  (obstrução, pós-operatório urológico, sonda, ITU hospitalar), história de tratamento (recidiva, falha) e
+  informação microbiológica (cultura anterior e atual).
+- **Ordem do trabalho:** revisão da literatura por fator (evidência e limitações em cada nó) → desenho do grafo
+  → otimização com a microbiologia local → teste em casos separados ANTES da otimização.
+- **Conjunto de teste (sorteado em 19/12/2026, semente 20261219, banco de 16/12):** uroculturas de 01/06 a
+  16/12/2026, positivas, com gênero definido e antibiograma S/I/R, fora colonização, contaminação, repetição e
+  descartadas — 475 culturas de 395 pacientes; sorteados **60 pacientes** (uma cultura-índice cada). Os 20
+  primeiros da ordem do sorteio são o piloto (ajuste do formulário e dos critérios); os 60 são a primeira
+  validação. A lista fica em `servidor/dados/grafo-atb/itu-teste-60.json` (fora do git) e traz também os
+  prontuários que NÃO entram na otimização (todos os números desses pacientes). Sobram 335 pacientes.
+- **Regras do teste:** congelar grafo e critérios por escrito antes de abrir os casos; "acertou a bactéria" =
+  isolado sensível in vitro ao antibiótico indicado (regra mecânica); "antibiótico adequado" = dois avaliadores
+  independentes sem ver a cultura + consenso; relatar cobertura e espectro juntos, comparados com a prescrição
+  real. As respostas clínicas do grafo vêm do prontuário (não estão no banco).
+- **Limites conhecidos:** 60 casos dão margem de ~10 pontos na proporção global e não validam ramos raros nem a
+  comparação com a prescrição real — para isso, conjunto dirigido à parte e validação temporal com os casos de
+  jan–mar/2027. Antes de jun/2026 não há antibiograma; antes de jan/2026 não há prescrições no banco. ITU sem
+  cultura positiva não entra.
+
 ## Surtos: revisão do início do processo (18–19/12/2026)
 
 - **Defeito corrigido (18/12):** em grupo de germe resistente, a cultura sem antibiograma continua no grupo.

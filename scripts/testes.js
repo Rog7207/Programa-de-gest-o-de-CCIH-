@@ -8791,6 +8791,36 @@ console.log('\n== 61. Fumaça da tela de dispositivos (DOM falso) ==');
       al.mesmoGerme('Klebsiella', 'Klebsiella pneumoniae', true) && !al.mesmoGerme('Klebsiella', 'Klebsiella pneumoniae', false) && !al.mesmoGerme('Klebsiella', 'Enterobacter spp', true));
   }
 
+  console.log('\n== 152. Grafo de antibiótico da ITU (rascunho; trecho ambulatorial sem fatores de risco) ==');
+  {
+    const gi = require(path.join(__dirname, '..', 'js', 'grafo-atb-itu.js'));
+    const p = r => gi.percorrerGrafoITU(r);
+    verificar('estrutura do grafo confere (marca, literatura, esquemas, saídas)', gi.conferirGrafoITU().length === 0, gi.conferirGrafoITU());
+    const destinos = new Set();
+    [false, true].forEach(a => ['mulher', 'homem'].forEach(sx => [false, true].forEach(t => [false, true].forEach(i =>
+      destinos.add(p({ semFatores: true, alemDaBexiga: a, sexo: sx, semNitrofurantoina: t, criterioInternacao: i }).final)))));
+    verificar('todo caminho termina num nó que existe', [...destinos].every(d => gi.GRAFO_ITU.nos[d]), [...destinos]);
+    const m = p({ semFatores: true, alemDaBexiga: false, sexo: 'mulher', semNitrofurantoina: false });
+    verificar('mulher com cistite: nitrofurantoína primeiro, fosfomicina em 2ª, sem urocultura',
+      m.final === 'mulherNitrofurantoina' && m.no.esquemas[0].drogas[0] === 'nitrofurantoina' && m.no.esquemas[1].drogas[0] === 'fosfomicina' && /sem urocultura/.test(m.no.exames[0]), m);
+    verificar('mulher com TFG < 30 ou intolerância: fosfomicina',
+      p({ semFatores: true, alemDaBexiga: false, sexo: 'mulher', semNitrofurantoina: true }).no.esquemas[0].drogas[0] === 'fosfomicina');
+    const h = p({ semFatores: true, alemDaBexiga: false, sexo: 'homem' });
+    verificar('homem com cistite afebril: urocultura sempre, sulfa-trimetoprima ou ciprofloxacino por 7 dias, sem nitrofurantoína',
+      h.final === 'homemBexiga' && /urocultura/.test(h.no.exames[0]) && h.no.esquemas.every(e => /7 dias/.test(e.posologia))
+      && h.no.esquemas.map(e => e.drogas[0]).join() === 'sulfametoxazoltrimetoprima,ciprofloxacino', h);
+    const pi = p({ semFatores: true, alemDaBexiga: true, criterioInternacao: false });
+    verificar('além da bexiga, estável: dose parenteral opcional + oral, sem perguntar o sexo',
+      pi.final === 'pielonefriteAmbulatorial' && pi.no.esquemas.some(e => e.drogas[0] === 'ceftriaxona') && pi.no.esquemas.some(e => e.drogas[0] === 'amicacina')
+      && pi.caminho.every(c => c.no !== 'sexo'), pi);
+    verificar('critério de internação sai do trecho', p({ semFatores: true, alemDaBexiga: true, criterioInternacao: true }).final === 'fora');
+    const f = p({ gestante: true, culturaPrevia: true, alemDaBexiga: false, sexo: 'mulher' });
+    verificar('qualquer fator de risco sai do trecho e diz quais', f.final === 'fora' && f.motivos.length === 2 && /Gestante/.test(f.motivos[0]), f);
+    verificar('sem resposta, devolve a pergunta pendente', p({}).pendente === 'fatores' && p({ semFatores: true }).pendente === 'extensao'
+      && p({ semFatores: true, alemDaBexiga: false }).pendente === 'sexo');
+    verificar('o grafo é rascunho: não está no index.html', !fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf-8').includes('grafo-atb-itu'));
+  }
+
   console.log(`\nResultado: ${passaram} passaram, ${falharam} falharam.`);
   process.exit(falharam ? 1 : 0);
 })();

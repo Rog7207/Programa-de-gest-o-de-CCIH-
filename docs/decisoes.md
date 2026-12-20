@@ -693,6 +693,15 @@ enquanto o grafo não for validado.
   Klebsiella, cefalosporina em enterococo). **Cultura com mais de um agente** só está correta se o antibiótico
   cobrir todos. Combinação: qualquer agente não coberto → erro; senão, qualquer inconclusivo → inconclusivo;
   senão, acerto. Os inconclusivos são relatados em separado e não entram no denominador.
+- **Primeiro trecho montado (20/12/2026):** ambulatorial sem fatores de risco, em `js/grafo-atb-itu.js`
+  (rascunho, fora do index.html; página de revisão por `node scripts/grafo-atb-itu-html.js`). Decidido:
+  mulher com cistite — nitrofurantoína, fosfomicina em 2ª escolha; homem com cistite afebril — urocultura
+  sempre, sulfa-trimetoprima ou ciprofloxacino por 7 dias; além da bexiga, estável — possibilidade de 1ª dose
+  parenteral antes do oral. A confirmar: droga da dose parenteral (ceftriaxona ou amicacina) e o oral de espera.
+  Próximo: ramos dos fatores de risco e medir os mensuráveis (uso prévio de ceftriaxona, meropenem,
+  piperacilina-tazobactam; internação atual e tempo < ou ≥ 5 dias; cirurgia urológica prévia).
+- **Achado da medição:** o laboratório quase não testa nitrofurantoína e fosfomicina em E. coli (3 de 180) — a
+  avenida da bexiga fica sem acerto mecânico nos 60 casos; pedir inclusão no painel de urocultura.
 - **Limites conhecidos:** 60 casos dão margem de ~10 pontos na proporção global e não validam ramos raros nem a
   comparação com a prescrição real — para isso, conjunto dirigido à parte e validação temporal com os casos de
   jan–mar/2027. Antes de jun/2026 não há antibiograma; antes de jan/2026 não há prescrições no banco. ITU sem

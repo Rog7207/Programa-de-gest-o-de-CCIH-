@@ -5,42 +5,94 @@
    js/protocolo-atb.js — nada aqui chega à tela nem ao miniapp antes da validação (por isso o arquivo
    não está no index.html).
 
-   Trecho montado até aqui (20/12/2026): adulto AMBULATORIAL, SEM fatores de risco. Qualquer fator
-   marcado tira o paciente do trecho (nó `fora`), até os ramos dos fatores serem montados.
+   Montado até aqui:
+   - 20/12/2026: adulto AMBULATORIAL, SEM fatores de risco (condutas decididas pela CCIH).
+   - 21/12/2026: DESENHO dos ramos de risco de resistência (antibiótico de amplo espectro prévio,
+     internação de 5 dias ou mais, exposição recente) cruzados com a gravidade. As condutas desses nós
+     estão marcadas `aDecidir: true` — o antibiótico de cada situação ainda vai ser escolhido pela CCIH
+     olhando a cobertura local da faixa (GRAFO_ITU_FAIXAS).
+   Situações com ramo próprio ainda não desenhado (gestante, sonda, obstrução, imunossupressão, falha
+   ou recidiva) saem pelo nó `fora`.
 
    Marca de cada nó: CONSENSO (diretrizes concordam), DIVERGÊNCIA (diretrizes discordam — a escolha é
    da CCIH), SEM EVIDÊNCIA (opinião), DADO LOCAL (depende da microbiologia do hospital).
    `conferido: false` = a fonte foi lida só por resumo; não vira regra antes de conferir no original.
    Dado local = uroculturas de jun–dez/2026 dos pacientes de otimização (os 60 do teste ficam fora). */
 
-const GRAFO_ITU_VERSAO = '2026-12-20-rascunho-1';
+const GRAFO_ITU_VERSAO = '2026-12-21-rascunho-2';
 
-/* Fatores que tiram o paciente do trecho "sem fatores de risco". Os ramos de cada um vêm depois. */
-const GRAFO_ITU_FATORES = [
+/* Situações que pedem ramo próprio (ainda não desenhado): saem pelo nó `fora`. */
+const GRAFO_ITU_ESPECIAIS = [
   ['gestante', 'Gestante'],
   ['sonda', 'Sonda vesical de demora (ou retirada há menos de 48 h)'],
   ['obstrucao', 'Obstrução ou cálculo urinário conhecido'],
-  ['procedimentoUrologico', 'Cirurgia ou procedimento urológico recente'],
   ['imunossuprimido', 'Transplante renal ou imunossupressão'],
-  ['internacaoRecente', 'Internação nos últimos 3 meses (ou internado agora)'],
-  ['antibioticoRecente', 'Antibiótico nos últimos 3 meses'],
-  ['culturaPrevia', 'Urocultura positiva no último ano'],
   ['falhaOuRecidiva', 'Falha do tratamento em curso ou recidiva após antibiótico']
 ];
+/* Fatores de risco de resistência, em três degraus (o mais alto marcado define a faixa). */
+const GRAFO_ITU_AMPLO = [
+  ['pipTazoPrevia', 'Piperacilina-tazobactam nos últimos 90 dias'],
+  ['carbapenemicoPrevio', 'Meropenem ou outro carbapenêmico nos últimos 90 dias']
+];
+const GRAFO_ITU_EXPOSICAO = [
+  ['ceftriaxonaPrevia', 'Ceftriaxona nos últimos 90 dias'],
+  ['outroAntibioticoPrevio', 'Outro antibiótico nos últimos 90 dias'],
+  ['internacaoPrevia', 'Internação nos últimos 90 dias'],
+  ['cirurgiaUrologica', 'Cirurgia ou procedimento urológico no último ano'],
+  ['culturaPrevia', 'Urocultura positiva no último ano']
+];
+const GRAFO_ITU_FATORES = GRAFO_ITU_ESPECIAIS.concat(GRAFO_ITU_AMPLO, GRAFO_ITU_EXPOSICAO);
+
+/* Faixas de risco de resistência, mutuamente exclusivas, com o que foi medido nas uroculturas de
+   jun–dez/2026 dos pacientes de otimização (360 isolados; primeiro isolado por paciente e gênero).
+   `sens` = % sensível ENTRE OS TESTADOS [%, testados], intermediário contado como não sensível.
+   Atenção: enterococo quase não é testado para estas drogas — a cobertura real sobre todos os
+   agentes é menor que a da tabela na proporção do enterococo da faixa. */
+const GRAFO_ITU_FAIXAS = [
+  { faixa: 0, rotulo: 'Sem fator de risco de resistência', criterio: 'Nenhum fator marcado; inclui o internado há menos de 5 dias.',
+    isolados: 228, agentes: { ecoli: 60, klebsiella: 12, pseudomonas: 3, enterococo: 10 },
+    sens: { sulfametoxazoltrimetoprima: [65, 199], ciprofloxacino: [61, 213], ceftriaxona: [80, 186], piperacilinatazobactam: [87, 207], gentamicina: [80, 182], amicacina: [90, 187], meropenem: [97, 187] } },
+  { faixa: 1, rotulo: 'Exposição recente', criterio: 'Ceftriaxona ou outro antibiótico em 90 dias, internação em 90 dias, cirurgia urológica em 1 ano ou urocultura positiva em 1 ano.',
+    isolados: 85, agentes: { ecoli: 35, klebsiella: 25, pseudomonas: 2, enterococo: 15 },
+    sens: { sulfametoxazoltrimetoprima: [55, 69], ciprofloxacino: [56, 78], ceftriaxona: [58, 62], piperacilinatazobactam: [75, 75], gentamicina: [73, 62], amicacina: [91, 64], meropenem: [100, 64] } },
+  { faixa: 2, rotulo: 'Internado há 5 dias ou mais', criterio: 'Coleta a partir do 5º dia da internação atual, sem piperacilina-tazobactam nem carbapenêmico em 90 dias.',
+    isolados: 24, agentes: { ecoli: 29, klebsiella: 25, pseudomonas: 4, enterococo: 25 },
+    sens: { sulfametoxazoltrimetoprima: [47, 17], ciprofloxacino: [42, 19], ceftriaxona: [56, 16], piperacilinatazobactam: [73, 22], gentamicina: [56, 16], amicacina: [71, 17], meropenem: [88, 17] } },
+  { faixa: 3, rotulo: 'Antibiótico de amplo espectro prévio', criterio: 'Piperacilina-tazobactam ou carbapenêmico nos últimos 90 dias.',
+    isolados: 23, agentes: { ecoli: 26, klebsiella: 35, pseudomonas: 9, enterococo: 17 },
+    sens: { sulfametoxazoltrimetoprima: [12, 17], ciprofloxacino: [20, 20], ceftriaxona: [18, 17], piperacilinatazobactam: [41, 22], gentamicina: [38, 16], amicacina: [67, 18], meropenem: [61, 18] } }
+];
+
+/* Faixa de risco de resistência a partir das respostas (a mais alta marcada vence). Função pura. */
+function faixaDeRiscoITU(respostas) {
+  const r = respostas || {};
+  const marcados = lista => lista.filter(([f]) => r[f]).map(([, rot]) => rot);
+  const amplo = marcados(GRAFO_ITU_AMPLO), exposicao = marcados(GRAFO_ITU_EXPOSICAO);
+  if (amplo.length) return { faixa: 3, motivos: amplo };
+  if (r.internado5dias) return { faixa: 2, motivos: ['Internado há 5 dias ou mais'] };
+  if (exposicao.length) return { faixa: 1, motivos: exposicao };
+  return { faixa: 0, motivos: [] };
+}
+
+/* Destino depois de conhecida a faixa: cruza com a extensão e a gravidade. */
+function destinoPorFaixaITU(r) {
+  const f = faixaDeRiscoITU(r).faixa;
+  if (!r.alemDaBexiga) return f === 0 ? 'sexo' : 'bexigaF' + f;
+  if (r.gravidade === 'semSepse' && f === 0) return 'internar';
+  return 'alem' + ({ semSepse: 'SemSepse', sepse: 'Sepse', choque: 'Choque' }[r.gravidade] || 'SemSepse') + 'F' + f;
+}
 
 const GRAFO_ITU = {
-  inicio: 'fatores',
+  inicio: 'especiais',
   nos: {
-    fatores: {
-      tipo: 'pergunta', id: 'fatores', rotulo: 'Algum fator de risco?', marca: 'CONSENSO',
-      literatura: 'IDSA 2025 e EAU 2026 separam primeiro pela extensão da infecção e tratam hospedeiro, dispositivo, '
-        + 'história de tratamento e cultura como modificadores. Resistência prévia é o melhor preditor individual.',
-      limitacoes: 'A classificação é de consenso, sem validação prospectiva. Escores externos de ESBL não se transportam '
-        + '(AUC 0,47 na única validação latino-americana).',
-      dadoLocal: 'Com urocultura positiva no ano anterior (26 isolados): Klebsiella passa a ser o agente mais comum e a '
-        + 'ceftriaxona cai de 71% para 39% de sensibilidade.',
+    especiais: {
+      tipo: 'pergunta', id: 'especiais', rotulo: 'Alguma situação com ramo próprio?', marca: 'CONSENSO',
+      lista: GRAFO_ITU_ESPECIAIS, nenhum: 'semEspeciais',
+      literatura: 'IDSA 2025 e EAU 2026 separam primeiro pela extensão da infecção e tratam hospedeiro e dispositivo como '
+        + 'modificadores, cada um com conduta própria (gestante, sonda, obstrução que pede desobstrução, transplantado, falha).',
+      limitacoes: 'A classificação é de consenso, sem validação prospectiva.',
       conferido: true,
-      proximo(r) { return GRAFO_ITU_FATORES.some(([id]) => r[id]) ? 'fora' : 'extensao'; }
+      proximo(r) { return GRAFO_ITU_ESPECIAIS.some(([id]) => r[id]) ? 'fora' : 'extensao'; }
     },
     extensao: {
       tipo: 'pergunta', id: 'alemDaBexiga', rotulo: 'Febre, calafrios, dor lombar ou outro sinal além da bexiga?', marca: 'CONSENSO',
@@ -48,7 +100,51 @@ const GRAFO_ITU = {
         + 'da bexiga = complicada. EAU 2026 converge (localizada × sistêmica).',
       limitacoes: 'Definição de consenso. As caixas de classificação da IDSA 2025 foram lidas por trecho de busca.',
       conferido: false,
-      proximo(r) { return r.alemDaBexiga ? 'internar' : 'sexo'; }
+      proximo(r) { return r.alemDaBexiga ? 'gravidade' : 'amploPrevio'; }
+    },
+    gravidade: {
+      tipo: 'pergunta', id: 'gravidade', rotulo: 'Gravidade', marca: 'CONSENSO',
+      opcoes: [['semSepse', 'Sem sepse'], ['sepse', 'Sepse'], ['choque', 'Choque séptico']],
+      literatura: 'IDSA 2025: além da bexiga, o primeiro passo é a gravidade, e ela define quanta cobertura o empírico precisa '
+        + 'ter — pelo menos 90% no choque séptico e 80% na sepse; sem sepse aceita-se menos, com reavaliação pela cultura.',
+      limitacoes: 'Limiares de 80% e 90% são opinião de especialistas (recomendação condicional), sem ensaio que os valide.',
+      conferido: false,
+      proximo() { return 'amploPrevio'; }
+    },
+    amploPrevio: {
+      tipo: 'pergunta', id: 'amploPrevio', rotulo: 'Piperacilina-tazobactam ou carbapenêmico nos últimos 90 dias?', marca: 'DADO LOCAL',
+      lista: GRAFO_ITU_AMPLO, nenhum: 'semAmploPrevio',
+      literatura: 'Exposição prévia a antibiótico é fator de risco de resistência em todas as diretrizes; a IDSA 2025 manda evitar '
+        + 'a classe usada recentemente. Nenhuma diretriz separa por droga — o degrau é do dado local.',
+      limitacoes: 'Grupo pequeno aqui (23 isolados: 11 após piperacilina-tazobactam, 14 após carbapenêmico). Só enxerga antibiótico '
+        + 'prescrito dentro do hospital, desde jan/2026.',
+      dadoLocal: 'Faixa 3 (23 isolados): Klebsiella 35%, ceftriaxona 18%, piperacilina-tazobactam 41%, amicacina 67%, meropenem 61%.',
+      conferido: false,
+      proximo(r) { return faixaDeRiscoITU(r).faixa === 3 ? destinoPorFaixaITU(r) : 'tardia'; }
+    },
+    tardia: {
+      tipo: 'pergunta', id: 'internado5dias', rotulo: 'Internado há 5 dias ou mais?', marca: 'DADO LOCAL',
+      literatura: 'A definição de vigilância de infecção hospitalar é coleta a partir do 3º dia; diretrizes tratam ITU hospitalar '
+        + 'como risco de Pseudomonas, enterococo e multirresistentes, sem corte de dias validado.',
+      limitacoes: 'O corte de 5 dias vem do dado local, com poucos casos (32 isolados nos dias 2–4, 36 a partir do 5º). '
+        + 'Dos 24 da faixa 2, os 10 sem antibiótico prévio ainda se parecem com a comunidade (ceftriaxona 88%).',
+      dadoLocal: 'Coleta nos dias 0–4 da internação: igual a quem não está internado (ceftriaxona 72–75%, amicacina 86–100%). '
+        + 'Faixa 2 (24 isolados): ceftriaxona 56%, piperacilina-tazobactam 73%, amicacina 71%, meropenem 88%; enterococo 25%.',
+      conferido: false,
+      proximo(r) { return r.internado5dias ? destinoPorFaixaITU(r) : 'exposicao'; }
+    },
+    exposicao: {
+      tipo: 'pergunta', id: 'exposicao', rotulo: 'Antibiótico, internação, cirurgia urológica ou urocultura positiva recentes?', marca: 'DADO LOCAL',
+      lista: GRAFO_ITU_EXPOSICAO, nenhum: 'semExposicao',
+      literatura: 'Cultura prévia resistente é o melhor preditor individual de resistência; antibiótico e internação recentes vêm '
+        + 'em seguida. Escores externos de ESBL não se transportam (AUC 0,47 na única validação latino-americana).',
+      limitacoes: 'Antibiótico prévio só enxerga o que foi prescrito no hospital desde jan/2026 — uso ambulatorial não aparece. '
+        + 'Cirurgia urológica identificada por palavras no nome do procedimento. Os fatores se sobrepõem (60 dos 84 com '
+        + 'antibiótico prévio usaram ceftriaxona) — não dá para separar o efeito de cada um com estes números.',
+      dadoLocal: 'Faixa 1 (85 isolados): Klebsiella 25%, ceftriaxona 58%, piperacilina-tazobactam 75%, amicacina 91%, meropenem 100%. '
+        + 'Só urocultura positiva no último ano (27 isolados, qualquer faixa): Klebsiella 41%, ceftriaxona 31%.',
+      conferido: false,
+      proximo(r) { return destinoPorFaixaITU(r); }
     },
     sexo: {
       tipo: 'pergunta', id: 'sexo', rotulo: 'Sexo', marca: 'DIVERGÊNCIA',
@@ -67,11 +163,11 @@ const GRAFO_ITU = {
       proximo(r) { return r.semNitrofurantoina ? 'mulherFosfomicina' : 'mulherNitrofurantoina'; }
     },
     internar: {
-      tipo: 'pergunta', id: 'criterioInternacao', rotulo: 'Sepse, instabilidade, vômitos ou via oral inviável (critério de internação)?', marca: 'CONSENSO',
-      literatura: 'IDSA 2025: primeiro passo além da bexiga é a gravidade (choque, sepse, sem sepse).',
+      tipo: 'pergunta', id: 'criterioInternacao', rotulo: 'Vômitos, via oral inviável ou outro motivo para internar?', marca: 'CONSENSO',
+      literatura: 'Sem sepse e sem fator de risco, o tratamento pode ser em casa se a via oral for possível e houver reavaliação.',
       limitacoes: 'Recomendações condicionais.',
       conferido: true,
-      proximo(r) { return r.criterioInternacao ? 'fora' : 'pielonefriteAmbulatorial'; }
+      proximo(r) { return r.criterioInternacao ? 'alemSemSepseF0' : 'pielonefriteAmbulatorial'; }
     },
 
     mulherNitrofurantoina: {
@@ -136,36 +232,73 @@ const GRAFO_ITU = {
       conferido: true
     },
     fora: {
-      tipo: 'fora', rotulo: 'Fora do trecho montado', marca: 'SEM EVIDÊNCIA',
-      literatura: 'Ramos dos fatores de risco e da internação ainda não montados — vale o protocolo em uso.'
+      tipo: 'fora', rotulo: 'Situação com ramo próprio, ainda não desenhado', marca: 'SEM EVIDÊNCIA',
+      literatura: 'Gestante, sonda, obstrução, imunossupressão e falha ou recidiva terão ramo próprio — até lá vale o protocolo em uso.'
     }
   }
 };
 
+/* Nós de conduta dos ramos de risco: situação clínica × faixa. O antibiótico de cada um ainda vai ser
+   decidido (aDecidir); o nó já carrega exames, a meta de cobertura da gravidade e o dado local da faixa. */
+const GRAFO_ITU_SITUACOES = [
+  { id: 'bexiga', rotulo: 'Confinada à bexiga', faixas: [1, 2, 3], meta: null,
+    exames: ['Urina tipo 1 e urocultura com antibiograma ANTES da primeira dose — sempre.'],
+    literatura: 'Com fator de risco de resistência a cistite deixa de ser tratada sem cultura; se os sintomas permitem, pode-se '
+      + 'esperar o antibiograma. Cultura prévia orienta a escolha (evitar a droga a que o isolado anterior era resistente).',
+    limitacoes: 'Sem ensaio de cistite com fator de risco. Nitrofurantoína e fosfomicina quase não são testadas aqui (3 de 180 E. coli).' },
+  { id: 'alemSemSepse', rotulo: 'Além da bexiga, sem sepse', faixas: [0, 1, 2, 3], meta: null,
+    exames: ['Urina tipo 1 e urocultura com antibiograma ANTES da primeira dose.', 'Hemocultura se houver febre alta ou calafrios.'],
+    literatura: 'IDSA 2025: sem sepse não há limiar fixo de cobertura; poupar carbapenêmico e ajustar pela cultura em 48–72 h. '
+      + 'Opções das diretrizes: cefalosporina de 3ª, aminoglicosídeo, piperacilina-tazobactam; quinolona só sem exposição em 12 meses.',
+    limitacoes: 'Recomendações condicionais, certeza baixa a muito baixa.' },
+  { id: 'alemSepse', rotulo: 'Além da bexiga, com sepse', faixas: [0, 1, 2, 3], meta: 80,
+    exames: ['Urocultura e duas hemoculturas ANTES da primeira dose, sem atrasá-la.', 'Imagem se houver suspeita de obstrução.'],
+    literatura: 'IDSA 2025: na sepse o empírico deve cobrir pelo menos 80% dos agentes prováveis.',
+    limitacoes: 'Limiar de opinião de especialistas.' },
+  { id: 'alemChoque', rotulo: 'Além da bexiga, choque séptico', faixas: [0, 1, 2, 3], meta: 90,
+    exames: ['Urocultura e duas hemoculturas ANTES da primeira dose, sem atrasá-la.', 'Imagem de urgência: obstrução pede desobstrução.'],
+    literatura: 'IDSA 2025: no choque séptico o empírico deve cobrir pelo menos 90% dos agentes prováveis; associação é aceitável '
+      + 'para alcançar a meta.',
+    limitacoes: 'Limiar de opinião de especialistas. Nenhuma droga isolada chega a 90% nas faixas 2 e 3 daqui.' }
+];
+GRAFO_ITU_SITUACOES.forEach(sit => sit.faixas.forEach(f => {
+  const fx = GRAFO_ITU_FAIXAS[f];
+  GRAFO_ITU.nos[sit.id + 'F' + f] = {
+    tipo: 'conduta', situacao: sit.id, faixa: f, aDecidir: true, marca: 'DADO LOCAL',
+    rotulo: sit.rotulo + ' — ' + fx.rotulo.charAt(0).toLowerCase() + fx.rotulo.slice(1),
+    exames: sit.exames, esquemas: [], metaCobertura: sit.meta,
+    literatura: sit.literatura, limitacoes: sit.limitacoes,
+    dadoLocal: 'Faixa ' + f + ' (' + fx.isolados + ' isolados) — ver a tabela de cobertura por faixa.',
+    conferido: false
+  };
+}));
+
 /* Percorre o grafo com as respostas dadas. Devolve o caminho (nós visitados, com a resposta), o nó
-   final e, se faltar resposta para seguir, a pergunta pendente. Função pura. */
+   final e, se faltar resposta para seguir, a pergunta pendente. Função pura.
+   Pergunta com `lista` é de múltipla marcação: está respondida se algum item foi marcado ou se a
+   resposta "nenhum" (campo `nenhum` do nó; `semFatores: true` vale para todas) foi dada. */
 function percorrerGrafoITU(respostas, grafo) {
   const g = grafo || GRAFO_ITU, r = respostas || {};
   const caminho = [];
+  const fim = extra => Object.assign({ caminho, final: null, no: null, motivos: [], pendente: null,
+    faixa: faixaDeRiscoITU(r).faixa, versao: GRAFO_ITU_VERSAO }, extra);
   let id = g.inicio;
   for (let passo = 0; passo < 50 && id; passo++) {
     const no = g.nos[id];
     if (!no) break;
     if (no.tipo !== 'pergunta') {
-      const motivos = no.tipo === 'fora'
-        ? GRAFO_ITU_FATORES.filter(([f]) => r[f]).map(([, rot]) => rot).concat(r.criterioInternacao ? ['Critério de internação'] : [])
-        : [];
-      return { caminho, final: id, no, motivos, pendente: null, versao: GRAFO_ITU_VERSAO };
+      const motivos = no.tipo === 'fora' ? GRAFO_ITU_ESPECIAIS.filter(([f]) => r[f]).map(([, rot]) => rot) : faixaDeRiscoITU(r).motivos;
+      return fim({ final: id, no, motivos });
     }
-    /* A pergunta dos fatores é uma lista: falta resposta só se nenhum fator foi informado (nem como "não"). */
-    const respondida = no.id === 'fatores'
-      ? GRAFO_ITU_FATORES.some(([f]) => r[f]) || r.semFatores === true
+    const marcado = no.lista ? no.lista.some(([f]) => r[f]) : null;
+    const respondida = no.lista
+      ? marcado || r[no.nenhum] === true || r.semFatores === true
       : r[no.id] !== undefined && r[no.id] !== null && r[no.id] !== '';
-    if (!respondida) return { caminho, final: null, no: null, motivos: [], pendente: id, versao: GRAFO_ITU_VERSAO };
-    caminho.push({ no: id, resposta: no.id === 'fatores' ? !r.semFatores : r[no.id] });
+    if (!respondida) return fim({ pendente: id });
+    caminho.push({ no: id, resposta: no.lista ? marcado : r[no.id] });
     id = no.proximo(r);
   }
-  return { caminho, final: null, no: null, motivos: [], pendente: null, versao: GRAFO_ITU_VERSAO };
+  return fim({});
 }
 
 /* Conferência de estrutura: todo destino existe, toda conduta tem esquema e literatura. */
@@ -174,7 +307,7 @@ function conferirGrafoITU(grafo) {
   Object.entries(g.nos).forEach(([id, no]) => {
     if (!no.marca) erros.push(id + ': sem marca');
     if (!no.literatura) erros.push(id + ': sem literatura');
-    if (no.tipo === 'conduta' && !(no.esquemas && no.esquemas.length)) erros.push(id + ': conduta sem esquema');
+    if (no.tipo === 'conduta' && !no.aDecidir && !(no.esquemas && no.esquemas.length)) erros.push(id + ': conduta sem esquema');
     if (no.tipo === 'conduta' && !no.limitacoes) erros.push(id + ': conduta sem limitações');
     if (no.tipo === 'pergunta' && typeof no.proximo !== 'function') erros.push(id + ': pergunta sem saída');
   });
@@ -182,5 +315,6 @@ function conferirGrafoITU(grafo) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { GRAFO_ITU, GRAFO_ITU_FATORES, GRAFO_ITU_VERSAO, percorrerGrafoITU, conferirGrafoITU };
+  module.exports = { GRAFO_ITU, GRAFO_ITU_FATORES, GRAFO_ITU_ESPECIAIS, GRAFO_ITU_AMPLO, GRAFO_ITU_EXPOSICAO, GRAFO_ITU_FAIXAS,
+    GRAFO_ITU_SITUACOES, GRAFO_ITU_VERSAO, faixaDeRiscoITU, percorrerGrafoITU, conferirGrafoITU };
 }

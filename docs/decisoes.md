@@ -707,6 +707,22 @@ enquanto o grafo não for validado.
   jan–mar/2027. Antes de jun/2026 não há antibiograma; antes de jan/2026 não há prescrições no banco. ITU sem
   cultura positiva não entra.
 
+Ramos de risco de resistência (21/12/2026) — DESENHO feito, antibiótico de cada situação ainda a
+decidir. Fatores pedidos pela CCIH e medidos nos 360 isolados de otimização (ceftriaxona, piperacilina-
+tazobactam e carbapenêmico prévios, internação atual e o corte de 5 dias, internação prévia, cirurgia
+urológica). Os fatores se sobrepõem e os grupos são pequenos, então viraram quatro faixas mutuamente
+exclusivas (a mais alta marcada vence): 3 = piperacilina-tazobactam ou carbapenêmico em 90 dias (23
+isolados; ceftriaxona 18%, amicacina 67%, meropenem 61%); 2 = internado há 5 dias ou mais (24; 56%,
+71%, 88%); 1 = exposição recente — ceftriaxona ou outro antibiótico em 90 dias, internação em 90 dias,
+cirurgia urológica em 1 ano, urocultura positiva em 1 ano (85; 58%, 91%, 100%); 0 = nenhum (228; 80%,
+90%, 97%). O internado há menos de 5 dias sem outro fator fica na faixa 0 (o dado não o separa da
+comunidade). O grafo cruza a faixa com a situação clínica (confinada à bexiga; além da bexiga sem
+sepse, com sepse, choque — metas de cobertura de 80% e 90% da IDSA 2025 nos dois últimos): 15 nós de
+conduta marcados `aDecidir`, sem esquema. Gestante, sonda, obstrução, imunossupressão e falha ou
+recidiva saem do grafo (ramo próprio, a desenhar). Limites: percentuais são entre os testados (o
+enterococo, 10–25% dos isolados, quase não é testado para estas drogas); antibiótico prévio só enxerga
+prescrição hospitalar desde jan/2026; faixas 2 e 3 são indício, não medida.
+
 ## Surtos: revisão do início do processo (18–19/12/2026)
 
 - **Defeito corrigido (18/12):** em grupo de germe resistente, a cultura sem antibiograma continua no grupo.
